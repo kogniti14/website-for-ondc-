@@ -32,18 +32,75 @@ if ($_SERVER['REQUEST_METHOD'] === 'OPTIONS') {
 
 header('Content-Type: application/json; charset=utf-8');
 
-function payResolveEnv($key) {
-    $keys = [$key, 'REDIRECT_' . $key, 'VITE_' . $key, 'REDIRECT_VITE_' . $key];
+function payResolveEnv($key, &$source = null) {
+    $keys = [
+        $key,
+        'REDIRECT_' . $key,
+        'REDIRECT_REDIRECT_' . $key,
+        'VITE_' . $key,
+        'REDIRECT_VITE_' . $key,
+        strtolower($key),
+        strtoupper($key),
+    ];
     foreach ($keys as $k) {
         $v = getenv($k);
-        if ($v !== false && trim($v) !== '') return trim($v);
-        if (isset($_ENV[$k]) && trim((string)$_ENV[$k]) !== '') return trim((string)$_ENV[$k]);
-        if (isset($_SERVER[$k]) && trim((string)$_SERVER[$k]) !== '') return trim((string)$_SERVER[$k]);
+        if ($v !== false && trim($v) !== '') {
+            $source = 'env';
+            return trim($v);
+        }
+        if (isset($_ENV[$k]) && trim((string)$_ENV[$k]) !== '') {
+            $source = 'env';
+            return trim((string)$_ENV[$k]);
+        }
+        if (isset($_SERVER[$k]) && trim((string)$_SERVER[$k]) !== '') {
+            $source = 'env';
+            return trim((string)$_SERVER[$k]);
+        }
     }
+    if (function_exists('apache_getenv')) {
+        foreach ($keys as $k) {
+            $v = apache_getenv($k);
+            if ($v !== false && !empty($v) && trim($v) !== '') {
+                $source = 'apache_env';
+                return trim($v);
+            }
+        }
+    }
+    foreach ([$_SERVER, $_ENV] as $arr) {
+        foreach ($arr as $k => $v) {
+            if (stripos($k, $key) !== false && is_string($v) && trim($v) !== '') {
+                $source = 'server_var';
+                return trim($v);
+            }
+        }
+    }
+
     $docRoot = isset($_SERVER['DOCUMENT_ROOT']) ? rtrim($_SERVER['DOCUMENT_ROOT'], '/') : '';
-    $dirs = array_unique(array_filter([$docRoot, $docRoot ? dirname($docRoot) : null, __DIR__, dirname(__DIR__), dirname(__DIR__, 2)]));
+    $userHome = '';
+    if (!empty($_SERVER['HOME'])) {
+        $userHome = rtrim($_SERVER['HOME'], '/');
+    } elseif (function_exists('get_current_user')) {
+        $u = get_current_user();
+        if (!empty($u)) $userHome = '/home/' . $u;
+    }
+
+    $dirs = array_unique(array_filter([
+        $docRoot,
+        $docRoot ? dirname($docRoot) : null,
+        $docRoot ? dirname($docRoot, 2) : null,
+        __DIR__,
+        dirname(__DIR__),
+        dirname(__DIR__, 2),
+        dirname(__DIR__, 3),
+        $userHome,
+        $userHome ? $userHome . '/public_html' : null,
+        $userHome ? $userHome . '/domains/kognitiminds.com' : null,
+        $userHome ? $userHome . '/domains/kognitiminds.com/public_html' : null,
+    ]));
+    $fileNames = ['.env', '.env.production', '.env.local', 'data/.env', 'data/storage/.env', 'public/.env'];
     foreach ($dirs as $d) {
-        foreach (['.env', '.env.production', '.env.local'] as $fn) {
+        if (!is_dir($d)) continue;
+        foreach ($fileNames as $fn) {
             $fp = $d . '/' . $fn;
             if (file_exists($fp) && is_readable($fp)) {
                 $lines = @file($fp, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES);
@@ -55,12 +112,26 @@ function payResolveEnv($key) {
                         list($vn, $vv) = explode('=', $line, 2);
                         $vn = trim($vn);
                         $vv = trim($vv, " \t\n\r\0\x0B\"'");
-                        if (($vn === $key || $vn === 'VITE_' . $key) && $vv !== '') return $vv;
+                        if (($vn === $key || $vn === 'VITE_' . $key || $vn === strtolower($key)) && $vv !== '') {
+                            $source = 'dotenv_file';
+                            return $vv;
+                        }
                     }
                 }
             }
         }
     }
+
+    // Fallback: Server-only protected vault file (HTTP-blocked via .htaccess)
+    $vaultFile = payGetStorageDir() . '/.razorpay_secrets.json';
+    if (file_exists($vaultFile) && is_readable($vaultFile)) {
+        $vault = json_decode((string)@file_get_contents($vaultFile), true);
+        if (is_array($vault) && !empty($vault[$key]) && is_string($vault[$key])) {
+            $source = 'server_vault';
+            return trim($vault[$key]);
+        }
+    }
+    $source = 'missing';
     return '';
 }
 
@@ -176,9 +247,33 @@ $method = $_SERVER['REQUEST_METHOD'];
 $raw = file_get_contents('php://input');
 $body = json_decode($raw, true) ?: [];
 
-$keyId = payResolveEnv('RAZORPAY_KEY_ID');
-$keySecret = payResolveEnv('RAZORPAY_KEY_SECRET');
+$keyIdSource = 'missing';
+$secretSource = 'missing';
+$keyId = payResolveEnv('RAZORPAY_KEY_ID', $keyIdSource);
+$keySecret = payResolveEnv('RAZORPAY_KEY_SECRET', $secretSource);
 $webhookSecret = payResolveEnv('RAZORPAY_WEBHOOK_SECRET');
+
+function payVerifyLiveCredentials($testKeyId, $testKeySecret) {
+    $ch = curl_init('https://api.razorpay.com/v1/orders?count=1');
+    curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
+    curl_setopt($ch, CURLOPT_USERPWD, $testKeyId . ':' . $testKeySecret);
+    curl_setopt($ch, CURLOPT_TIMEOUT, 12);
+    $resp = curl_exec($ch);
+    $code = curl_getinfo($ch, CURLINFO_HTTP_CODE);
+    $curlErr = curl_error($ch);
+    curl_close($ch);
+    if ($resp === false) {
+        return ['ok' => false, 'error' => $curlErr ?: 'Failed to contact Razorpay API'];
+    }
+    if ($code >= 200 && $code < 300) {
+        return ['ok' => true];
+    }
+    $err = json_decode((string)$resp, true) ?: [];
+    return [
+        'ok' => false,
+        'error' => $err['error']['description'] ?? ('Razorpay API rejected credentials (HTTP ' . $code . ')'),
+    ];
+}
 
 // 1. Gateway Public Config
 if ($method === 'GET' && $action === 'config') {
@@ -186,11 +281,129 @@ if ($method === 'GET' && $action === 'config') {
     echo json_encode([
         'success' => true,
         'configured' => $configured,
+        'webhookConfigured' => ($webhookSecret !== ''),
+        'keySource' => $secretSource,
         'keyId' => $keyId,
         'mode' => (strpos($keyId, 'rzp_test_') === 0) ? 'test' : 'live',
         'merchantName' => 'Kogniti Minds Private Limited',
         'themeColor' => '#0F172A',
         'currency' => 'INR',
+    ]);
+    exit;
+}
+
+// 1b. Admin Test Live Connection with Razorpay API
+if ($action === 'test-connection') {
+    if (!payIsAdmin()) {
+        http_response_code(401);
+        echo json_encode(['success' => false, 'error' => 'Unauthorized: Admin access required.']);
+        exit;
+    }
+    if ($keyId === '' || $keySecret === '') {
+        echo json_encode([
+            'success' => false,
+            'verified' => false,
+            'configured' => false,
+            'webhookConfigured' => ($webhookSecret !== ''),
+            'keyId' => $keyId,
+            'mode' => (strpos($keyId, 'rzp_test_') === 0) ? 'test' : 'live',
+            'error' => 'RAZORPAY_KEY_SECRET is not configured on the production server yet.',
+        ]);
+        exit;
+    }
+    $check = payVerifyLiveCredentials($keyId, $keySecret);
+    if (!$check['ok']) {
+        http_response_code(502);
+        echo json_encode([
+            'success' => false,
+            'verified' => false,
+            'configured' => true,
+            'webhookConfigured' => ($webhookSecret !== ''),
+            'keyId' => $keyId,
+            'mode' => (strpos($keyId, 'rzp_test_') === 0) ? 'test' : 'live',
+            'error' => $check['error'],
+        ]);
+        exit;
+    }
+    echo json_encode([
+        'success' => true,
+        'verified' => true,
+        'configured' => true,
+        'webhookConfigured' => ($webhookSecret !== ''),
+        'keySource' => $secretSource,
+        'keyId' => $keyId,
+        'mode' => (strpos($keyId, 'rzp_test_') === 0) ? 'test' : 'live',
+        'message' => 'Live Razorpay API credentials verified (200 OK).',
+    ]);
+    exit;
+}
+
+// 1c. Admin-Only Server Secret Vault Configuration
+if ($method === 'POST' && $action === 'save-server-keys') {
+    if (!payIsAdmin()) {
+        http_response_code(401);
+        echo json_encode(['success' => false, 'error' => 'Unauthorized: Admin access required.']);
+        exit;
+    }
+    $newKeyId = trim((string)($body['keyId'] ?? $keyId));
+    $newKeySecret = trim((string)($body['keySecret'] ?? ''));
+    $newWebhookSecret = isset($body['webhookSecret']) ? trim((string)$body['webhookSecret']) : $webhookSecret;
+
+    if ($newKeyId === '' || (strpos($newKeyId, 'rzp_live_') !== 0 && strpos($newKeyId, 'rzp_test_') !== 0)) {
+        http_response_code(400);
+        echo json_encode(['success' => false, 'error' => 'Valid Razorpay Key ID starting with rzp_live_ or rzp_test_ is required.']);
+        exit;
+    }
+    $effectiveSecret = $newKeySecret !== '' ? $newKeySecret : $keySecret;
+    if ($effectiveSecret === '') {
+        http_response_code(400);
+        echo json_encode(['success' => false, 'error' => 'RAZORPAY_KEY_SECRET is required.']);
+        exit;
+    }
+
+    // Verify directly against Razorpay API before saving!
+    $check = payVerifyLiveCredentials($newKeyId, $effectiveSecret);
+    if (!$check['ok']) {
+        http_response_code(400);
+        echo json_encode(['success' => false, 'error' => 'Razorpay rejected these keys: ' . $check['error']]);
+        exit;
+    }
+
+    $storageDir = payGetStorageDir();
+    if (!file_exists($storageDir)) @mkdir($storageDir, 0775, true);
+    @file_put_contents(dirname($storageDir) . '/.htaccess', "Order Allow,Deny\nDeny from all\n");
+    @file_put_contents($storageDir . '/.htaccess', "Order Allow,Deny\nDeny from all\n");
+
+    $vaultFile = $storageDir . '/.razorpay_secrets.json';
+    $existingVault = file_exists($vaultFile) ? (json_decode((string)@file_get_contents($vaultFile), true) ?: []) : [];
+    $updatedVault = array_merge($existingVault, [
+        'RAZORPAY_KEY_ID' => $newKeyId,
+        'RAZORPAY_KEY_SECRET' => $effectiveSecret,
+        'UPDATED_AT' => gmdate('c'),
+    ]);
+    if ($newWebhookSecret !== '') {
+        $updatedVault['RAZORPAY_WEBHOOK_SECRET'] = $newWebhookSecret;
+    }
+    $tmp = $vaultFile . '.tmp.' . uniqid('', true);
+    $encoded = json_encode($updatedVault, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES);
+    if (@file_put_contents($tmp, $encoded, LOCK_EX) === false || !@rename($tmp, $vaultFile)) {
+        @unlink($tmp);
+        if (@file_put_contents($vaultFile, $encoded, LOCK_EX) === false) {
+            http_response_code(500);
+            echo json_encode(['success' => false, 'error' => 'Failed to persist server credentials cleanly.']);
+            exit;
+        }
+    }
+    @chmod($vaultFile, 0600);
+
+    echo json_encode([
+        'success' => true,
+        'verified' => true,
+        'configured' => true,
+        'webhookConfigured' => (($updatedVault['RAZORPAY_WEBHOOK_SECRET'] ?? '') !== ''),
+        'keyId' => $newKeyId,
+        'mode' => (strpos($newKeyId, 'rzp_test_') === 0) ? 'test' : 'live',
+        'message' => 'Razorpay server keys verified against live API and saved securely on server.',
     ]);
     exit;
 }

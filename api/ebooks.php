@@ -84,12 +84,15 @@ if (!file_exists($storageInnerHtaccess)) {
 }
 
 function resolveEnvKey($key) {
+    global $STORAGE_DIR;
     $keysToCheck = [
         $key,
         'REDIRECT_' . $key,
         'REDIRECT_REDIRECT_' . $key,
         'VITE_' . $key,
         'REDIRECT_VITE_' . $key,
+        strtolower($key),
+        strtoupper($key),
     ];
     foreach ($keysToCheck as $k) {
         $val = getenv($k);
@@ -97,16 +100,39 @@ function resolveEnvKey($key) {
         if (isset($_ENV[$k]) && trim((string)$_ENV[$k]) !== '') return trim((string)$_ENV[$k]);
         if (isset($_SERVER[$k]) && trim((string)$_SERVER[$k]) !== '') return trim((string)$_SERVER[$k]);
     }
+    if (function_exists('apache_getenv')) {
+        foreach ($keysToCheck as $k) {
+            $val = apache_getenv($k);
+            if ($val !== false && !empty($val) && trim($val) !== '') return trim($val);
+        }
+    }
+    foreach ([$_SERVER, $_ENV] as $arr) {
+        foreach ($arr as $k => $v) {
+            if (stripos($k, $key) !== false && is_string($v) && trim($v) !== '') return trim($v);
+        }
+    }
     $docRoot = isset($_SERVER['DOCUMENT_ROOT']) ? rtrim($_SERVER['DOCUMENT_ROOT'], '/') : '';
+    $userHome = '';
+    if (!empty($_SERVER['HOME'])) {
+        $userHome = rtrim($_SERVER['HOME'], '/');
+    } elseif (function_exists('get_current_user')) {
+        $u = get_current_user();
+        if (!empty($u)) $userHome = '/home/' . $u;
+    }
     $baseDirs = array_unique(array_filter([
         $docRoot,
         $docRoot ? dirname($docRoot) : null,
+        $docRoot ? dirname($docRoot, 2) : null,
         __DIR__,
         dirname(__DIR__),
         dirname(__DIR__, 2),
         dirname(__DIR__, 3),
+        $userHome,
+        $userHome ? $userHome . '/public_html' : null,
+        $userHome ? $userHome . '/domains/kognitiminds.com' : null,
+        $userHome ? $userHome . '/domains/kognitiminds.com/public_html' : null,
     ]));
-    $fileNames = ['.env', '.env.production', '.env.local'];
+    $fileNames = ['.env', '.env.production', '.env.local', 'data/.env', 'data/storage/.env', 'public/.env'];
     foreach ($baseDirs as $dir) {
         if (!is_dir($dir)) continue;
         foreach ($fileNames as $fn) {
@@ -121,12 +147,20 @@ function resolveEnvKey($key) {
                         list($vn, $vv) = explode('=', $line, 2);
                         $vn = trim($vn);
                         $vv = trim($vv, " \t\n\r\0\x0B\"'");
-                        if (($vn === $key || $vn === 'VITE_' . $key) && $vv !== '') {
+                        if (($vn === $key || $vn === 'VITE_' . $key || $vn === strtolower($key)) && $vv !== '') {
                             return $vv;
                         }
                     }
                 }
             }
+        }
+    }
+    // Fallback: Server-only protected vault file (HTTP-blocked via .htaccess)
+    $vaultFile = $STORAGE_DIR . '/.razorpay_secrets.json';
+    if (file_exists($vaultFile) && is_readable($vaultFile)) {
+        $vault = json_decode((string)@file_get_contents($vaultFile), true);
+        if (is_array($vault) && !empty($vault[$key]) && is_string($vault[$key])) {
+            return trim($vault[$key]);
         }
     }
     return '';

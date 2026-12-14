@@ -23,12 +23,26 @@ export interface RazorpayConfig {
   merchantName: string;
   themeColor: string;
   configured?: boolean;
+  webhookConfigured?: boolean;
+  keySource?: string;
   enabledMethods: {
     upi: boolean;
     card: boolean;
     netbanking: boolean;
     wallet: boolean;
   };
+}
+
+export interface RazorpayConnectionResult {
+  success: boolean;
+  verified?: boolean;
+  configured?: boolean;
+  webhookConfigured?: boolean;
+  keySource?: string;
+  keyId?: string;
+  mode?: 'test' | 'live';
+  message?: string;
+  error?: string;
 }
 
 export interface RazorpayPaymentSuccessResponse {
@@ -91,11 +105,13 @@ const DEFAULT_CONFIG: RazorpayConfig = {
   },
 };
 
+type PaymentAction = 'config' | 'create-order' | 'verify' | 'transactions' | 'test-connection' | 'save-server-keys';
+
 class RazorpayService {
   private scriptLoaded = false;
   private scriptLoadingPromise: Promise<boolean> | null = null;
 
-  private getPaymentUrl(action: 'config' | 'create-order' | 'verify' | 'transactions', useLocal = false): string {
+  private getPaymentUrl(action: PaymentAction, useLocal = false): string {
     if (useLocal && isLocalhost()) {
       return `/api/payment/${action}`;
     }
@@ -103,7 +119,7 @@ class RazorpayService {
   }
 
   private async fetchWithFallback(
-    action: 'config' | 'create-order' | 'verify' | 'transactions',
+    action: PaymentAction,
     init: RequestInit
   ): Promise<Response> {
     const primary = isLocalhost() ? this.getPaymentUrl(action, true) : this.getPaymentUrl(action, false);
@@ -130,7 +146,9 @@ class RazorpayService {
           ...(data.keyId ? { keyId: data.keyId } : {}),
           ...(data.mode ? { mode: data.mode } : {}),
           ...(data.merchantName ? { merchantName: data.merchantName } : {}),
-          configured: Boolean(data.configured ?? data.keyId),
+          configured: Boolean(data.configured),
+          webhookConfigured: Boolean(data.webhookConfigured),
+          keySource: data.keySource || undefined,
         };
         this.saveConfig(merged);
         return merged;
@@ -139,6 +157,78 @@ class RazorpayService {
       // Keep local/env defaults if offline
     }
     return this.getConfig();
+  }
+
+  async testServerConnection(): Promise<RazorpayConnectionResult> {
+    try {
+      const res = await this.fetchWithFallback('test-connection', {
+        method: 'GET',
+        headers: getAdminAuthHeaders(),
+        cache: 'no-store',
+      });
+      const data = await res.json().catch(() => ({}));
+      return {
+        success: Boolean(res.ok && data.success),
+        verified: Boolean(data.verified),
+        configured: Boolean(data.configured),
+        webhookConfigured: Boolean(data.webhookConfigured),
+        keySource: data.keySource,
+        keyId: data.keyId,
+        mode: data.mode,
+        message: data.message,
+        error: data.error,
+      };
+    } catch (err: any) {
+      return {
+        success: false,
+        verified: false,
+        error: err?.message || 'Unable to verify Razorpay connection on server.',
+      };
+    }
+  }
+
+  async saveServerKeys(params: {
+    keyId: string;
+    keySecret?: string;
+    webhookSecret?: string;
+  }): Promise<RazorpayConnectionResult> {
+    try {
+      const res = await this.fetchWithFallback('save-server-keys', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...getAdminAuthHeaders(),
+        },
+        body: JSON.stringify(params),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data.success) {
+        const current = this.getConfig();
+        this.saveConfig({
+          ...current,
+          keyId: data.keyId || params.keyId,
+          mode: data.mode || (params.keyId.startsWith('rzp_test_') ? 'test' : 'live'),
+          configured: true,
+          webhookConfigured: Boolean(data.webhookConfigured),
+        });
+      }
+      return {
+        success: Boolean(res.ok && data.success),
+        verified: Boolean(data.verified),
+        configured: Boolean(data.configured),
+        webhookConfigured: Boolean(data.webhookConfigured),
+        keyId: data.keyId,
+        mode: data.mode,
+        message: data.message,
+        error: data.error,
+      };
+    } catch (err: any) {
+      return {
+        success: false,
+        verified: false,
+        error: err?.message || 'Failed to save server Razorpay credentials.',
+      };
+    }
   }
 
   async hydrateTransactionsFromServer(): Promise<RazorpayTransactionRecord[]> {

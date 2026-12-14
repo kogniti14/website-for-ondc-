@@ -10,14 +10,46 @@
 
 import express from 'express';
 import crypto from 'crypto';
+import fs from 'fs';
+import path from 'path';
 import logger from '../logger.js';
 import { persistentStore } from '../storage/persistentStore.js';
 
 export const paymentRouter = express.Router();
 
-const getKeyId = () => (process.env.RAZORPAY_KEY_ID || process.env.VITE_RAZORPAY_KEY_ID || '').trim();
-const getKeySecret = () => (process.env.RAZORPAY_KEY_SECRET || '').trim();
-const getWebhookSecret = () => (process.env.RAZORPAY_WEBHOOK_SECRET || '').trim();
+const VAULT_FILE = path.resolve(process.cwd(), 'data', 'storage', '.razorpay_secrets.json');
+
+const readVault = () => {
+  try {
+    if (fs.existsSync(VAULT_FILE)) {
+      return JSON.parse(fs.readFileSync(VAULT_FILE, 'utf8')) || {};
+    }
+  } catch {}
+  return {};
+};
+
+const getKeyId = () => (process.env.RAZORPAY_KEY_ID || process.env.VITE_RAZORPAY_KEY_ID || readVault().RAZORPAY_KEY_ID || '').trim();
+const getKeySecret = () => (process.env.RAZORPAY_KEY_SECRET || readVault().RAZORPAY_KEY_SECRET || '').trim();
+const getWebhookSecret = () => (process.env.RAZORPAY_WEBHOOK_SECRET || readVault().RAZORPAY_WEBHOOK_SECRET || '').trim();
+
+const isAdminRequest = (req) => {
+  const auth = String(req.headers.authorization || '').toLowerCase();
+  const role = String(req.headers['x-admin-role'] || req.query.admin_role || '').toLowerCase();
+  return auth.includes('admin') || role === 'admin' || role === 'super_admin';
+};
+
+const verifyLiveCredentials = async (keyId, keySecret) => {
+  const basicAuth = Buffer.from(`${keyId}:${keySecret}`).toString('base64');
+  const response = await fetch('https://api.razorpay.com/v1/orders?count=1', {
+    headers: { Authorization: `Basic ${basicAuth}` },
+  });
+  if (response.ok) return { ok: true };
+  const errData = await response.json().catch(() => ({}));
+  return {
+    ok: false,
+    error: errData?.error?.description || `Razorpay API rejected credentials (HTTP ${response.status})`,
+  };
+};
 
 const recordTransaction = (txn) => {
   try {
@@ -39,9 +71,12 @@ const recordTransaction = (txn) => {
 paymentRouter.get('/config', (req, res) => {
   const keyId = getKeyId();
   const keySecret = getKeySecret();
+  const webhookSecret = getWebhookSecret();
   res.json({
     success: true,
     configured: Boolean(keyId && keySecret),
+    webhookConfigured: Boolean(webhookSecret),
+    keySource: process.env.RAZORPAY_KEY_SECRET ? 'env' : (readVault().RAZORPAY_KEY_SECRET ? 'server_vault' : 'missing'),
     keyId,
     mode: keyId.startsWith('rzp_test_') ? 'test' : 'live',
     merchantName: 'Kogniti Minds Private Limited',
@@ -52,13 +87,102 @@ paymentRouter.get('/config', (req, res) => {
 
 // 1b. Admin Transactions Ledger
 paymentRouter.get('/transactions', (req, res) => {
-  const auth = String(req.headers.authorization || '').toLowerCase();
-  const role = String(req.headers['x-admin-role'] || req.query.admin_role || '').toLowerCase();
-  if (!auth.includes('admin') && role !== 'admin' && role !== 'super_admin') {
+  if (!isAdminRequest(req)) {
     return res.status(401).json({ success: false, error: 'Unauthorized' });
   }
   const txns = persistentStore.getAll('razorpay_transactions');
   return res.json({ success: true, transactions: Array.isArray(txns) ? txns : [] });
+});
+
+// 1c. Admin Test Live Connection
+paymentRouter.all('/test-connection', async (req, res) => {
+  if (!isAdminRequest(req)) {
+    return res.status(401).json({ success: false, error: 'Unauthorized' });
+  }
+  const keyId = getKeyId();
+  const keySecret = getKeySecret();
+  if (!keyId || !keySecret) {
+    return res.json({
+      success: false,
+      verified: false,
+      configured: false,
+      webhookConfigured: Boolean(getWebhookSecret()),
+      keyId,
+      mode: keyId.startsWith('rzp_test_') ? 'test' : 'live',
+      error: 'RAZORPAY_KEY_SECRET is not configured on the server yet.',
+    });
+  }
+  try {
+    const check = await verifyLiveCredentials(keyId, keySecret);
+    if (!check.ok) {
+      return res.status(502).json({
+        success: false,
+        verified: false,
+        configured: true,
+        webhookConfigured: Boolean(getWebhookSecret()),
+        keyId,
+        mode: keyId.startsWith('rzp_test_') ? 'test' : 'live',
+        error: check.error,
+      });
+    }
+    return res.json({
+      success: true,
+      verified: true,
+      configured: true,
+      webhookConfigured: Boolean(getWebhookSecret()),
+      keySource: process.env.RAZORPAY_KEY_SECRET ? 'env' : 'server_vault',
+      keyId,
+      mode: keyId.startsWith('rzp_test_') ? 'test' : 'live',
+      message: 'Live Razorpay API credentials verified (200 OK).',
+    });
+  } catch (err) {
+    return res.status(502).json({ success: false, verified: false, error: err.message });
+  }
+});
+
+// 1d. Admin Save Server Keys to Protected Vault
+paymentRouter.post('/save-server-keys', async (req, res) => {
+  if (!isAdminRequest(req)) {
+    return res.status(401).json({ success: false, error: 'Unauthorized' });
+  }
+  const { keyId: rawKeyId, keySecret: rawSecret, webhookSecret: rawWebhook } = req.body || {};
+  const newKeyId = String(rawKeyId || getKeyId()).trim();
+  const effectiveSecret = String(rawSecret || '').trim() || getKeySecret();
+  const newWebhookSecret = rawWebhook !== undefined ? String(rawWebhook).trim() : getWebhookSecret();
+
+  if (!newKeyId || (!newKeyId.startsWith('rzp_live_') && !newKeyId.startsWith('rzp_test_'))) {
+    return res.status(400).json({ success: false, error: 'Valid Razorpay Key ID starting with rzp_live_ or rzp_test_ is required.' });
+  }
+  if (!effectiveSecret) {
+    return res.status(400).json({ success: false, error: 'RAZORPAY_KEY_SECRET is required.' });
+  }
+
+  try {
+    const check = await verifyLiveCredentials(newKeyId, effectiveSecret);
+    if (!check.ok) {
+      return res.status(400).json({ success: false, error: `Razorpay rejected these keys: ${check.error}` });
+    }
+    fs.mkdirSync(path.dirname(VAULT_FILE), { recursive: true });
+    const updated = {
+      ...readVault(),
+      RAZORPAY_KEY_ID: newKeyId,
+      RAZORPAY_KEY_SECRET: effectiveSecret,
+      UPDATED_AT: new Date().toISOString(),
+    };
+    if (newWebhookSecret) updated.RAZORPAY_WEBHOOK_SECRET = newWebhookSecret;
+    fs.writeFileSync(VAULT_FILE, JSON.stringify(updated, null, 2), { mode: 0o600 });
+    return res.json({
+      success: true,
+      verified: true,
+      configured: true,
+      webhookConfigured: Boolean(updated.RAZORPAY_WEBHOOK_SECRET),
+      keyId: newKeyId,
+      mode: newKeyId.startsWith('rzp_test_') ? 'test' : 'live',
+      message: 'Razorpay server keys verified against live API and saved securely on server.',
+    });
+  } catch (err) {
+    return res.status(500).json({ success: false, error: err.message });
+  }
 });
 
 // 2. Server-Side Razorpay Order Creation

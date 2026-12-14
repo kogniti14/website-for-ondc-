@@ -157,11 +157,64 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
   const [rzpSearchQuery, setRzpSearchQuery] = useState('');
   const [showKeySecret, setShowKeySecret] = useState(false);
   const [adminTestCheckoutOpen, setAdminTestCheckoutOpen] = useState(false);
+  const [rzpKeySecretInput, setRzpKeySecretInput] = useState('');
+  const [rzpWebhookSecretInput, setRzpWebhookSecretInput] = useState('');
+  const [rzpServerBusy, setRzpServerBusy] = useState(false);
+  const [rzpServerStatus, setRzpServerStatus] = useState<{
+    checked?: boolean;
+    verified?: boolean;
+    message?: string;
+    error?: string;
+  }>({});
+
+  useEffect(() => {
+    if (activeTab === 'razorpay') {
+      razorpayService.hydrateConfigFromServer().then((cfg) => {
+        setRazorpayConfig(cfg);
+      });
+    }
+  }, [activeTab]);
 
   const handleSaveRazorpayConfig = () => {
     razorpayService.saveConfig(razorpayConfig);
     setRzpSavedMsg(true);
     setTimeout(() => setRzpSavedMsg(false), 3500);
+  };
+
+  const handleTestRazorpayConnection = async () => {
+    setRzpServerBusy(true);
+    const res = await razorpayService.testServerConnection();
+    setRzpServerStatus({
+      checked: true,
+      verified: Boolean(res.verified),
+      message: res.message,
+      error: res.error,
+    });
+    const cfg = await razorpayService.hydrateConfigFromServer();
+    setRazorpayConfig(cfg);
+    setRzpServerBusy(false);
+  };
+
+  const handleSaveRazorpayServerKeys = async () => {
+    setRzpServerBusy(true);
+    const res = await razorpayService.saveServerKeys({
+      keyId: razorpayConfig.keyId,
+      keySecret: rzpKeySecretInput.trim() || undefined,
+      webhookSecret: rzpWebhookSecretInput.trim() || undefined,
+    });
+    setRzpServerStatus({
+      checked: true,
+      verified: Boolean(res.verified),
+      message: res.message,
+      error: res.error,
+    });
+    if (res.success) {
+      setRzpKeySecretInput('');
+      setRzpWebhookSecretInput('');
+      const cfg = await razorpayService.hydrateConfigFromServer();
+      setRazorpayConfig(cfg);
+    }
+    setRzpServerBusy(false);
   };
 
   const refreshRazorpayTransactions = async () => {
@@ -7111,7 +7164,16 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
               onSaveSection={handleSaveRazorpaySection}
               feedbackMessage={sectionSaveFeedback['razorpay']}
               primaryAction={
-                <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
+                  <button
+                    type="button"
+                    disabled={rzpServerBusy}
+                    onClick={handleTestRazorpayConnection}
+                    className="btn btn-outline btn-sm"
+                    style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem', fontSize: '0.8rem' }}
+                  >
+                    <Shield size={14} /> {rzpServerBusy ? 'Checking Server...' : 'Test Live Server Connection'}
+                  </button>
                   <button
                     type="button"
                     onClick={async () => {
@@ -7278,19 +7340,92 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
                   </span>
                 </div>
 
-                <div className="form-group" style={{ background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: '8px', padding: '12px 14px' }}>
-                  <div className="flex items-center justify-between">
-                    <label className="form-label" style={{ marginBottom: 0, display: 'flex', alignItems: 'center', gap: '6px', fontWeight: 600 }}>
-                      <Lock size={14} className="text-emerald-600" />
-                      Razorpay Key Secret (Server-Side)
+                <div
+                  className="form-group"
+                  style={{
+                    background: razorpayConfig.configured ? '#f0fdf4' : '#fffbeb',
+                    border: `1px solid ${razorpayConfig.configured ? '#bbf7d0' : '#fde68a'}`,
+                    borderRadius: '8px',
+                    padding: '12px 14px',
+                  }}
+                >
+                  <div className="flex items-center justify-between" style={{ gap: '0.5rem', flexWrap: 'wrap' }}>
+                    <label className="form-label" style={{ marginBottom: 0, display: 'flex', alignItems: 'center', gap: '6px', fontWeight: 700 }}>
+                      <Lock size={14} style={{ color: razorpayConfig.configured ? '#047857' : '#b45309' }} />
+                      Razorpay Server Credentials (Key Secret &amp; Webhook Secret)
                     </label>
-                    <span className="badge badge-success" style={{ fontSize: '0.72rem', background: '#ecfdf5', color: '#047857', border: '1px solid #a7f3d0' }}>
-                      Securely Managed on Server
+                    <span
+                      className="badge"
+                      style={{
+                        fontSize: '0.72rem',
+                        background: razorpayConfig.configured ? '#dcfce7' : '#fef3c7',
+                        color: razorpayConfig.configured ? '#166534' : '#92400e',
+                        border: `1px solid ${razorpayConfig.configured ? '#86efac' : '#fcd34d'}`,
+                      }}
+                    >
+                      {razorpayConfig.configured
+                        ? `Connected on Server (${razorpayConfig.keySource || 'env'})`
+                        : 'Needs Server Secret'}
                     </span>
                   </div>
-                  <p style={{ margin: '6px 0 0', fontSize: '0.75rem', color: 'var(--slate-500)', lineHeight: '1.4' }}>
-                    Configured via Hostinger environment variable <code style={{ fontFamily: 'monospace', background: '#e2e8f0', padding: '1px 4px', borderRadius: '3px' }}>RAZORPAY_KEY_SECRET</code>. For PCI-DSS compliance, the key secret is never exposed to client browsers or local storage.
+                  <p style={{ margin: '6px 0 10px', fontSize: '0.75rem', color: 'var(--slate-600)', lineHeight: '1.4' }}>
+                    Stored exclusively in Hostinger server environment (<code style={{ fontFamily: 'monospace', background: '#e2e8f0', padding: '1px 4px', borderRadius: '3px' }}>RAZORPAY_KEY_SECRET</code>) or protected server vault — never exposed to browsers or localStorage. Webhook Secret status:{' '}
+                    <strong>{razorpayConfig.webhookConfigured ? 'Configured' : 'Not Set'}</strong>.
                   </p>
+
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
+                    <input
+                      type={showKeySecret ? 'text' : 'password'}
+                      value={rzpKeySecretInput}
+                      onChange={(e) => setRzpKeySecretInput(e.target.value)}
+                      placeholder={razorpayConfig.configured ? 'Enter new Key Secret only to rotate/update' : 'Paste RAZORPAY_KEY_SECRET to verify & activate on server'}
+                      className="form-input"
+                      autoComplete="new-password"
+                      style={{ fontFamily: 'monospace', fontSize: '0.82rem', background: '#fff' }}
+                    />
+                    <input
+                      type={showKeySecret ? 'text' : 'password'}
+                      value={rzpWebhookSecretInput}
+                      onChange={(e) => setRzpWebhookSecretInput(e.target.value)}
+                      placeholder={razorpayConfig.webhookConfigured ? 'Enter new RAZORPAY_WEBHOOK_SECRET only to update' : 'Optional: Paste RAZORPAY_WEBHOOK_SECRET from Razorpay Webhooks'}
+                      className="form-input"
+                      autoComplete="new-password"
+                      style={{ fontFamily: 'monospace', fontSize: '0.82rem', background: '#fff' }}
+                    />
+                    <div className="flex items-center justify-between" style={{ gap: '0.5rem', flexWrap: 'wrap' }}>
+                      <label className="flex items-center gap-1.5 cursor-pointer" style={{ fontSize: '0.74rem', color: 'var(--slate-600)' }}>
+                        <input type="checkbox" checked={showKeySecret} onChange={(e) => setShowKeySecret(e.target.checked)} />
+                        <span>Show typed secret</span>
+                      </label>
+                      <button
+                        type="button"
+                        disabled={rzpServerBusy}
+                        onClick={handleSaveRazorpayServerKeys}
+                        className="btn btn-primary btn-sm"
+                        style={{ fontSize: '0.78rem', fontWeight: 700 }}
+                      >
+                        {rzpServerBusy ? 'Verifying with Razorpay...' : 'Verify & Save Server Secret'}
+                      </button>
+                    </div>
+                  </div>
+
+                  {rzpServerStatus.checked && (
+                    <div
+                      style={{
+                        marginTop: '0.6rem',
+                        padding: '0.45rem 0.65rem',
+                        borderRadius: '6px',
+                        fontSize: '0.75rem',
+                        fontWeight: 600,
+                        background: rzpServerStatus.verified ? '#dcfce7' : '#fee2e2',
+                        color: rzpServerStatus.verified ? '#166534' : '#991b1b',
+                      }}
+                    >
+                      {rzpServerStatus.verified
+                        ? `✓ ${rzpServerStatus.message || 'Live Razorpay API verified.'}`
+                        : `✕ ${rzpServerStatus.error || 'Server Razorpay check failed.'}`}
+                    </div>
+                  )}
                 </div>
 
                 <div className="form-group">
