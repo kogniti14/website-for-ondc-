@@ -315,9 +315,22 @@ const sendTransactionalEmail = async (toEmail, subject, html, attachments = []) 
   }
 };
 
+const resolveRzpEnv = (key) => {
+  const direct = (process.env[key] || (key === 'RAZORPAY_KEY_ID' ? process.env.VITE_RAZORPAY_KEY_ID : '') || '').trim();
+  if (direct) return direct;
+  try {
+    const vaultFile = path.join(STORAGE_DIR, '.razorpay_secrets.json');
+    if (fs.existsSync(vaultFile)) {
+      const vault = JSON.parse(fs.readFileSync(vaultFile, 'utf8')) || {};
+      if (vault[key]) return String(vault[key]).trim();
+    }
+  } catch {}
+  return '';
+};
+
 const verifyRazorpayPaymentOnServer = async (paymentId, expectedPaise) => {
-  const keyId = (process.env.RAZORPAY_KEY_ID || '').trim();
-  const keySecret = (process.env.RAZORPAY_KEY_SECRET || '').trim();
+  const keyId = resolveRzpEnv('RAZORPAY_KEY_ID');
+  const keySecret = resolveRzpEnv('RAZORPAY_KEY_SECRET');
   if (!keyId || !keySecret) return { verified: false, error: 'Razorpay credentials not configured' };
   const auth = Buffer.from(`${keyId}:${keySecret}`).toString('base64');
   try {
@@ -539,21 +552,30 @@ const handleAction = async (req, res) => {
     const orderNumber = `KM-EBK-${new Date().getFullYear()}-${Math.floor(10000 + Math.random() * 90000)}`;
     const amountPaise = Math.round(grandTotal * 100);
 
-    const keyId = (process.env.RAZORPAY_KEY_ID || process.env.VITE_RAZORPAY_KEY_ID || '').trim();
-    const keySecret = (process.env.RAZORPAY_KEY_SECRET || '').trim();
-    let razorpayOrderId = '';
-    if (keyId && keySecret) {
-      try {
-        const auth = Buffer.from(`${keyId}:${keySecret}`).toString('base64');
-        const rRes = await fetch('https://api.razorpay.com/v1/orders', {
-          method: 'POST',
-          headers: { Authorization: `Basic ${auth}`, 'Content-Type': 'application/json' },
-          body: JSON.stringify({ amount: amountPaise, currency: 'INR', receipt: orderNumber.slice(0, 40), notes: { orderId, orderNumber, ebookId: book.id } }),
-        });
-        if (rRes.ok) razorpayOrderId = (await rRes.json()).id || '';
-      } catch {}
+    const keyId = resolveRzpEnv('RAZORPAY_KEY_ID');
+    const keySecret = resolveRzpEnv('RAZORPAY_KEY_SECRET');
+    if (!keyId || !keySecret) {
+      return res.status(500).json({
+        success: false,
+        error: 'Razorpay API secret is not configured on the server yet. Open /admin > Razorpay Gateway to verify and save your Key Secret.',
+      });
     }
-    if (!razorpayOrderId) return res.status(502).json({ success: false, error: 'Unable to initialize Razorpay gateway order.' });
+    let razorpayOrderId = '';
+    let rzpErr = '';
+    try {
+      const auth = Buffer.from(`${keyId}:${keySecret}`).toString('base64');
+      const rRes = await fetch('https://api.razorpay.com/v1/orders', {
+        method: 'POST',
+        headers: { Authorization: `Basic ${auth}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ amount: amountPaise, currency: 'INR', receipt: orderNumber.slice(0, 40), notes: { orderId, orderNumber, ebookId: book.id } }),
+      });
+      const rData = await rRes.json().catch(() => ({}));
+      if (rRes.ok) razorpayOrderId = rData.id || '';
+      else rzpErr = rData?.error?.description || `HTTP ${rRes.status}`;
+    } catch (e) {
+      rzpErr = e?.message || 'Network failure';
+    }
+    if (!razorpayOrderId) return res.status(502).json({ success: false, error: `Unable to initialize Razorpay order: ${rzpErr || 'Unknown gateway error'}` });
 
     const nowIso = new Date().toISOString();
     const newOrder = {
@@ -580,7 +602,7 @@ const handleAction = async (req, res) => {
     const { orderId, razorpay_order_id, razorpay_payment_id, razorpay_signature } = body;
     const order = (persistentStore.getAll('ebook_orders') || []).find((o) => o.id === orderId && o.razorpayOrderId === razorpay_order_id);
     if (!order) return res.status(404).json({ success: false, error: 'Order not found' });
-    const keySecret = (process.env.RAZORPAY_KEY_SECRET || '').trim();
+    const keySecret = resolveRzpEnv('RAZORPAY_KEY_SECRET');
     const expected = crypto.createHmac('sha256', keySecret).update(`${razorpay_order_id}|${razorpay_payment_id}`).digest('hex');
     if (expected !== razorpay_signature) return res.status(400).json({ success: false, error: 'Signature verification failed' });
 
@@ -599,7 +621,7 @@ const handleAction = async (req, res) => {
   }
 
   if (req.method === 'POST' && action === 'webhook') {
-    const webhookSecret = (process.env.RAZORPAY_WEBHOOK_SECRET || '').trim();
+    const webhookSecret = resolveRzpEnv('RAZORPAY_WEBHOOK_SECRET');
     const sig = req.headers['x-razorpay-signature'];
     if (webhookSecret) {
       if (!sig) return res.status(400).json({ error: 'Missing signature' });

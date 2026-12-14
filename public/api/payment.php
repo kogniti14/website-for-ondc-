@@ -123,12 +123,20 @@ function payResolveEnv($key, &$source = null) {
     }
 
     // Fallback: Server-only protected vault file (HTTP-blocked via .htaccess)
-    $vaultFile = payGetStorageDir() . '/.razorpay_secrets.json';
-    if (file_exists($vaultFile) && is_readable($vaultFile)) {
-        $vault = json_decode((string)@file_get_contents($vaultFile), true);
-        if (is_array($vault) && !empty($vault[$key]) && is_string($vault[$key])) {
-            $source = 'server_vault';
-            return trim($vault[$key]);
+    $vaultCandidates = array_unique(array_filter([
+        payGetStorageDir() . '/.razorpay_secrets.json',
+        dirname(__DIR__, 2) . '/data/storage/.razorpay_secrets.json',
+        dirname(__DIR__) . '/data/storage/.razorpay_secrets.json',
+        __DIR__ . '/../../data/storage/.razorpay_secrets.json',
+        sys_get_temp_dir() . '/kogniti_storage/.razorpay_secrets.json',
+    ]));
+    foreach ($vaultCandidates as $vaultFile) {
+        if (file_exists($vaultFile) && is_readable($vaultFile)) {
+            $vault = json_decode((string)@file_get_contents($vaultFile), true);
+            if (is_array($vault) && !empty($vault[$key]) && is_string($vault[$key])) {
+                $source = 'server_vault';
+                return trim($vault[$key]);
+            }
         }
     }
     $source = 'missing';

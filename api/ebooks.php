@@ -156,11 +156,19 @@ function resolveEnvKey($key) {
         }
     }
     // Fallback: Server-only protected vault file (HTTP-blocked via .htaccess)
-    $vaultFile = $STORAGE_DIR . '/.razorpay_secrets.json';
-    if (file_exists($vaultFile) && is_readable($vaultFile)) {
-        $vault = json_decode((string)@file_get_contents($vaultFile), true);
-        if (is_array($vault) && !empty($vault[$key]) && is_string($vault[$key])) {
-            return trim($vault[$key]);
+    $vaultCandidates = array_unique(array_filter([
+        $STORAGE_DIR . '/.razorpay_secrets.json',
+        dirname(__DIR__, 2) . '/data/storage/.razorpay_secrets.json',
+        dirname(__DIR__) . '/data/storage/.razorpay_secrets.json',
+        __DIR__ . '/../../data/storage/.razorpay_secrets.json',
+        sys_get_temp_dir() . '/kogniti_storage/.razorpay_secrets.json',
+    ]));
+    foreach ($vaultCandidates as $vaultFile) {
+        if (file_exists($vaultFile) && is_readable($vaultFile)) {
+            $vault = json_decode((string)@file_get_contents($vaultFile), true);
+            if (is_array($vault) && !empty($vault[$key]) && is_string($vault[$key])) {
+                return trim($vault[$key]);
+            }
         }
     }
     return '';
@@ -1174,38 +1182,51 @@ if ($method === 'POST' && $action === 'create-order') {
     $keyId = resolveEnvKey('RAZORPAY_KEY_ID');
     $keySecret = resolveEnvKey('RAZORPAY_KEY_SECRET');
     $razorpayOrderId = '';
+    $rzpErrorMsg = '';
 
-    if ($keyId !== '' && $keySecret !== '') {
-        $ch = curl_init('https://api.razorpay.com/v1/orders');
-        curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
-        curl_setopt($ch, CURLOPT_POST, true);
-        curl_setopt($ch, CURLOPT_USERPWD, $keyId . ':' . $keySecret);
-        curl_setopt($ch, CURLOPT_HTTPHEADER, ['Content-Type: application/json']);
-        curl_setopt($ch, CURLOPT_POSTFIELDS, json_encode([
-            'amount' => $amountPaise,
-            'currency' => 'INR',
-            'receipt' => substr($orderNumber, 0, 40),
-            'notes' => [
-                'orderId' => $orderId,
-                'orderNumber' => $orderNumber,
-                'ebookId' => $book['id'],
-                'customerEmail' => $customerEmail,
-                'productType' => 'digital_ebook',
-            ],
-        ]));
-        curl_setopt($ch, CURLOPT_TIMEOUT, 15);
-        $rzpResp = curl_exec($ch);
-        $rzpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
-        curl_close($ch);
+    if ($keyId === '' || $keySecret === '') {
+        jsonResponse([
+            'success' => false,
+            'error' => 'Razorpay API secret is not configured on the live server yet. Admin: go to /admin > Razorpay Gateway > Verify & Save Server Secret (or add RAZORPAY_KEY_ID & RAZORPAY_KEY_SECRET in Hostinger .env).',
+        ], 500);
+    }
 
-        if ($rzpResp !== false && $rzpCode >= 200 && $rzpCode < 300) {
-            $rzpData = json_decode($rzpResp, true);
-            $razorpayOrderId = $rzpData['id'] ?? '';
-        }
+    $ch = curl_init('https://api.razorpay.com/v1/orders');
+    curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
+    curl_setopt($ch, CURLOPT_POST, true);
+    curl_setopt($ch, CURLOPT_USERPWD, $keyId . ':' . $keySecret);
+    curl_setopt($ch, CURLOPT_HTTPHEADER, ['Content-Type: application/json']);
+    curl_setopt($ch, CURLOPT_POSTFIELDS, json_encode([
+        'amount' => $amountPaise,
+        'currency' => 'INR',
+        'receipt' => substr($orderNumber, 0, 40),
+        'notes' => [
+            'orderId' => $orderId,
+            'orderNumber' => $orderNumber,
+            'ebookId' => $book['id'],
+            'customerEmail' => $customerEmail,
+            'productType' => 'digital_ebook',
+        ],
+    ]));
+    curl_setopt($ch, CURLOPT_TIMEOUT, 15);
+    $rzpResp = curl_exec($ch);
+    $rzpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
+    $rzpCurlErr = curl_error($ch);
+    curl_close($ch);
+
+    if ($rzpResp !== false && $rzpCode >= 200 && $rzpCode < 300) {
+        $rzpData = json_decode($rzpResp, true);
+        $razorpayOrderId = $rzpData['id'] ?? '';
+    } else {
+        $errData = json_decode((string)$rzpResp, true) ?: [];
+        $rzpErrorMsg = $errData['error']['description'] ?? ($rzpCurlErr ?: ('HTTP ' . $rzpCode));
     }
 
     if ($razorpayOrderId === '') {
-        jsonResponse(['success' => false, 'error' => 'Unable to initialize payment gateway order. Please check Razorpay API configuration.'], 502);
+        jsonResponse([
+            'success' => false,
+            'error' => 'Unable to initialize Razorpay order: ' . ($rzpErrorMsg ?: 'Unknown gateway error.'),
+        ], 502);
     }
 
     $nowIso = gmdate('c');
