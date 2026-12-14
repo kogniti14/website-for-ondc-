@@ -7,10 +7,11 @@ import { isSuperAdminIdentifier } from '../../services/adminDbService';
 
 interface AuthModalProps {
   initialMode?: 'login' | 'register';
+  notice?: string | null;
   onClose: () => void;
 }
 
-export const AuthModal: React.FC<AuthModalProps> = ({ initialMode = 'login', onClose }) => {
+export const AuthModal: React.FC<AuthModalProps> = ({ initialMode = 'login', notice, onClose }) => {
   const [mode, setMode] = useState<'login' | 'register' | 'otp' | 'forgot'>(initialMode);
   const [loginMethod, setLoginMethod] = useState<'password' | 'email_otp'>('password');
   const [email, setEmail] = useState('');
@@ -444,6 +445,26 @@ export const AuthModal: React.FC<AuthModalProps> = ({ initialMode = 'login', onC
           </p>
         </div>
 
+        {notice && (
+          <div
+            className="flex items-start gap-2"
+            style={{
+              background: '#FAF5F8',
+              border: '1px solid rgba(91, 44, 72, 0.25)',
+              color: '#5B2C48',
+              padding: '0.7rem 0.85rem',
+              borderRadius: 'var(--radius-md)',
+              fontSize: '0.8rem',
+              fontWeight: 600,
+              lineHeight: 1.45,
+              marginBottom: '0.9rem',
+            }}
+          >
+            <Lock size={16} style={{ flexShrink: 0, marginTop: '2px' }} />
+            <span>{notice}</span>
+          </div>
+        )}
+
         {error && (
           <div
             className="flex items-center gap-2"
@@ -507,7 +528,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ initialMode = 'login', onC
                 boxShadow: mode === 'register' ? 'var(--shadow-xs)' : 'none',
               }}
             >
-              New Customer
+              Sign Up / Create Account
             </button>
           </div>
         )}

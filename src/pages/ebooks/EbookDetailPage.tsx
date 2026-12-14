@@ -28,7 +28,7 @@ interface EbookDetailPageProps {
   bookIdOrSlug: string;
   onBackToStore: () => void;
   onGoToLibrary: () => void;
-  onOpenAuth?: (mode?: 'login' | 'register') => void;
+  onOpenAuth?: (mode?: 'login' | 'register', notice?: string) => void;
 }
 
 export const EbookDetailPage: React.FC<EbookDetailPageProps> = ({
@@ -38,6 +38,9 @@ export const EbookDetailPage: React.FC<EbookDetailPageProps> = ({
   onOpenAuth,
 }) => {
   const { b2cUser, b2bBusiness } = useAuth();
+  const isAuthenticated = Boolean(
+    (b2cUser?.id && b2cUser?.email) || (b2bBusiness?.id && b2bBusiness?.businessEmail)
+  );
   const [book, setBook] = useState<Ebook | null>(null);
   const [reviews, setReviews] = useState<EbookReview[]>([]);
   const [settings, setSettings] = useState<Partial<EbookSettings>>({});
@@ -46,6 +49,26 @@ export const EbookDetailPage: React.FC<EbookDetailPageProps> = ({
 
   const [showPreview, setShowPreview] = useState(false);
   const [showCheckout, setShowCheckout] = useState(false);
+  const [pendingBuyAfterAuth, setPendingBuyAfterAuth] = useState(false);
+
+  useEffect(() => {
+    if (isAuthenticated && pendingBuyAfterAuth) {
+      setShowCheckout(true);
+      setPendingBuyAfterAuth(false);
+    }
+  }, [isAuthenticated, pendingBuyAfterAuth]);
+
+  const handleBuyNow = () => {
+    if (!isAuthenticated) {
+      setPendingBuyAfterAuth(true);
+      onOpenAuth?.(
+        'login',
+        'Account login is compulsory before purchasing an E-Book. Please sign in or create an account to continue.'
+      );
+      return;
+    }
+    setShowCheckout(true);
+  };
 
   // Review Form State
   const [revName, setRevName] = useState(b2cUser?.name || b2bBusiness?.contactPerson || '');
@@ -317,7 +340,7 @@ export const EbookDetailPage: React.FC<EbookDetailPageProps> = ({
 
                 <div className="flex flex-wrap gap-3" style={{ marginTop: '1.1rem' }}>
                   <button
-                    onClick={() => setShowCheckout(true)}
+                    onClick={handleBuyNow}
                     className="btn"
                     style={{
                       flex: '1 1 220px',
@@ -501,7 +524,7 @@ export const EbookDetailPage: React.FC<EbookDetailPageProps> = ({
           onClose={() => setShowPreview(false)}
           onBuyNow={() => {
             setShowPreview(false);
-            setShowCheckout(true);
+            handleBuyNow();
           }}
         />
       )}

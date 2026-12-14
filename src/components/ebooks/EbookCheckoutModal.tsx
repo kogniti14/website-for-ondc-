@@ -26,7 +26,7 @@ interface EbookCheckoutModalProps {
   settings?: Partial<EbookSettings>;
   onClose: () => void;
   onGoToLibrary: () => void;
-  onOpenAuth?: (mode?: 'login' | 'register') => void;
+  onOpenAuth?: (mode?: 'login' | 'register', notice?: string) => void;
 }
 
 export const EbookCheckoutModal: React.FC<EbookCheckoutModalProps> = ({

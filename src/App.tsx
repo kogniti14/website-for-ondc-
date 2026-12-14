@@ -93,6 +93,7 @@ const MainApp: React.FC = () => {
   const [selectedProduct, setSelectedProduct] = useState<Product | null>(null);
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const [authModalMode, setAuthModalMode] = useState<'login' | 'register'>('login');
+  const [authModalNotice, setAuthModalNotice] = useState<string | null>(null);
   const [b2bAuthModalOpen, setB2bAuthModalOpen] = useState(false);
   const [b2bAuthMode, setB2bAuthMode] = useState<'login' | 'register'>('login');
   const [adminAuthModalOpen, setAdminAuthModalOpen] = useState(false);
@@ -650,8 +651,9 @@ const MainApp: React.FC = () => {
     handleSetActiveTab('checkout');
   };
 
-  const handleOpenAuth = (mode: 'login' | 'register' = 'login') => {
+  const handleOpenAuth = (mode: 'login' | 'register' = 'login', notice?: string) => {
     setAuthModalMode(mode);
+    setAuthModalNotice(notice || null);
     setAuthModalOpen(true);
     const target = mode === 'register' ? AppRoutes.register() : AppRoutes.login();
     if (typeof window !== 'undefined' && window.location.pathname !== target) {
@@ -661,6 +663,7 @@ const MainApp: React.FC = () => {
 
   const handleCloseAuth = () => {
     setAuthModalOpen(false);
+    setAuthModalNotice(null);
     if (typeof window !== 'undefined' && (window.location.pathname === '/login' || window.location.pathname === '/register')) {
       const canonical = getCanonicalUrl(activeTab, b2bTab);
       window.history.pushState(null, '', canonical);
@@ -844,7 +847,7 @@ const MainApp: React.FC = () => {
               }
             }}
             onGoToLibrary={() => handleSetActiveTab('my-library')}
-            onOpenAuth={(mode) => handleOpenAuth(mode || 'login')}
+            onOpenAuth={(mode, notice) => handleOpenAuth(mode || 'login', notice)}
           />
         )}
 
@@ -853,7 +856,7 @@ const MainApp: React.FC = () => {
             bookIdOrSlug={selectedEbookSlugOrId}
             onBackToStore={() => handleSetActiveTab('ebooks')}
             onGoToLibrary={() => handleSetActiveTab('my-library')}
-            onOpenAuth={(mode) => handleOpenAuth(mode || 'login')}
+            onOpenAuth={(mode, notice) => handleOpenAuth(mode || 'login', notice)}
           />
         )}
 
@@ -1313,6 +1316,7 @@ const MainApp: React.FC = () => {
       {authModalOpen && (
         <AuthModal
           initialMode={authModalMode}
+          notice={authModalNotice}
           onClose={handleCloseAuth}
         />
       )}

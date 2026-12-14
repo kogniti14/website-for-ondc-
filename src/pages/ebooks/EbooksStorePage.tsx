@@ -18,6 +18,7 @@ import {
 } from 'lucide-react';
 import { Ebook, EbookCategory, EbookReview, EbookSettings } from '../../types';
 import { ebookService } from '../../services/ebookService';
+import { useAuth } from '../../context/AuthContext';
 import { EbookPreviewModal } from '../../components/ebooks/EbookPreviewModal';
 import { EbookCheckoutModal } from '../../components/ebooks/EbookCheckoutModal';
 
@@ -25,7 +26,7 @@ interface EbooksStorePageProps {
   initialCategorySlug?: string | null;
   onOpenBookDetail: (book: Ebook) => void;
   onGoToLibrary: () => void;
-  onOpenAuth?: (mode?: 'login' | 'register') => void;
+  onOpenAuth?: (mode?: 'login' | 'register', notice?: string) => void;
 }
 
 export const EbooksStorePage: React.FC<EbooksStorePageProps> = ({
@@ -34,6 +35,10 @@ export const EbooksStorePage: React.FC<EbooksStorePageProps> = ({
   onGoToLibrary,
   onOpenAuth,
 }) => {
+  const { b2cUser, b2bBusiness } = useAuth();
+  const isAuthenticated = Boolean(
+    (b2cUser?.id && b2cUser?.email) || (b2bBusiness?.id && b2bBusiness?.businessEmail)
+  );
   const [books, setBooks] = useState<Ebook[]>([]);
   const [categories, setCategories] = useState<EbookCategory[]>([]);
   const [settings, setSettings] = useState<Partial<EbookSettings>>({});
@@ -47,6 +52,26 @@ export const EbooksStorePage: React.FC<EbooksStorePageProps> = ({
 
   const [previewBook, setPreviewBook] = useState<Ebook | null>(null);
   const [checkoutBook, setCheckoutBook] = useState<Ebook | null>(null);
+  const [pendingBuyBook, setPendingBuyBook] = useState<Ebook | null>(null);
+
+  useEffect(() => {
+    if (isAuthenticated && pendingBuyBook) {
+      setCheckoutBook(pendingBuyBook);
+      setPendingBuyBook(null);
+    }
+  }, [isAuthenticated, pendingBuyBook]);
+
+  const handleBuyNow = (book: Ebook) => {
+    if (!isAuthenticated) {
+      setPendingBuyBook(book);
+      onOpenAuth?.(
+        'login',
+        'Account login is compulsory before purchasing an E-Book. Please sign in or create an account to continue.'
+      );
+      return;
+    }
+    setCheckoutBook(book);
+  };
 
   useEffect(() => {
     if (typeof document !== 'undefined') {
@@ -577,7 +602,7 @@ export const EbooksStorePage: React.FC<EbooksStorePageProps> = ({
                         <Eye size={14} /> Preview
                       </button>
                       <button
-                        onClick={() => setCheckoutBook(book)}
+                        onClick={() => handleBuyNow(book)}
                         className="btn btn-sm"
                         style={{
                           justifyContent: 'center',
@@ -625,7 +650,7 @@ export const EbooksStorePage: React.FC<EbooksStorePageProps> = ({
           onClose={() => setPreviewBook(null)}
           onBuyNow={(b) => {
             setPreviewBook(null);
-            setCheckoutBook(b);
+            handleBuyNow(b);
           }}
         />
       )}
