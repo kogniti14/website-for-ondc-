@@ -20,6 +20,8 @@ import {
   Layers,
   ShoppingBag,
   BookOpen,
+  BookMarked,
+  Library,
   Home,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
@@ -430,6 +432,26 @@ export const Navbar: React.FC<NavbarProps> = ({
                       </button>
                       <button
                         onClick={() => {
+                          handleNavClick('my-library', '/my-library');
+                          setUserDropdownOpen(false);
+                        }}
+                        className="flex items-center gap-2"
+                        style={{
+                          width: '100%',
+                          padding: '0.6rem 1rem',
+                          textAlign: 'left',
+                          fontSize: '0.84rem',
+                          color: '#5B2C48',
+                          fontWeight: 700,
+                          background: 'none',
+                          border: 'none',
+                          cursor: 'pointer',
+                        }}
+                      >
+                        <Library size={15} style={{ color: '#5B2C48' }} /> My Library (E-Books)
+                      </button>
+                      <button
+                        onClick={() => {
                           handleNavClick('orders', '/orders');
                           setUserDropdownOpen(false);
                         }}
@@ -572,6 +594,29 @@ export const Navbar: React.FC<NavbarProps> = ({
               <Sparkles size={14} />
               <span>Deals</span>
               <span className="km-badge-deals">Offers</span>
+            </button>
+
+            {/* 4b. E-Books | Digital Publications */}
+            <button
+              type="button"
+              id="nav-ebooks"
+              onClick={() => handleNavClick('ebooks', '/ebooks')}
+              className={`km-nav-item ${
+                activeTab === 'ebooks' || activeTab === 'ebook-detail' || activeTab === 'my-library' ? 'active' : ''
+              }`}
+              title="Browse, Purchase & Instantly Download Digital E-Books"
+              style={{
+                color: activeTab === 'ebooks' || activeTab === 'ebook-detail' ? '#FFFFFF' : '#5B2C48',
+                background:
+                  activeTab === 'ebooks' || activeTab === 'ebook-detail'
+                    ? '#5B2C48'
+                    : 'rgba(91, 44, 72, 0.08)',
+                borderColor: 'rgba(91, 44, 72, 0.25)',
+                fontWeight: 700,
+              }}
+            >
+              <BookMarked size={14} />
+              <span>E-Books | Digital Publications</span>
             </button>
 
             {/* 5. Success Stories */}
@@ -751,6 +796,31 @@ export const Navbar: React.FC<NavbarProps> = ({
             <span className="km-badge-deals">Offers</span>
           </button>
 
+          {/* 4b. E-Books | Digital Publications */}
+          <button
+            onClick={() => handleNavClick('ebooks', '/ebooks')}
+            className={`km-mobile-nav-item ${
+              activeTab === 'ebooks' || activeTab === 'ebook-detail' ? 'active' : ''
+            }`}
+            style={{ background: '#FAF5F8', borderColor: 'rgba(91, 44, 72, 0.28)', color: '#5B2C48' }}
+          >
+            <span className="flex items-center gap-2 font-bold">
+              <BookMarked size={16} /> E-Books | Digital Publications
+            </span>
+            <span
+              style={{
+                background: '#5B2C48',
+                color: '#FFFFFF',
+                fontSize: '0.62rem',
+                fontWeight: 800,
+                padding: '0.12rem 0.45rem',
+                borderRadius: '999px',
+              }}
+            >
+              PDF
+            </span>
+          </button>
+
           {/* 5. Success Stories */}
           <button
             onClick={() => handleNavClick('stories', '/success-stories')}
@@ -850,6 +920,15 @@ export const Navbar: React.FC<NavbarProps> = ({
 
           {role === 'b2c' && b2cUser ? (
             <>
+              <button
+                onClick={() => handleNavClick('my-library', '/my-library')}
+                className="km-mobile-nav-item"
+                style={{ color: '#5B2C48', fontWeight: 700 }}
+              >
+                <span className="flex items-center gap-2">
+                  <Library size={16} /> My Library (E-Books)
+                </span>
+              </button>
               <button
                 onClick={() => handleNavClick('orders', '/orders')}
                 className="km-mobile-nav-item"

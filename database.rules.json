@@ -149,6 +149,18 @@
     "site_media": {
       ".read": true,
       ".write": "auth != null && (auth.token.role === 'admin' || auth.token.role === 'super_admin')"
+    },
+    "ebooks": {
+      ".read": true,
+      ".write": "auth != null && (auth.token.role === 'admin' || auth.token.role === 'super_admin')"
+    },
+    "ebook_categories": {
+      ".read": true,
+      ".write": "auth != null && (auth.token.role === 'admin' || auth.token.role === 'super_admin')"
+    },
+    "ebook_reviews": {
+      ".read": true,
+      ".write": "auth != null"
     }
   }
 }

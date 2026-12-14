@@ -116,6 +116,16 @@ Options -Indexes -MultiViews
   RewriteRule ^api/admin/ondc/transactions/?$ api/ondc-gateway.php?action=admin_transactions [QSA,L]
   RewriteRule ^api/admin/ondc/logs/?$ api/ondc-gateway.php?action=admin_logs [QSA,L]
   RewriteRule ^api/admin/ondc/stats/?$ api/ondc-gateway.php?action=admin_stats [QSA,L]
+  # Block direct HTTP access to private data storage and protected seed files
+  RewriteRule ^data(/|$) - [F,L]
+  RewriteRule ^api/seeds(/|$) - [F,L]
+
+  # E-Books & Payment API endpoints
+  RewriteRule ^api/ebooks/?$ api/ebooks.php [QSA,L]
+  RewriteRule ^api/ebooks/([a-zA-Z0-9_-]+)/?$ api/ebooks.php?action=$1 [QSA,L]
+  RewriteRule ^api/razorpay-webhook/?$ api/ebooks.php?action=webhook [QSA,L]
+  RewriteRule ^api/payment/([a-zA-Z0-9_-]+)/?$ api/payment.php?action=$1 [QSA,L]
+
   RewriteRule ^api/auth/send-otp/?$ api/send-email.php [QSA,L]
   RewriteRule ^api/resend/?$ api/send-email.php [QSA,L]
   RewriteRule ^api/health/?$ api/health.php [QSA,L]
@@ -168,10 +178,10 @@ Options -Indexes -MultiViews
   # Human browser navigation -> Load SPA (dist/index.html if in repo root mode, or index.html if in dist mode)
   RewriteCond %{REQUEST_METHOD} ^(GET|HEAD)$
   RewriteCond %{DOCUMENT_ROOT}/dist/index.html -f
-  RewriteRule ^(search|select|init|confirm|status|track|track-order|tracking|cancel|cancel-order|update|rating|review|support|contact|help|products|shop|deals|offers|new-arrivals|innovations|product(/.*)?|category(/.*)?|story(/.*)?|certification(/.*)?|b2b(/.*)?|b2b-overview|wholesale-catalog|b2b-catalog|b2b-deals|rfq|b2b-rfq|business-dashboard|b2b-dashboard|b2b-cart|b2b-checkout|b2b-stories|b2b-compliance|success-stories|stories|certifications|certifications-compliance|compliance|business-login|business-register|gst-input-credit|gst-credit|itc-calculator|login|register|admin(/.*)?|wishlist|my-wishlist|cart|checkout|orders|my-orders|account|my-account|customer-dashboard|terms|terms-and-conditions|privacy|privacy-policy|refund|refund-policy|shipping|shipping-policy)/?$ dist/index.html [L]
+  RewriteRule ^(search|select|init|confirm|status|track|track-order|tracking|cancel|cancel-order|update|rating|review|support|contact|help|products|shop|deals|offers|new-arrivals|innovations|product(/.*)?|category(/.*)?|ebooks(/.*)?|ebook(/.*)?|digital-publications|my-library|story(/.*)?|certification(/.*)?|b2b(/.*)?|b2b-overview|wholesale-catalog|b2b-catalog|b2b-deals|rfq|b2b-rfq|business-dashboard|b2b-dashboard|b2b-cart|b2b-checkout|b2b-stories|b2b-compliance|success-stories|stories|certifications|certifications-compliance|compliance|business-login|business-register|gst-input-credit|gst-credit|itc-calculator|login|register|admin(/.*)?|wishlist|my-wishlist|cart|checkout|orders|my-orders|account(/.*)?|my-account|customer-dashboard|terms|terms-and-conditions|privacy|privacy-policy|refund|refund-policy|shipping|shipping-policy)/?$ dist/index.html [L]
 
   RewriteCond %{REQUEST_METHOD} ^(GET|HEAD)$
-  RewriteRule ^(search|select|init|confirm|status|track|track-order|tracking|cancel|cancel-order|update|rating|review|support|contact|help|products|shop|deals|offers|new-arrivals|innovations|product(/.*)?|category(/.*)?|story(/.*)?|certification(/.*)?|b2b(/.*)?|b2b-overview|wholesale-catalog|b2b-catalog|b2b-deals|rfq|b2b-rfq|business-dashboard|b2b-dashboard|b2b-cart|b2b-checkout|b2b-stories|b2b-compliance|success-stories|stories|certifications|certifications-compliance|compliance|business-login|business-register|gst-input-credit|gst-credit|itc-calculator|login|register|admin(/.*)?|wishlist|my-wishlist|cart|checkout|orders|my-orders|account|my-account|customer-dashboard|terms|terms-and-conditions|privacy|privacy-policy|refund|refund-policy|shipping|shipping-policy)/?$ index.html [L]
+  RewriteRule ^(search|select|init|confirm|status|track|track-order|tracking|cancel|cancel-order|update|rating|review|support|contact|help|products|shop|deals|offers|new-arrivals|innovations|product(/.*)?|category(/.*)?|ebooks(/.*)?|ebook(/.*)?|digital-publications|my-library|story(/.*)?|certification(/.*)?|b2b(/.*)?|b2b-overview|wholesale-catalog|b2b-catalog|b2b-deals|rfq|b2b-rfq|business-dashboard|b2b-dashboard|b2b-cart|b2b-checkout|b2b-stories|b2b-compliance|success-stories|stories|certifications|certifications-compliance|compliance|business-login|business-register|gst-input-credit|gst-credit|itc-calculator|login|register|admin(/.*)?|wishlist|my-wishlist|cart|checkout|orders|my-orders|account(/.*)?|my-account|customer-dashboard|terms|terms-and-conditions|privacy|privacy-policy|refund|refund-policy|shipping|shipping-policy)/?$ index.html [L]
 
   # Root GET route -> dist/index.html if in repo root mode
   RewriteCond %{REQUEST_METHOD} ^(GET|HEAD)$

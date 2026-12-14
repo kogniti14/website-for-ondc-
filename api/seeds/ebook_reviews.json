@@ -1,0 +1,58 @@
+[
+  {
+    "id": "ebk_rev_001",
+    "ebookId": "ebk_gem_mastery_2026",
+    "ebookTitle": "GeM & Public Procurement Mastery Handbook",
+    "userId": "seed_user_1",
+    "customerName": "Rajeshwari Iyer",
+    "customerEmail": "rajeshwari@example.com",
+    "rating": 5,
+    "title": "Saved our MSME weeks during GeM OEM assessment",
+    "comment": "Clear step-by-step checklists for Udyam exemptions and bid documentation. Worth every rupee and instant GST invoice download was super smooth.",
+    "isVerifiedPurchase": true,
+    "status": "approved",
+    "createdAt": "2026-09-02T10:15:00Z"
+  },
+  {
+    "id": "ebk_rev_002",
+    "ebookId": "ebk_gem_mastery_2026",
+    "ebookTitle": "GeM & Public Procurement Mastery Handbook",
+    "userId": "seed_user_2",
+    "customerName": "Vikramaditya Rao",
+    "customerEmail": "vikram.rao@example.com",
+    "rating": 5,
+    "title": "Most practical GeM guide available in India",
+    "comment": "Especially loved the chapter on CRAC management and handling GeM incident show-cause notices.",
+    "isVerifiedPurchase": true,
+    "status": "approved",
+    "createdAt": "2026-09-12T14:30:00Z"
+  },
+  {
+    "id": "ebk_rev_003",
+    "ebookId": "ebk_ondc_commerce_ai",
+    "ebookTitle": "ONDC eB2B & AI-Driven Digital Commerce",
+    "userId": "seed_user_3",
+    "customerName": "Siddharth Nair",
+    "customerEmail": "siddharth@example.com",
+    "rating": 5,
+    "title": "Must-read for teams integrating ONDC RETeB2B 1.2.5",
+    "comment": "Explains Ed25519 headers, callback state machines, and workbench testing with clarity.",
+    "isVerifiedPurchase": true,
+    "status": "approved",
+    "createdAt": "2026-09-18T09:00:00Z"
+  },
+  {
+    "id": "ebk_rev_004",
+    "ebookId": "ebk_startup_gst_playbook",
+    "ebookTitle": "Indian Startup Governance & GST Playbook",
+    "userId": "seed_user_4",
+    "customerName": "Ananya Deshmukh",
+    "customerEmail": "ananya@example.com",
+    "rating": 5,
+    "title": "Crystal clear CGST/SGST vs IGST and Credit Note guide",
+    "comment": "Our finance team uses this as a desk reference for Section 31 invoices and ITC checks.",
+    "isVerifiedPurchase": true,
+    "status": "approved",
+    "createdAt": "2026-09-14T16:45:00Z"
+  }
+]

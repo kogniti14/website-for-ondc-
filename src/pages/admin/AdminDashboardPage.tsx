@@ -46,6 +46,7 @@ import {
   Download,
   ExternalLink,
   RotateCcw,
+  BookMarked,
 } from 'lucide-react';
 import { Product, B2COrder, B2BOrder, B2BBusiness, B2BQuotation, Coupon, AdminUser, AdminPermissions, Category, B2CUser, SiteMedia, B2BOrderItemSummary, OrderItemSummary, B2BQuotationItem, B2BPaymentRecord, B2CAddress, B2BDocumentType, B2BDocumentAttachment } from '../../types';
 import { storageService } from '../../services/storageService';
@@ -68,6 +69,7 @@ import { OndcManagement } from '../../components/admin/OndcManagement';
 import { CancellationManagement } from '../../components/admin/CancellationManagement';
 import { TestimonialManagement } from '../../components/admin/TestimonialManagement';
 import { CompanyMasterManagement } from '../../components/admin/CompanyMasterManagement';
+import { EbookManagement } from '../../components/admin/EbookManagement';
 import { certificationService } from '../../services/certificationService';
 import { testimonialService } from '../../services/testimonialService';
 import { galleryService } from '../../services/galleryService';
@@ -108,11 +110,12 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
   const { currentAdminUser, isSuperAdmin, logout } = useAuth();
 
   const [activeTab, setActiveTab] = useState<
-    'overview' | 'products' | 'categories' | 'b2c_orders' | 'b2b_orders' | 'verification' | 'rfqs' | 'coupons' | 'approvals' | 'credentials' | 'media' | 'razorpay' | 'gallery' | 'gallery_categories' | 'certifications' | 'cert_categories' | 'policies' | 'ondc' | 'testimonials' | 'company_master' | 'cancellations'
+    'overview' | 'products' | 'ebooks' | 'categories' | 'b2c_orders' | 'b2b_orders' | 'verification' | 'rfqs' | 'coupons' | 'approvals' | 'credentials' | 'media' | 'razorpay' | 'gallery' | 'gallery_categories' | 'certifications' | 'cert_categories' | 'policies' | 'ondc' | 'testimonials' | 'company_master' | 'cancellations'
   >(() => {
     if (typeof window !== 'undefined') {
       const p = window.location.pathname.toLowerCase();
       if (p.startsWith('/admin/ondc')) return 'ondc';
+      if (p.startsWith('/admin/ebooks')) return 'ebooks';
       if (p.startsWith('/admin/company-master') || p.startsWith('/admin/company_master')) return 'company_master';
       if (p.startsWith('/admin/cancellations')) return 'cancellations';
       if (p.startsWith('/admin/products')) return 'products';
@@ -2473,6 +2476,44 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
               <Package size={16} /> Products ({products.length})
             </button>
             <button
+              onClick={() => setActiveTab('ebooks')}
+              data-tab="ebooks"
+              data-active={activeTab === 'ebooks'}
+              className="admin-nav-item"
+              style={{
+                padding: '0.5rem 0.2rem',
+                color: activeTab === 'ebooks' ? '#5B2C48' : 'var(--slate-600)',
+                borderBottom: activeTab === 'ebooks' ? '2px solid #5B2C48' : '2px solid transparent',
+                display: 'flex',
+                alignItems: 'center',
+                gap: '0.4rem',
+                fontSize: '0.9rem',
+                fontWeight: activeTab === 'ebooks' ? 800 : 600,
+                background: 'transparent',
+                border: 'none',
+                borderBottomStyle: 'solid',
+                borderBottomWidth: '2px',
+                borderBottomColor: activeTab === 'ebooks' ? '#5B2C48' : 'transparent',
+                cursor: 'pointer',
+              }}
+            >
+              <BookMarked size={16} style={{ color: '#5B2C48' }} /> E-Books &amp; Digital
+              <span
+                style={{
+                  backgroundColor: '#FAF5F8',
+                  color: '#5B2C48',
+                  fontSize: '0.62rem',
+                  fontWeight: 800,
+                  padding: '0.1rem 0.4rem',
+                  borderRadius: '4px',
+                  textTransform: 'uppercase',
+                  border: '1px solid rgba(91,44,72,0.2)',
+                }}
+              >
+                PDF Store
+              </span>
+            </button>
+            <button
               onClick={() => setActiveTab('categories')}
               data-tab="categories"
               data-active={activeTab === 'categories'}
@@ -3080,6 +3121,9 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
             {adminSuccessMsg}
           </div>
         )}
+
+        {/* E-Books & Digital Publications Tab */}
+        {activeTab === 'ebooks' && <EbookManagement />}
 
         {/* 1. Overview Tab */}
         {activeTab === 'overview' && (

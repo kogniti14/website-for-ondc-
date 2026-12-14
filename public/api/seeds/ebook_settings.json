@@ -1,0 +1,20 @@
+{
+  "id": "ebook_settings_primary",
+  "defaultGstRate": 0,
+  "defaultHsnSacCode": "4901",
+  "priceIncludesGst": true,
+  "taxClassificationNote": "Digital publications & e-books tax classification (e.g., HSN 4901 @ 0% vs SAC 998431 @ 18% depending on electronic/digital publication classification under GST notifications) must be reviewed and validated by Kogniti Minds Private Limited’s Chartered Accountant / Tax Professional before live production sales.",
+  "taxVerifiedByProfessional": false,
+  "taxVerifiedByName": "",
+  "taxVerifiedDate": "",
+  "invoicePrefix": "KM/EBK/2026-27",
+  "creditNotePrefix": "CN/EBK/2026-27",
+  "downloadLinkExpiryMinutes": 30,
+  "emailLinkExpiryHours": 72,
+  "maxDownloadsPerHour": 20,
+  "autoApproveVerifiedReviews": true,
+  "sendOrderConfirmationEmail": true,
+  "sendInvoiceEmail": true,
+  "sendRefundEmail": true,
+  "updatedAt": "2026-12-13T20:06:31.561Z"
+}

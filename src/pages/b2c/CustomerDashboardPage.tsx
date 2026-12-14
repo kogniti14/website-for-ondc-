@@ -11,10 +11,12 @@ import {
   Trash2,
   CheckCircle2,
   ShieldCheck,
+  Library,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useWishlist } from '../../context/WishlistContext';
 import { B2COrder, B2CAddress } from '../../types';
+import { MyLibraryPage } from '../ebooks/MyLibraryPage';
 
 interface CustomerDashboardPageProps {
   orders: B2COrder[];
@@ -28,7 +30,7 @@ export const CustomerDashboardPage: React.FC<CustomerDashboardPageProps> = ({
   const { b2cUser, logout } = useAuth();
   const { wishlist } = useWishlist();
 
-  const [section, setSection] = useState<'profile' | 'addresses' | 'payments' | 'settings'>('profile');
+  const [section, setSection] = useState<'profile' | 'library' | 'addresses' | 'payments' | 'settings'>('profile');
   const [addresses, setAddresses] = useState<B2CAddress[]>(b2cUser?.addresses || []);
   const [showAddAddress, setShowAddAddress] = useState(false);
   const [newStreet, setNewStreet] = useState('');
@@ -110,6 +112,17 @@ export const CustomerDashboardPage: React.FC<CustomerDashboardPageProps> = ({
               <User size={15} /> My Profile
             </button>
             <button
+              onClick={() => setSection('library')}
+              className={`btn btn-sm ${section === 'library' ? 'btn-primary' : 'btn-secondary'}`}
+              style={{
+                justifyContent: 'flex-start',
+                padding: '0.6rem 0.85rem',
+                ...(section === 'library' ? { background: '#5B2C48', borderColor: '#5B2C48', color: '#FFFFFF' } : { color: '#5B2C48' }),
+              }}
+            >
+              <Library size={15} /> My Library (E-Books)
+            </button>
+            <button
               onClick={() => setActiveTab('orders')}
               className="btn btn-secondary btn-sm"
               style={{ justifyContent: 'flex-start', padding: '0.6rem 0.85rem' }}
@@ -157,6 +170,10 @@ export const CustomerDashboardPage: React.FC<CustomerDashboardPageProps> = ({
 
         {/* Content Section */}
         <div className="card" style={{ padding: '2rem', borderRadius: 'var(--radius-xl)', background: '#FFFFFF' }}>
+          {section === 'library' && (
+            <MyLibraryPage embedded onBrowseStore={() => setActiveTab('ebooks')} />
+          )}
+
           {section === 'profile' && (
             <div>
               <h3 style={{ fontSize: '1.25rem', fontWeight: 800, marginBottom: '1.25rem' }}>Personal Profile</h3>

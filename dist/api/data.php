@@ -43,7 +43,17 @@ $allowedCollections = [
     'cancellation_requests',
     'ondc_orders',
     'company_settings',
-    'company_master'
+    'company_master',
+    'ebooks',
+    'ebook_categories',
+    'ebook_orders',
+    'ebook_order_items',
+    'ebook_invoices',
+    'ebook_download_permissions',
+    'ebook_download_logs',
+    'ebook_reviews',
+    'ebook_settings',
+    'ebook_counters'
 ];
 
 $objectCollections = [
@@ -52,7 +62,9 @@ $objectCollections = [
     'policies',
     'policy_versions',
     'company_settings',
-    'company_master'
+    'company_master',
+    'ebook_settings',
+    'ebook_counters'
 ];
 
 $collection = preg_replace('/[^a-zA-Z0-9_-]/', '', $_GET['collection'] ?? '');
@@ -244,6 +256,25 @@ if ($method === 'GET') {
         $data = array_map($sanitizeProduct, $data);
     }
 
+    $privateCollections = [
+        'ebook_orders', 'ebook_order_items', 'ebook_invoices',
+        'ebook_download_permissions', 'ebook_download_logs', 'ebook_counters'
+    ];
+    if (in_array($collection, $privateCollections, true) && !$isAdmin) {
+        http_response_code(401);
+        echo json_encode(['error' => 'Unauthorized: Admin access required for collection ' . htmlspecialchars($collection)]);
+        exit;
+    }
+
+    if ($collection === 'ebooks' && !$isAdmin && is_array($data)) {
+        $data = array_values(array_map(function($b) {
+            unset($b['privateFileMeta']);
+            return $b;
+        }, array_filter($data, function($b) {
+            return !isset($b['isPublished']) || $b['isPublished'] === true;
+        })));
+    }
+
     // Customer Product Reviews Security & Sanitization (Enforce approved-only for public, redact private fields)
     if ($collection === 'reviews' && is_array($data)) {
         $filterProductId = $_GET['productId'] ?? null;
@@ -291,7 +322,17 @@ $adminOnlyCollections = [
     'review_audit_logs',
     'ondc_orders',
     'company_settings',
-    'company_master'
+    'company_master',
+    'ebooks',
+    'ebook_categories',
+    'ebook_orders',
+    'ebook_order_items',
+    'ebook_invoices',
+    'ebook_download_permissions',
+    'ebook_download_logs',
+    'ebook_reviews',
+    'ebook_settings',
+    'ebook_counters'
 ];
 
 if ($method === 'POST' || $method === 'PUT' || $method === 'DELETE') {

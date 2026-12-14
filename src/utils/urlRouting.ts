@@ -38,6 +38,13 @@ export const AppRoutes = {
   },
   deals: () => '/deals',
   newArrivals: () => '/new-arrivals',
+  ebooks: () => '/ebooks',
+  ebookCategory: (catSlug: string) => `/ebooks/category/${slugify(catSlug)}`,
+  ebookDetail: (book: { id: string; slug?: string } | string) => {
+    const idOrSlug = typeof book === 'string' ? book : book.slug || book.id;
+    return `/ebook/${idOrSlug}`;
+  },
+  myLibrary: () => '/my-library',
   successStories: () => '/success-stories',
   story: (story: { id: string; slug?: string } | string) => {
     const idOrSlug = typeof story === 'string' ? story : story.slug || story.id;
@@ -106,6 +113,8 @@ export interface ParsedRoute {
   categoryName: string | null;
   storyId: string | null;
   certificateId: string | null;
+  ebookId: string | null;
+  ebookCategorySlug: string | null;
   authModal: 'login' | 'register' | null;
   b2bAuthModal: 'login' | 'register' | null;
   adminAuthModal: 'login' | 'register' | null;
@@ -130,6 +139,8 @@ export function parseCurrentRoute(
       categoryName: null,
       storyId: null,
       certificateId: null,
+      ebookId: null,
+      ebookCategorySlug: null,
       authModal: null,
       b2bAuthModal: null,
       adminAuthModal: null,
@@ -151,6 +162,8 @@ export function parseCurrentRoute(
     categoryName: null,
     storyId: null,
     certificateId: null,
+    ebookId: null,
+    ebookCategorySlug: null,
     authModal: null,
     b2bAuthModal: null,
     adminAuthModal: null,
@@ -213,6 +226,28 @@ export function parseCurrentRoute(
   if (pathname.startsWith('/certification/')) {
     result.activeTab = 'certifications';
     result.certificateId = decodeURIComponent(pathname.replace(/^\/certification\//, '').replace(/\/$/, ''));
+    return result;
+  }
+
+  // 5b. E-Books & Digital Publications Routes
+  if (pathname === '/ebooks' || pathname === '/digital-publications') {
+    result.activeTab = 'ebooks';
+    const catQ = searchParams.get('category');
+    if (catQ) result.ebookCategorySlug = catQ;
+    return result;
+  }
+  if (pathname.startsWith('/ebooks/category/')) {
+    result.activeTab = 'ebooks';
+    result.ebookCategorySlug = decodeURIComponent(pathname.replace(/^\/ebooks\/category\//, '').replace(/\/$/, ''));
+    return result;
+  }
+  if (pathname.startsWith('/ebook/')) {
+    result.activeTab = 'ebook-detail';
+    result.ebookId = decodeURIComponent(pathname.replace(/^\/ebook\//, '').replace(/\/$/, ''));
+    return result;
+  }
+  if (pathname === '/my-library' || pathname === '/account/my-library') {
+    result.activeTab = 'my-library';
     return result;
   }
 

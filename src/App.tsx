@@ -52,6 +52,9 @@ import { OndcManagement } from './components/admin/OndcManagement';
 import { LegalPolicyPage } from './pages/legal/LegalPolicyPage';
 
 // Customer Production Route Pages
+import { EbooksStorePage } from './pages/ebooks/EbooksStorePage';
+import { EbookDetailPage } from './pages/ebooks/EbookDetailPage';
+import { MyLibraryPage } from './pages/ebooks/MyLibraryPage';
 import { SearchPage } from './pages/customer/SearchPage';
 import { ProductDetailPage } from './pages/customer/ProductDetailPage';
 import { CancellationPage } from './pages/customer/CancellationPage';
@@ -98,6 +101,8 @@ const MainApp: React.FC = () => {
   const [rfqTargetProduct, setRfqTargetProduct] = useState<Product | null>(null);
   const [selectedStory, setSelectedStory] = useState<GalleryStory | null>(null);
   const [selectedCertificate, setSelectedCertificate] = useState<CompanyCertification | null>(null);
+  const [selectedEbookSlugOrId, setSelectedEbookSlugOrId] = useState<string | null>(null);
+  const [selectedEbookCategorySlug, setSelectedEbookCategorySlug] = useState<string | null>(null);
 
   // App Data (reactive)
   const [products, setProducts] = useState<Product[]>(() => storageService.getProducts());
@@ -221,6 +226,9 @@ const MainApp: React.FC = () => {
       case 'products': return selectedCategory && selectedCategory !== 'All' ? AppRoutes.category(selectedCategory) : AppRoutes.products();
       case 'deals': return AppRoutes.deals();
       case 'new-arrivals': return AppRoutes.newArrivals();
+      case 'ebooks': return selectedEbookCategorySlug ? AppRoutes.ebookCategory(selectedEbookCategorySlug) : AppRoutes.ebooks();
+      case 'ebook-detail': return selectedEbookSlugOrId ? AppRoutes.ebookDetail(selectedEbookSlugOrId) : AppRoutes.ebooks();
+      case 'my-library': return AppRoutes.myLibrary();
       case 'stories':
       case 'success-stories': return AppRoutes.successStories();
       case 'certifications':
@@ -342,6 +350,14 @@ const MainApp: React.FC = () => {
         setSearchQuery(parsed.searchQuery);
       }
 
+      // Synchronize E-Books routes
+      if (parsed.ebookId) {
+        setSelectedEbookSlugOrId(parsed.ebookId);
+      }
+      if (parsed.ebookCategorySlug !== undefined) {
+        setSelectedEbookCategorySlug(parsed.ebookCategorySlug);
+      }
+
       // Close policy modal if route is full legal page
       if (parsed.policyType) {
         setPolicyModalType(null);
@@ -378,6 +394,19 @@ const MainApp: React.FC = () => {
       case 'deals':
         newActiveTab = 'deals';
         targetPath = AppRoutes.deals();
+        break;
+      case 'ebooks':
+        newActiveTab = 'ebooks';
+        setSelectedEbookCategorySlug(null);
+        targetPath = AppRoutes.ebooks();
+        break;
+      case 'ebook-detail':
+        newActiveTab = 'ebook-detail';
+        targetPath = selectedEbookSlugOrId ? AppRoutes.ebookDetail(selectedEbookSlugOrId) : AppRoutes.ebooks();
+        break;
+      case 'my-library':
+        newActiveTab = 'my-library';
+        targetPath = AppRoutes.myLibrary();
         break;
       case 'new-arrivals':
         newActiveTab = 'new-arrivals';
@@ -800,6 +829,36 @@ const MainApp: React.FC = () => {
             onOpenProduct={handleOpenProduct}
             onBuyNow={handleBuyNow}
             isShopNowView={true}
+          />
+        )}
+
+        {activeTab === 'ebooks' && (
+          <EbooksStorePage
+            initialCategorySlug={selectedEbookCategorySlug}
+            onOpenBookDetail={(book) => {
+              const slugOrId = book.slug || book.id;
+              setSelectedEbookSlugOrId(slugOrId);
+              setActiveTab('ebook-detail');
+              if (typeof window !== 'undefined') {
+                window.history.pushState(null, '', AppRoutes.ebookDetail(book));
+              }
+            }}
+            onGoToLibrary={() => handleSetActiveTab('my-library')}
+          />
+        )}
+
+        {activeTab === 'ebook-detail' && selectedEbookSlugOrId && (
+          <EbookDetailPage
+            bookIdOrSlug={selectedEbookSlugOrId}
+            onBackToStore={() => handleSetActiveTab('ebooks')}
+            onGoToLibrary={() => handleSetActiveTab('my-library')}
+          />
+        )}
+
+        {activeTab === 'my-library' && (
+          <MyLibraryPage
+            onBrowseStore={() => handleSetActiveTab('ebooks')}
+            onOpenAuth={() => handleOpenAuth('login')}
           />
         )}
 

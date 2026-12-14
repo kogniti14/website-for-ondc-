@@ -444,6 +444,22 @@ export const Footer: React.FC<FooterProps> = ({
               </li>
               <li>
                 <button
+                  onClick={() => navigateTo('ebooks')}
+                  style={{ color: '#FDE68A', fontWeight: 700, textAlign: 'left', transition: 'color 0.15s ease' }}
+                >
+                  📚 E-Books | Digital Publications
+                </button>
+              </li>
+              <li>
+                <button
+                  onClick={() => navigateTo('my-library')}
+                  style={{ color: '#E2E8F0', fontWeight: 600, textAlign: 'left', transition: 'color 0.15s ease' }}
+                >
+                  My Digital Library
+                </button>
+              </li>
+              <li>
+                <button
                   onClick={() => navigateTo('deals')}
                   style={{ color: '#FBBF24', fontWeight: 600, textAlign: 'left', transition: 'color 0.15s ease' }}
                 >

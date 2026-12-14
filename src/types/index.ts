@@ -800,3 +800,279 @@ export const CANCELLATION_REASONS = [
   { code: '006', label: 'Order no longer required' },
   { code: 'other', label: 'Other reason (written explanation required)' },
 ];
+
+// ============================================================================
+// DIGITAL E-BOOKS & PUBLICATIONS TYPES
+// ============================================================================
+
+export interface EbookCategory {
+  id: string;
+  name: string;
+  slug: string;
+  description?: string;
+  displayOrder: number;
+  isActive: boolean;
+}
+
+export interface Ebook {
+  id: string;
+  slug: string;
+  title: string;
+  subtitle: string;
+  author: string;
+  publisher: string;
+  categoryId: string;
+  categoryName: string;
+  language: string;
+  pages: number;
+  fileFormat: 'PDF';
+  publicationDate: string;
+  edition: string;
+  isbn?: string;
+  mrp: number;
+  sellingPrice: number;
+  gstRate: number;
+  hsnSacCode: string;
+  priceIncludesGst: boolean;
+  coverImageUrl: string;
+  samplePreviewUrl?: string;
+  samplePreviewPages?: number;
+  shortDescription: string;
+  description: string;
+  tableOfContents: string[];
+  keywords?: string[];
+  isPublished: boolean;
+  isFeatured?: boolean;
+  isBestSeller?: boolean;
+  isNewRelease?: boolean;
+  rating: number;
+  reviewCount: number;
+  totalDownloads?: number;
+  hasPrivateFile?: boolean;
+  fileSizeBytes?: number;
+  storageHealth?: {
+    hasPrivatePdf: boolean;
+    hasBackup: boolean;
+    fileSize: number;
+    sha256: string;
+    originalName: string;
+  };
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export interface EbookBillingAddress {
+  street: string;
+  city: string;
+  state: string;
+  stateCode: string;
+  pincode: string;
+}
+
+export interface EbookOrderItem {
+  id: string;
+  orderId: string;
+  orderNumber: string;
+  ebookId: string;
+  title: string;
+  author: string;
+  hsnSacCode: string;
+  quantity: number;
+  unitPrice: number;
+  taxableValue: number;
+  gstRate: number;
+  cgst: number;
+  sgst: number;
+  igst: number;
+  total: number;
+}
+
+export interface EbookOrder {
+  id: string;
+  orderNumber: string;
+  customerId?: string;
+  customerName: string;
+  customerEmail: string;
+  customerPhone: string;
+  billingAddress: EbookBillingAddress;
+  customerGstin?: string;
+  paymentGateway: 'razorpay';
+  razorpayOrderId: string;
+  razorpayPaymentId?: string;
+  paymentMethod?: string;
+  paymentStatus: 'pending' | 'paid' | 'failed' | 'refunded';
+  orderStatus: 'pending' | 'completed' | 'failed' | 'refunded' | 'cancelled';
+  subtotal: number;
+  taxableAmount: number;
+  gstRate: number;
+  gstAmount: number;
+  cgst: number;
+  sgst: number;
+  igst: number;
+  isInterState: boolean;
+  grandTotal: number;
+  invoiceId?: string;
+  invoiceNumber?: string;
+  creditNoteNumber?: string;
+  refundAmount?: number;
+  refundReason?: string;
+  webhookVerified?: boolean;
+  emailSent?: boolean;
+  createdAt: string;
+  paidAt?: string;
+  refundedAt?: string;
+  updatedAt?: string;
+}
+
+export interface EbookInvoice {
+  id: string;
+  invoiceNumber: string;
+  creditNoteNumber?: string;
+  invoiceDate: string;
+  orderId: string;
+  orderNumber: string;
+  paymentId?: string;
+  sellerDetails: {
+    legal_name: string;
+    cin: string;
+    pan: string;
+    gstin: string;
+    gst_state: string;
+    gst_state_code: string;
+    address_line_1: string;
+    address_line_2?: string;
+    state: string;
+    pincode: string;
+    support_email: string;
+    support_phone: string;
+    website?: string;
+  };
+  customerDetails: {
+    name: string;
+    email: string;
+    phone: string;
+  };
+  billingAddress: EbookBillingAddress;
+  customerGstin?: string;
+  items: EbookOrderItem[];
+  subtotal: number;
+  taxableAmount: number;
+  cgst: number;
+  sgst: number;
+  igst: number;
+  totalGst: number;
+  isInterState: boolean;
+  grandTotal: number;
+  refundAmount?: number;
+  refundReason?: string;
+  status: 'issued' | 'credited';
+  createdAt: string;
+  creditedAt?: string;
+}
+
+export interface EbookLibraryItem {
+  permissionId: string;
+  ebook: Ebook;
+  orderId: string;
+  orderNumber: string;
+  invoiceId: string;
+  invoiceNumber: string;
+  purchasedAt: string;
+  downloadCount: number;
+  lastDownloadedAt?: string | null;
+  downloadUrl: string;
+}
+
+export interface EbookCustomerOrderEntry {
+  order: EbookOrder;
+  invoice: EbookInvoice | null;
+  invoicePdfUrl: string | null;
+  creditNotePdfUrl: string | null;
+}
+
+export interface EbookReview {
+  id: string;
+  ebookId: string;
+  ebookTitle: string;
+  userId?: string;
+  customerName: string;
+  customerEmail?: string;
+  rating: number;
+  title: string;
+  comment: string;
+  isVerifiedPurchase: boolean;
+  status: 'approved' | 'pending' | 'rejected';
+  createdAt: string;
+}
+
+export interface EbookSettings {
+  id?: string;
+  defaultGstRate: number;
+  defaultHsnSacCode: string;
+  priceIncludesGst: boolean;
+  taxClassificationNote?: string;
+  taxVerifiedByProfessional: boolean;
+  taxVerifiedByName?: string;
+  taxVerifiedDate?: string;
+  invoicePrefix: string;
+  creditNotePrefix: string;
+  downloadLinkExpiryMinutes: number;
+  emailLinkExpiryHours: number;
+  maxDownloadsPerHour: number;
+  autoApproveVerifiedReviews: boolean;
+  sendOrderConfirmationEmail: boolean;
+  sendInvoiceEmail: boolean;
+  sendRefundEmail: boolean;
+}
+
+export interface EbookAnalytics {
+  totalBooksSold: number;
+  totalOrders: number;
+  paidOrders: number;
+  grossSales: number;
+  gstCollected: number;
+  refundedAmount: number;
+  netRevenue: number;
+  bestsellingBooks: Array<{
+    ebookId: string;
+    title: string;
+    unitsSold: number;
+    revenue: number;
+  }>;
+  monthlySales: Array<{
+    month: string;
+    orders: number;
+    grossSales: number;
+    gstCollected: number;
+    netRevenue: number;
+  }>;
+}
+
+export interface EbookDownloadPermission {
+  id: string;
+  userId?: string;
+  customerEmail: string;
+  orderId: string;
+  orderNumber: string;
+  invoiceId: string;
+  invoiceNumber: string;
+  ebookId: string;
+  ebookTitle: string;
+  status: 'active' | 'revoked';
+  downloadCount: number;
+  lastDownloadedAt?: string;
+  grantedAt: string;
+  revokedAt?: string;
+}
+
+export interface EbookDownloadLog {
+  id: string;
+  ebookId: string;
+  orderId: string;
+  customerEmail: string;
+  ipAddress: string;
+  userAgent: string;
+  action: 'download_success' | 'download_denied' | 'preview';
+  reason: string;
+  timestamp: string;
+}

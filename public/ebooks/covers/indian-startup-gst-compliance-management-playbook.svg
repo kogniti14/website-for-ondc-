@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 840" width="600" height="840">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#6D3556"/>
+      <stop offset="55%" stop-color="#3B1A2E"/>
+      <stop offset="100%" stop-color="#0B2348"/>
+    </linearGradient>
+    <linearGradient id="gold" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#F59E0B"/>
+      <stop offset="100%" stop-color="#FDE68A"/>
+    </linearGradient>
+  </defs>
+  <rect width="600" height="840" rx="20" fill="url(#bg)"/>
+  <rect x="0" y="0" width="22" height="840" fill="rgba(0,0,0,0.28)"/>
+  <circle cx="520" cy="140" r="180" fill="rgba(255,255,255,0.04)"/>
+  <circle cx="480" cy="690" r="220" fill="rgba(32,196,232,0.06)"/>
+  <rect x="48" y="48" width="260" height="32" rx="6" fill="rgba(255,255,255,0.12)" stroke="rgba(255,255,255,0.22)"/>
+  <text x="64" y="69" fill="#FDE68A" font-family="Inter, Arial, sans-serif" font-size="12" font-weight="700" letter-spacing="1.2">KOGNITI MINDS PRESS</text>
+  <rect x="405" y="48" width="147" height="32" rx="16" fill="url(#gold)"/><text x="478" y="69" text-anchor="middle" fill="#1E1B18" font-family="Inter, Arial, sans-serif" font-size="11" font-weight="800">BESTSELLER</text>
+  <text x="48" y="138" fill="#CBD5E1" font-family="Inter, Arial, sans-serif" font-size="13" font-weight="600" letter-spacing="1">STARTUP &amp; BUSINESS MANAGEMENT</text>
+  <rect x="48" y="156" width="84" height="4" rx="2" fill="url(#gold)"/>
+  <text x="48" y="210" fill="#FFFFFF" font-family="Plus Jakarta Sans, Arial, sans-serif" font-size="28" font-weight="800" letter-spacing="-0.5">Indian Startup</text>
+  <text x="48" y="248" fill="#FFFFFF" font-family="Plus Jakarta Sans, Arial, sans-serif" font-size="28" font-weight="800" letter-spacing="-0.5">Governance &amp; GST</text>
+  <text x="48" y="286" fill="#FFFFFF" font-family="Plus Jakarta Sans, Arial, sans-serif" font-size="28" font-weight="800" letter-spacing="-0.5">Playbook</text>
+  <text x="48" y="349" fill="#E2E8F0" font-family="Inter, Arial, sans-serif" font-size="15" font-weight="400">Company Incorporation, ITC Optimization, Invoicing C</text>
+  <rect x="48" y="545" width="504" height="1" fill="rgba(255,255,255,0.16)"/>
+  <rect x="48" y="575" width="504" height="130" rx="14" fill="rgba(255,255,255,0.06)" stroke="rgba(255,255,255,0.14)"/>
+  <text x="72" y="608" fill="#94A3B8" font-family="Inter, Arial, sans-serif" font-size="11" font-weight="700" letter-spacing="1">AUTHORED BY</text>
+  <text x="72" y="636" fill="#FFFFFF" font-family="Plus Jakarta Sans, Arial, sans-serif" font-size="19" font-weight="700">CA &amp; Corporate Advisory Panel, Kogniti Minds</text>
+  <text x="72" y="668" fill="#CBD5E1" font-family="Inter, Arial, sans-serif" font-size="13">Digital PDF Edition  •  Verified GST Invoice Included</text>
+  <text x="48" y="772" fill="#FFFFFF" font-family="Plus Jakarta Sans, Arial, sans-serif" font-size="14" font-weight="800" letter-spacing="0.6">KOGNITI MINDS PRIVATE LIMITED</text>
+  <text x="48" y="794" fill="#94A3B8" font-family="Inter, Arial, sans-serif" font-size="12">www.kognitiminds.com  •  Instant Digital Delivery</text>
+</svg>

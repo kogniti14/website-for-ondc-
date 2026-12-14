@@ -13,6 +13,7 @@ import ondcConfig from './server/ondc/config.js';
 import resendHandler from './api/resend.js';
 import { dataRouter } from './server/routes/dataRouter.js';
 import { paymentRouter } from './server/routes/paymentRouter.js';
+import { ebookRouter } from './server/routes/ebookRouter.js';
 import { persistentStore } from './server/storage/persistentStore.js';
 import logger from './server/logger.js';
 
@@ -242,8 +243,14 @@ const handleFileUpload = (req, res) => {
 app.post('/api/upload', handleFileUpload);
 app.post('/api/upload.php', handleFileUpload);
 
-// 3. Mount Server-Side Payment Router (Razorpay)
+// 3. Mount Server-Side Payment & E-Books Routers
 app.use('/api/payment', paymentRouter);
+app.use('/api/ebooks', ebookRouter);
+app.use('/api/ebooks.php', ebookRouter);
+app.post('/api/razorpay-webhook', (req, res, next) => {
+  req.query.action = 'webhook';
+  next();
+}, ebookRouter);
 
 // 4. Mount ONDC Protocol endpoints at root level
 // Matches ONDC Workbench callback URL: https://kognitiminds.com/<action>

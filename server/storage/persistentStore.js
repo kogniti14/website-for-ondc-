@@ -88,6 +88,25 @@ class PersistentStore {
       refund: '1.0.0',
       shipping: '1.0.0',
     });
+
+    // E-Books & Digital Publications collections (seeded from api/seeds if present)
+    const loadSeed = (fn, fallback) => {
+      try {
+        const sp = path.resolve(__dirname, '../../api/seeds', fn);
+        if (fs.existsSync(sp)) return JSON.parse(fs.readFileSync(sp, 'utf8'));
+      } catch {}
+      return fallback;
+    };
+    this.ensureCollection('ebook_categories', loadSeed('ebook_categories.json', []));
+    this.ensureCollection('ebooks', loadSeed('ebooks.json', []));
+    this.ensureCollection('ebook_orders', []);
+    this.ensureCollection('ebook_order_items', []);
+    this.ensureCollection('ebook_invoices', []);
+    this.ensureCollection('ebook_download_permissions', []);
+    this.ensureCollection('ebook_download_logs', []);
+    this.ensureCollection('ebook_reviews', loadSeed('ebook_reviews.json', []));
+    this.ensureCollection('ebook_settings', loadSeed('ebook_settings.json', {}));
+    this.ensureCollection('ebook_counters', { invoiceSeq: 0, creditNoteSeq: 0 });
   }
 
   ensureCollection(collection, defaultData) {
@@ -216,6 +235,12 @@ class PersistentStore {
     this.writeToFile(this.getFilePath(collection), items);
     this.cache.set(collection, items);
     return true;
+  }
+
+  replaceAll(collection, data) {
+    this.writeToFile(this.getFilePath(collection), data);
+    this.cache.set(collection, data);
+    return data;
   }
 
   backup(destinationDir) {

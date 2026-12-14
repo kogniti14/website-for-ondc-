@@ -1,0 +1,58 @@
+[
+  {
+    "id": "ebk_cat_business",
+    "name": "Business & Entrepreneurship",
+    "slug": "business-entrepreneurship",
+    "description": "Practical playbooks for MSMEs, founders, scaling operations, and sustainable enterprise building in India.",
+    "displayOrder": 1,
+    "isActive": true
+  },
+  {
+    "id": "ebk_cat_gem",
+    "name": "Government Procurement & GeM Guides",
+    "slug": "government-procurement-gem-guides",
+    "description": "Comprehensive compliance handbooks for GeM portal onboarding, tender bidding, MSE benefits, and public procurement.",
+    "displayOrder": 2,
+    "isActive": true
+  },
+  {
+    "id": "ebk_cat_education",
+    "name": "Education & Competitive Examinations",
+    "slug": "education-competitive-examinations",
+    "description": "Structured study guides, mock frameworks, and analytical notes for UPSC, SSC, Banking, and Management exams.",
+    "displayOrder": 3,
+    "isActive": true
+  },
+  {
+    "id": "ebk_cat_tech_ai",
+    "name": "Technology & Artificial Intelligence",
+    "slug": "technology-artificial-intelligence",
+    "description": "Applied guides on AI workflows, ONDC digital commerce protocols, automation, and enterprise software architecture.",
+    "displayOrder": 4,
+    "isActive": true
+  },
+  {
+    "id": "ebk_cat_startup",
+    "name": "Startup & Business Management",
+    "slug": "startup-business-management",
+    "description": "Corporate governance, GST & ROC compliance, unit economics, and financial management for modern Indian startups.",
+    "displayOrder": 5,
+    "isActive": true
+  },
+  {
+    "id": "ebk_cat_prof_dev",
+    "name": "Professional Development",
+    "slug": "professional-development",
+    "description": "Executive communication, leadership frameworks, negotiation mastery, and career acceleration toolkits.",
+    "displayOrder": 6,
+    "isActive": true
+  },
+  {
+    "id": "ebk_cat_research",
+    "name": "Research & Publications",
+    "slug": "research-publications",
+    "description": "Whitepapers, circular economy studies, agricultural-waste sustainability reports, and institutional monographs.",
+    "displayOrder": 7,
+    "isActive": true
+  }
+]
