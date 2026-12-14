@@ -630,27 +630,19 @@ export const EbookCheckoutModal: React.FC<EbookCheckoutModalProps> = ({
                       </span>
                     </div>
 
-                    {/* Mandatory Pre-Payment Digital Access & Return Disclosure */}
+                    {/* Digital Access & Policy Consent Checkbox */}
                     <div
                       style={{
                         background: '#FFFFFF',
                         border: '1px solid rgba(91, 44, 72, 0.25)',
                         borderRadius: '10px',
-                        padding: '0.75rem 0.85rem',
+                        padding: '0.7rem 0.85rem',
                         marginBottom: '0.85rem',
                         fontSize: '0.74rem',
                         color: '#334155',
                         lineHeight: 1.5,
                       }}
                     >
-                      <div style={{ fontWeight: 800, color: '#5B2C48', marginBottom: '0.3rem', fontSize: '0.75rem' }}>
-                        Digital Access &amp; Return Conditions (Pre-Payment Disclosure)
-                      </div>
-                      <ul style={{ paddingLeft: '1rem', margin: '0 0 0.5rem', display: 'flex', flexDirection: 'column', gap: '0.2rem' }}>
-                        <li>Instant PDF delivery in <strong>My Library</strong> &amp; via expiring signed email link after server payment verification (₹0 shipping).</li>
-                        <li><strong>No change-of-mind returns:</strong> No return, exchange, cancellation, or refund after successful delivery, download, activation, or access, subject to applicable law.</li>
-                        <li>Duplicate payments, failed delivery, inaccessible files, or materially incorrect descriptions will be investigated &amp; remedied.</li>
-                      </ul>
                       <label className="flex items-start gap-2" style={{ cursor: 'pointer', fontWeight: 600, color: '#0B2348' }}>
                         <input
                           type="checkbox"
