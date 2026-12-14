@@ -49,6 +49,17 @@ const OFFICIAL_PARTNERS: PartnerItem[] = [
     ctaText: 'Explore Internship Opportunities',
   },
   {
+    id: 'aicte-internship',
+    name: 'AICTE National Internship Portal',
+    category: 'AICTE • MINISTRY OF EDUCATION',
+    categoryBadgeClass: 'km-partner-badge-swayam',
+    logoSrc: '/aicte-internship-logo.png',
+    altText: 'AICTE National Internship Portal — Ministry of Education, Government of India',
+    description: 'Verified internships for AICTE, UGC & IGNOU students across India (Govt. of India)',
+    verifiedUrl: 'https://internship.aicte-india.org/',
+    ctaText: 'Explore AICTE Internships',
+  },
+  {
     id: 'msme-udyam',
     name: 'Ministry of MSME',
     category: 'BUSINESS & GOVERNMENT ECOSYSTEM',
@@ -128,7 +139,7 @@ export const PartnerCarousel: React.FC = () => {
           <div className="km-partner-track">
             {/* Primary Interactive Set (Screen reader accessible & keyboard navigable) */}
             {OFFICIAL_PARTNERS.map((partner) => {
-              const isSwayam = partner.id === 'swayam-plus';
+              const isSwayam = partner.id === 'swayam-plus' || partner.id === 'aicte-internship';
               return (
                 <a
                   key={`primary-${partner.id}`}
@@ -193,7 +204,7 @@ export const PartnerCarousel: React.FC = () => {
 
             {/* Seamless Infinite Loop Duplicate Set (Hidden from Screen Readers to prevent duplication) */}
             {OFFICIAL_PARTNERS.map((partner) => {
-              const isSwayam = partner.id === 'swayam-plus';
+              const isSwayam = partner.id === 'swayam-plus' || partner.id === 'aicte-internship';
               return (
                 <a
                   key={`loop-${partner.id}`}
