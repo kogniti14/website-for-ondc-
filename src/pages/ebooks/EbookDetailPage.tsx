@@ -28,12 +28,14 @@ interface EbookDetailPageProps {
   bookIdOrSlug: string;
   onBackToStore: () => void;
   onGoToLibrary: () => void;
+  onOpenAuth?: (mode?: 'login' | 'register') => void;
 }
 
 export const EbookDetailPage: React.FC<EbookDetailPageProps> = ({
   bookIdOrSlug,
   onBackToStore,
   onGoToLibrary,
+  onOpenAuth,
 }) => {
   const { b2cUser, b2bBusiness } = useAuth();
   const [book, setBook] = useState<Ebook | null>(null);
@@ -497,7 +499,10 @@ export const EbookDetailPage: React.FC<EbookDetailPageProps> = ({
         <EbookPreviewModal
           book={book}
           onClose={() => setShowPreview(false)}
-          onBuyNow={() => setShowCheckout(true)}
+          onBuyNow={() => {
+            setShowPreview(false);
+            setShowCheckout(true);
+          }}
         />
       )}
 
@@ -507,6 +512,7 @@ export const EbookDetailPage: React.FC<EbookDetailPageProps> = ({
           settings={settings}
           onClose={() => setShowCheckout(false)}
           onGoToLibrary={onGoToLibrary}
+          onOpenAuth={onOpenAuth}
         />
       )}
     </div>

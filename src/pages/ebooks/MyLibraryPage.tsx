@@ -187,8 +187,20 @@ export const MyLibraryPage: React.FC<MyLibraryPageProps> = ({
                   <div style={{ fontSize: '0.76rem', color: '#64748B', marginBottom: '0.5rem' }}>
                     {item.ebook.author} • {item.ebook.pages} pages • PDF
                   </div>
-                  <div style={{ fontSize: '0.72rem', color: '#475569', marginBottom: '0.75rem' }}>
-                    Invoice: <strong style={{ fontFamily: 'monospace' }}>{item.invoiceNumber}</strong> • Downloads: <strong>{item.downloadCount}</strong>
+                  <div style={{ fontSize: '0.72rem', color: '#475569', marginBottom: '0.75rem', lineHeight: 1.5 }}>
+                    <div>
+                      Purchased:{' '}
+                      <strong>
+                        {new Date(item.purchasedAt).toLocaleDateString('en-IN', {
+                          day: '2-digit',
+                          month: 'short',
+                          year: 'numeric',
+                        })}
+                      </strong>
+                    </div>
+                    <div>
+                      Invoice: <strong style={{ fontFamily: 'monospace' }}>{item.invoiceNumber}</strong> • Downloads: <strong>{item.downloadCount}</strong>
+                    </div>
                   </div>
                   <a
                     href={dlHref}

@@ -25,12 +25,14 @@ interface EbooksStorePageProps {
   initialCategorySlug?: string | null;
   onOpenBookDetail: (book: Ebook) => void;
   onGoToLibrary: () => void;
+  onOpenAuth?: (mode?: 'login' | 'register') => void;
 }
 
 export const EbooksStorePage: React.FC<EbooksStorePageProps> = ({
   initialCategorySlug,
   onOpenBookDetail,
   onGoToLibrary,
+  onOpenAuth,
 }) => {
   const [books, setBooks] = useState<Ebook[]>([]);
   const [categories, setCategories] = useState<EbookCategory[]>([]);
@@ -621,7 +623,10 @@ export const EbooksStorePage: React.FC<EbooksStorePageProps> = ({
         <EbookPreviewModal
           book={previewBook}
           onClose={() => setPreviewBook(null)}
-          onBuyNow={(b) => setCheckoutBook(b)}
+          onBuyNow={(b) => {
+            setPreviewBook(null);
+            setCheckoutBook(b);
+          }}
         />
       )}
 
@@ -631,6 +636,7 @@ export const EbooksStorePage: React.FC<EbooksStorePageProps> = ({
           settings={settings}
           onClose={() => setCheckoutBook(null)}
           onGoToLibrary={onGoToLibrary}
+          onOpenAuth={onOpenAuth}
         />
       )}
     </div>

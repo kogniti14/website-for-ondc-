@@ -844,6 +844,7 @@ const MainApp: React.FC = () => {
               }
             }}
             onGoToLibrary={() => handleSetActiveTab('my-library')}
+            onOpenAuth={(mode) => handleOpenAuth(mode || 'login')}
           />
         )}
 
@@ -852,6 +853,7 @@ const MainApp: React.FC = () => {
             bookIdOrSlug={selectedEbookSlugOrId}
             onBackToStore={() => handleSetActiveTab('ebooks')}
             onGoToLibrary={() => handleSetActiveTab('my-library')}
+            onOpenAuth={(mode) => handleOpenAuth(mode || 'login')}
           />
         )}
 

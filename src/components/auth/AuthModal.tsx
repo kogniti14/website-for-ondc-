@@ -406,7 +406,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ initialMode = 'login', onC
   };
 
   return (
-    <div className="modal-overlay" onClick={onClose}>
+    <div className="modal-overlay" style={{ zIndex: 10060 }} onClick={onClose}>
       <div
         className="modal-content"
         style={{ maxWidth: '440px', padding: '2rem', position: 'relative' }}

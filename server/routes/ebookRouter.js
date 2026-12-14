@@ -463,11 +463,31 @@ const finalizePaidEbookOrder = async (orderId, paymentData, baseSite = 'https://
       })
       .join('');
 
+    const emailAttachments = [{ filename: `${invoiceNumber.replace(/\//g, '-')}.pdf`, content: pdfBuf.toString('base64') }];
+    const allBooks = persistentStore.getAll('ebooks') || [];
+    let totalBytes = pdfBuf.length;
+    const maxBytes = 22 * 1024 * 1024;
+    const attachedBookFiles = [];
+    for (const it of itemsForOrder) {
+      const bk = allBooks.find((b) => b.id === it.ebookId);
+      if (!bk) continue;
+      const ebookFile = ensurePrivatePdfAvailable(bk);
+      if (ebookFile && fs.existsSync(ebookFile)) {
+        const stat = fs.statSync(ebookFile);
+        if (stat.size > 0 && totalBytes + stat.size <= maxBytes) {
+          const safeEbookName = `${String(bk.slug || bk.id || 'ebook').replace(/[^a-zA-Z0-9._-]/g, '-')}.pdf`;
+          emailAttachments.push({ filename: safeEbookName, content: fs.readFileSync(ebookFile).toString('base64') });
+          attachedBookFiles.push(safeEbookName);
+          totalBytes += stat.size;
+        }
+      }
+    }
+
     const emailRes = await sendTransactionalEmail(
       order.customerEmail,
-      `[Kogniti Minds] E-Book Ready & GST Invoice ${invoiceNumber} (Order ${order.orderNumber})`,
-      `<div style="font-family:Inter,Arial,sans-serif;max-width:620px;margin:0 auto;border:1px solid #E2E8F0;border-radius:12px;overflow:hidden;"><div style="background:#5B2C48;color:#FFF;padding:22px 26px;"><h2 style="margin:0;">Order & Payment Confirmed</h2></div><div style="padding:24px 26px;"><p>Dear <strong>${order.customerName}</strong>,</p><p>Your payment for Order <strong>${order.orderNumber}</strong> is verified. Invoice <strong>${invoiceNumber}</strong> is attached.</p><ul>${dlLinks}</ul><p><a href="${baseSite}/my-library">Open My Library</a> | <a href="${invUrl}">Download GST Invoice PDF</a></p></div></div>`,
-      [{ filename: `${invoiceNumber.replace(/\//g, '-')}.pdf`, content: pdfBuf.toString('base64') }]
+      `[Kogniti Minds] Your E-Book PDF & GST Invoice ${invoiceNumber} (Order ${order.orderNumber})`,
+      `<div style="font-family:Inter,Arial,sans-serif;max-width:620px;margin:0 auto;border:1px solid #E2E8F0;border-radius:12px;overflow:hidden;"><div style="background:#5B2C48;color:#FFF;padding:22px 26px;"><h2 style="margin:0;">Order & Payment Confirmed</h2></div><div style="padding:24px 26px;"><p>Dear <strong>${order.customerName}</strong>,</p><p>Your payment for Order <strong>${order.orderNumber}</strong> is verified. Your E-Book PDF${attachedBookFiles.length ? ` (${attachedBookFiles.join(', ')})` : ''} and GST Invoice <strong>${invoiceNumber}</strong> are attached directly to this email.</p><ul>${dlLinks}</ul><p><a href="${baseSite}/my-library">Open My Library</a> | <a href="${invUrl}">Download GST Invoice PDF</a></p></div></div>`,
+      emailAttachments
     );
 
     updatedOrder.emailSent = emailRes.sent;
@@ -516,6 +536,9 @@ const handleAction = async (req, res) => {
     const { ebookId, customerName, customerEmail, customerPhone, customerId = '', billingAddress = {}, customerGstin = '' } = body;
     if (!ebookId || !customerName || !customerEmail || !customerPhone) {
       return res.status(400).json({ success: false, error: 'Name, email, and mobile number are required.' });
+    }
+    if (!String(customerId || '').trim()) {
+      return res.status(401).json({ success: false, error: 'Account login is compulsory before purchasing an E-Book. Please sign in or create an account.' });
     }
     const cleanGstin = String(customerGstin || '').trim().toUpperCase();
     if (cleanGstin && !/^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z]{1}[1-9A-Z]{1}Z[0-9A-Z]{1}$/.test(cleanGstin)) {

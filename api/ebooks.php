@@ -910,6 +910,42 @@ function finalizePaidEbookOrder($orderId, $paymentData) {
 
         $emailRes = ['sent' => false];
         if (!empty($settings['sendOrderConfirmationEmail']) || !empty($settings['sendInvoiceEmail'])) {
+            $attachments = [[
+                'filename' => str_replace('/', '-', $invoiceNumber) . '.pdf',
+                'content' => base64_encode($pdfBinary),
+            ]];
+            $attachedEbookNames = [];
+            $totalAttachBytes = strlen($pdfBinary);
+            $maxCombinedBytes = 22 * 1024 * 1024; // Safe under Resend 40MB base64 payload ceiling
+            $allBooksMap = [];
+            foreach (readCollection('ebooks', false) as $bkRow) {
+                $allBooksMap[$bkRow['id'] ?? ''] = $bkRow;
+            }
+            foreach ($itemsForOrder as $it) {
+                $bk = $allBooksMap[$it['ebookId'] ?? ''] ?? null;
+                if (!$bk) continue;
+                $ebookPdfPath = ensurePrivatePdfAvailable($bk);
+                if ($ebookPdfPath && file_exists($ebookPdfPath)) {
+                    $sz = @filesize($ebookPdfPath);
+                    if ($sz && ($totalAttachBytes + $sz) <= $maxCombinedBytes) {
+                        $rawEbookPdf = @file_get_contents($ebookPdfPath);
+                        if ($rawEbookPdf !== false) {
+                            $safeEbookName = preg_replace('/[^a-zA-Z0-9._-]/', '-', ($bk['slug'] ?? $bk['id'] ?? 'ebook')) . '.pdf';
+                            $attachments[] = [
+                                'filename' => $safeEbookName,
+                                'content' => base64_encode($rawEbookPdf),
+                            ];
+                            $attachedEbookNames[] = $safeEbookName;
+                            $totalAttachBytes += $sz;
+                        }
+                    }
+                }
+            }
+
+            $attachmentNote = !empty($attachedEbookNames)
+                ? 'Your <strong>E-Book PDF</strong> (' . htmlspecialchars(implode(', ', $attachedEbookNames)) . ') and official <strong>GST Tax Invoice PDF</strong> are attached directly to this email. You can also re-download anytime from <strong>My Account &rarr; My Library</strong>.'
+                : 'Your official GST Tax Invoice PDF is attached to this email. Download your E-Book PDF from the secure link above or anytime from <strong>My Account &rarr; My Library</strong>.';
+
             $emailHtml = "
             <div style='font-family:Inter,Arial,sans-serif;max-width:640px;margin:0 auto;border:1px solid #E2E8F0;border-radius:12px;overflow:hidden;background:#FFFFFF;'>
               <div style='background:#5B2C48;color:#FFFFFF;padding:24px 28px;'>
@@ -918,20 +954,20 @@ function finalizePaidEbookOrder($orderId, $paymentData) {
               </div>
               <div style='padding:26px 28px;color:#1E293B;font-size:14px;line-height:1.6;'>
                 <p>Dear <strong>" . htmlspecialchars($order['customerName']) . "</strong>,</p>
-                <p>Thank you for your purchase from <strong>{$company['legal_name']}</strong>. Your payment has been verified and your digital publication is now unlocked in <strong>My Library</strong>.</p>
+                <p>Thank you for your purchase from <strong>{$company['legal_name']}</strong>. Your payment has been verified and your digital publication is unlocked in <strong>My Library</strong>.</p>
                 <div style='background:#F8FAFC;border:1px solid #E2E8F0;border-radius:8px;padding:14px 16px;margin:16px 0;font-size:13px;'>
                   <div><strong>Order ID:</strong> {$order['orderNumber']}</div>
                   <div><strong>GST Tax Invoice No:</strong> {$invoiceNumber}</div>
                   <div><strong>Payment Reference:</strong> " . htmlspecialchars($order['razorpayPaymentId']) . "</div>
                   <div><strong>Total Paid (incl. GST):</strong> INR " . number_format((float)$order['grandTotal'], 2) . "</div>
                 </div>
-                <h3 style='color:#5B2C48;margin:18px 0 8px;font-size:15px;'>Secure E-Book Download Link(s)</h3>
+                <h3 style='color:#5B2C48;margin:18px 0 8px;font-size:15px;'>Your E-Book PDF &amp; Secure Download Link</h3>
                 <ul style='padding-left:18px;'>{$downloadLinksHtml}</ul>
                 <div style='margin:22px 0;display:flex;gap:12px;flex-wrap:wrap;'>
                   <a href='{$libraryUrl}' style='display:inline-block;background:#5B2C48;color:#FFFFFF;text-decoration:none;padding:11px 20px;border-radius:8px;font-weight:700;font-size:13px;'>Open My Library</a>
                   <a href='{$invUrl}' style='display:inline-block;background:#0B2348;color:#FFFFFF;text-decoration:none;padding:11px 20px;border-radius:8px;font-weight:700;font-size:13px;margin-left:8px;'>Download GST Tax Invoice (PDF)</a>
                 </div>
-                <p style='font-size:12px;color:#64748B;margin-top:20px;'>Your official GST Tax Invoice PDF is also attached to this email. You can re-download your purchased E-Books anytime from <strong>My Account &rarr; My Library</strong>.</p>
+                <p style='font-size:12px;color:#64748B;margin-top:20px;'>{$attachmentNote}</p>
               </div>
               <div style='background:#F8FAFC;border-top:1px solid #E2E8F0;padding:16px 28px;font-size:11px;color:#64748B;'>
                 <strong>{$company['legal_name']}</strong> | CIN: {$company['cin']} | PAN: {$company['pan']} | GSTIN: {$company['gstin']}<br>
@@ -940,13 +976,9 @@ function finalizePaidEbookOrder($orderId, $paymentData) {
               </div>
             </div>";
 
-            $attachments = [[
-                'filename' => str_replace('/', '-', $invoiceNumber) . '.pdf',
-                'content' => base64_encode($pdfBinary),
-            ]];
             $emailRes = sendTransactionalEmail(
                 $order['customerEmail'],
-                "[Kogniti Minds] E-Book Ready & GST Invoice {$invoiceNumber} (Order {$order['orderNumber']})",
+                "[Kogniti Minds] Your E-Book PDF & GST Invoice {$invoiceNumber} (Order {$order['orderNumber']})",
                 $emailHtml,
                 $attachments
             );
@@ -1126,6 +1158,9 @@ if ($method === 'POST' && $action === 'create-order') {
 
     if (!$ebookId || !$customerName || !filter_var($customerEmail, FILTER_VALIDATE_EMAIL) || !$customerPhone) {
         jsonResponse(['success' => false, 'error' => 'Name, valid email address, and mobile number are required.'], 400);
+    }
+    if ($customerId === '') {
+        jsonResponse(['success' => false, 'error' => 'Account login is compulsory before purchasing an E-Book. Please sign in or create an account.'], 401);
     }
     if ($customerGstin !== '' && !preg_match('/^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z]{1}[1-9A-Z]{1}Z[0-9A-Z]{1}$/', $customerGstin)) {
         jsonResponse(['success' => false, 'error' => 'Invalid GSTIN format. Expected 15-character GSTIN.'], 400);

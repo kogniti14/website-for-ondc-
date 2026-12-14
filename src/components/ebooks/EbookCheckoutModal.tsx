@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import {
   X,
   Lock,
@@ -11,6 +11,8 @@ import {
   Library,
   CreditCard,
   Building2,
+  LogIn,
+  UserPlus,
 } from 'lucide-react';
 import confetti from 'canvas-confetti';
 import { Ebook, EbookInvoice, EbookOrder, EbookSettings } from '../../types';
@@ -24,6 +26,7 @@ interface EbookCheckoutModalProps {
   settings?: Partial<EbookSettings>;
   onClose: () => void;
   onGoToLibrary: () => void;
+  onOpenAuth?: (mode?: 'login' | 'register') => void;
 }
 
 export const EbookCheckoutModal: React.FC<EbookCheckoutModalProps> = ({
@@ -31,15 +34,17 @@ export const EbookCheckoutModal: React.FC<EbookCheckoutModalProps> = ({
   settings,
   onClose,
   onGoToLibrary,
+  onOpenAuth,
 }) => {
   const { b2cUser, b2bBusiness } = useAuth();
+  const activeUserId = b2cUser?.id || b2bBusiness?.id || '';
+  const activeAccountEmail = (b2cUser?.email || b2bBusiness?.businessEmail || '').trim().toLowerCase();
+  const isAuthenticated = Boolean(activeUserId && activeAccountEmail);
 
   const [customerName, setCustomerName] = useState(
     b2cUser?.name || b2bBusiness?.contactPerson || b2bBusiness?.companyName || ''
   );
-  const [customerEmail, setCustomerEmail] = useState(
-    b2cUser?.email || b2bBusiness?.businessEmail || ''
-  );
+  const [customerEmail, setCustomerEmail] = useState(activeAccountEmail);
   const [customerPhone, setCustomerPhone] = useState(
     b2cUser?.phone || b2bBusiness?.mobile || ''
   );
@@ -68,6 +73,20 @@ export const EbookCheckoutModal: React.FC<EbookCheckoutModalProps> = ({
   const [acceptedDigitalTerms, setAcceptedDigitalTerms] = useState<boolean>(false);
   const [inlinePolicyModal, setInlinePolicyModal] = useState<'terms' | 'privacy' | 'refund' | 'shipping' | null>(null);
 
+  useEffect(() => {
+    if (b2cUser || b2bBusiness) {
+      setCustomerName((prev) => prev || b2cUser?.name || b2bBusiness?.contactPerson || b2bBusiness?.companyName || '');
+      if (activeAccountEmail) setCustomerEmail(activeAccountEmail);
+      setCustomerPhone((prev) => prev || b2cUser?.phone || b2bBusiness?.mobile || '');
+      setStreet((prev) => prev || b2cUser?.addresses?.[0]?.street || b2bBusiness?.billingAddress?.street || '');
+      setCity((prev) => prev || b2cUser?.addresses?.[0]?.city || b2bBusiness?.billingAddress?.city || '');
+      setStateName((prev) => prev || b2cUser?.addresses?.[0]?.state || b2bBusiness?.billingAddress?.state || 'Uttar Pradesh');
+      setPincode((prev) => prev || b2cUser?.addresses?.[0]?.pincode || b2bBusiness?.billingAddress?.pincode || '');
+      setCustomerGstin((prev) => prev || b2bBusiness?.gstin || '');
+      setErrorMsg(null);
+    }
+  }, [b2cUser, b2bBusiness, activeAccountEmail]);
+
   const taxPreview = useMemo(
     () => calculateEbookTaxPreview(book, stateName, settings),
     [book, stateName, settings]
@@ -77,8 +96,13 @@ export const EbookCheckoutModal: React.FC<EbookCheckoutModalProps> = ({
     e.preventDefault();
     setErrorMsg(null);
 
+    if (!isAuthenticated) {
+      setErrorMsg('Login is compulsory before purchasing an E-Book. Please sign in or create a free account.');
+      return;
+    }
+
     const cleanName = customerName.trim();
-    const cleanEmail = customerEmail.trim().toLowerCase();
+    const cleanEmail = (activeAccountEmail || customerEmail).trim().toLowerCase();
     const cleanPhone = customerPhone.trim();
     const cleanGstin = customerGstin.trim().toUpperCase();
 
@@ -413,7 +437,106 @@ export const EbookCheckoutModal: React.FC<EbookCheckoutModalProps> = ({
             </div>
           )}
 
-          {step === 'billing' && (
+          {step === 'billing' && !isAuthenticated && (
+            <div style={{ padding: '1.5rem 0.5rem', textAlign: 'center' }}>
+              <div
+                style={{
+                  width: '60px',
+                  height: '60px',
+                  borderRadius: '16px',
+                  background: 'rgba(91, 44, 72, 0.1)',
+                  color: '#5B2C48',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  margin: '0 auto 1rem',
+                }}
+              >
+                <Lock size={28} />
+              </div>
+              <h3 style={{ fontSize: '1.28rem', fontWeight: 800, color: '#0B2348', marginBottom: '0.5rem' }}>
+                Account Login Required Before Purchase
+              </h3>
+              <p style={{ fontSize: '0.9rem', color: '#475569', maxWidth: '520px', margin: '0 auto 1.25rem', lineHeight: 1.6 }}>
+                Signing in is compulsory before buying an E-Book so your purchased book, purchase date, GST tax invoice, and{' '}
+                <strong>anytime re-downloads</strong> are permanently saved inside <strong>My Account → My Library</strong>. After payment verification, the E-Book PDF is also sent directly to your registered email.
+              </p>
+
+              <div
+                style={{
+                  background: '#FAF5F8',
+                  border: '1px solid rgba(91, 44, 72, 0.18)',
+                  borderRadius: '12px',
+                  padding: '0.95rem 1.15rem',
+                  maxWidth: '460px',
+                  margin: '0 auto 1.4rem',
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '0.85rem',
+                  textAlign: 'left',
+                }}
+              >
+                <img
+                  src={book.coverImageUrl}
+                  alt={book.title}
+                  style={{ width: '48px', height: '66px', objectFit: 'cover', borderRadius: '6px', flexShrink: 0 }}
+                />
+                <div style={{ minWidth: 0 }}>
+                  <div style={{ fontSize: '0.86rem', fontWeight: 800, color: '#0B2348' }}>{book.title}</div>
+                  <div style={{ fontSize: '0.76rem', color: '#64748B' }}>{book.author} • PDF E-Book</div>
+                  <div style={{ fontSize: '0.88rem', fontWeight: 800, color: '#5B2C48', marginTop: '0.15rem' }}>
+                    ₹{taxPreview.grandTotal.toLocaleString('en-IN', { minimumFractionDigits: 2 })} (incl. GST)
+                  </div>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap gap-3 justify-center">
+                <button
+                  type="button"
+                  onClick={() => onOpenAuth?.('login')}
+                  className="btn"
+                  style={{
+                    background: '#5B2C48',
+                    color: '#FFFFFF',
+                    border: 'none',
+                    padding: '0.8rem 1.45rem',
+                    borderRadius: '10px',
+                    fontWeight: 800,
+                    fontSize: '0.92rem',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '0.5rem',
+                  }}
+                >
+                  <LogIn size={17} /> Sign In to My Account
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onOpenAuth?.('register')}
+                  className="btn btn-outline"
+                  style={{
+                    borderColor: '#5B2C48',
+                    color: '#5B2C48',
+                    background: '#FFFFFF',
+                    padding: '0.8rem 1.45rem',
+                    borderRadius: '10px',
+                    fontWeight: 800,
+                    fontSize: '0.92rem',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '0.5rem',
+                  }}
+                >
+                  <UserPlus size={17} /> No Account? Create ID (Register)
+                </button>
+              </div>
+              <p style={{ fontSize: '0.76rem', color: '#64748B', marginTop: '1rem', marginBottom: 0 }}>
+                Once you sign in or register, this checkout window will unlock automatically for this E-Book.
+              </p>
+            </div>
+          )}
+
+          {step === 'billing' && isAuthenticated && (
             <form onSubmit={handleCheckoutSubmit}>
               {errorMsg && (
                 <div
@@ -459,14 +582,15 @@ export const EbookCheckoutModal: React.FC<EbookCheckoutModalProps> = ({
 
                   <div className="grid" style={{ gridTemplateColumns: '1fr 1fr', gap: '0.65rem', marginBottom: '0.75rem' }}>
                     <div className="form-group" style={{ marginBottom: 0 }}>
-                      <label className="form-label">Email Address *</label>
+                      <label className="form-label">Account Email (Locked to Library) *</label>
                       <input
                         type="email"
                         className="form-input"
                         value={customerEmail}
-                        onChange={(e) => setCustomerEmail(e.target.value)}
+                        readOnly
                         required
-                        placeholder="you@domain.com"
+                        title="Purchases are bound to your logged-in account email for lifetime My Library access & instant PDF delivery"
+                        style={{ backgroundColor: '#F1F5F9', color: '#334155', cursor: 'not-allowed' }}
                       />
                     </div>
                     <div className="form-group" style={{ marginBottom: 0 }}>
