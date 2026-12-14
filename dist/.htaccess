@@ -131,6 +131,7 @@ Options -Indexes -MultiViews
 
   RewriteRule ^api/auth/send-otp/?$ api/send-email.php [QSA,L]
   RewriteRule ^api/resend/?$ api/send-email.php [QSA,L]
+  RewriteRule ^__/auth/(.*)$ api/firebase-auth-proxy.php?_fb_auth_path=$1 [QSA,L]
   RewriteRule ^api/health/?$ api/health.php [QSA,L]
   RewriteRule ^api/upload/?$ api/upload.php [QSA,L]
   RewriteRule ^api/data/([a-zA-Z0-9_-]+)/?([a-zA-Z0-9_-]*)?$ api/data.php?collection=$1&id=$2 [QSA,L]

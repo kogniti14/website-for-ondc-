@@ -34,7 +34,7 @@ const envDatabaseUrl = getEnvVar('VITE_FIREBASE_DATABASE_URL');
 // Production Firebase Configuration for Kogniti Minds Private Limited
 export const firebaseConfig = {
   apiKey: envApiKey || 'AIzaSyAOVn0vnb7ZMmyW7D5XOqBEDskPMNnuY5I',
-  authDomain: envAuthDomain || 'kognitiminds-ondc.firebaseapp.com',
+  authDomain: envAuthDomain || 'www.kognitiminds.com',
   projectId: envProjectId || 'kognitiminds-ondc',
   storageBucket: envStorageBucket || 'kognitiminds-ondc.firebasestorage.app',
   messagingSenderId: envMessagingSenderId || '585231773951',
