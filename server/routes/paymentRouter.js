@@ -3,11 +3,9 @@
  *
  * Implements:
  * 1. Server-side authentic order creation via Razorpay API.
- * 2. Server-side cryptographic HMAC-SHA256 signature verification.
- * 3. Webhook listener with x-razorpay-signature verification.
- * 4. Duplicate payment prevention and transaction consistency.
- *
- * Security: Key secret is strictly stored on server and never sent to client.
+ * 2. Server-side cryptographic HMAC-SHA256 signature verification + Razorpay Payments API capture check.
+ * 3. Persistent transaction ledger (razorpay_transactions).
+ * 4. Webhook listener with x-razorpay-signature verification.
  */
 
 import express from 'express';
@@ -21,10 +19,29 @@ const getKeyId = () => (process.env.RAZORPAY_KEY_ID || process.env.VITE_RAZORPAY
 const getKeySecret = () => (process.env.RAZORPAY_KEY_SECRET || '').trim();
 const getWebhookSecret = () => (process.env.RAZORPAY_WEBHOOK_SECRET || '').trim();
 
+const recordTransaction = (txn) => {
+  try {
+    const existing = persistentStore.getAll('razorpay_transactions');
+    const list = Array.isArray(existing) ? existing : [];
+    const idx = list.findIndex((t) => t.paymentId === txn.paymentId);
+    if (idx >= 0) {
+      list[idx] = { ...list[idx], ...txn };
+    } else {
+      list.unshift(txn);
+    }
+    persistentStore.replaceAll('razorpay_transactions', list.slice(0, 1000));
+  } catch (err) {
+    logger.error('Payment', 'store_error', 'Failed to persist Razorpay transaction', err);
+  }
+};
+
 // 1. Get Public Gateway Config
 paymentRouter.get('/config', (req, res) => {
   const keyId = getKeyId();
+  const keySecret = getKeySecret();
   res.json({
+    success: true,
+    configured: Boolean(keyId && keySecret),
     keyId,
     mode: keyId.startsWith('rzp_test_') ? 'test' : 'live',
     merchantName: 'Kogniti Minds Private Limited',
@@ -33,82 +50,76 @@ paymentRouter.get('/config', (req, res) => {
   });
 });
 
+// 1b. Admin Transactions Ledger
+paymentRouter.get('/transactions', (req, res) => {
+  const auth = String(req.headers.authorization || '').toLowerCase();
+  const role = String(req.headers['x-admin-role'] || req.query.admin_role || '').toLowerCase();
+  if (!auth.includes('admin') && role !== 'admin' && role !== 'super_admin') {
+    return res.status(401).json({ success: false, error: 'Unauthorized' });
+  }
+  const txns = persistentStore.getAll('razorpay_transactions');
+  return res.json({ success: true, transactions: Array.isArray(txns) ? txns : [] });
+});
+
 // 2. Server-Side Razorpay Order Creation
 paymentRouter.post('/create-order', async (req, res) => {
-  const { amount, orderNumber, customerName, customerEmail, customerPhone, isB2B } = req.body || {};
-
+  const { amount, orderNumber, customerName, customerEmail, isB2B } = req.body || {};
   if (!amount || isNaN(amount) || amount <= 0) {
-    return res.status(400).json({ error: 'Valid numeric payment amount is required.' });
+    return res.status(400).json({ success: false, error: 'Valid numeric payment amount is required.' });
   }
 
   const keyId = getKeyId();
   const keySecret = getKeySecret();
+  if (!keyId || !keySecret) {
+    return res.status(500).json({ success: false, error: 'Razorpay API keys are not configured on the server.' });
+  }
+
   const amountInPaise = Math.round(Number(amount) * 100);
   const receipt = (orderNumber || `KM-ORD-${Date.now()}`).substring(0, 40);
 
-  logger.info('Payment', 'create_order_request', `Creating Razorpay order for ${receipt}`, {
-    amount,
-    customerName,
-    isB2B,
-  });
-
-  // Attempt official Razorpay API order creation
-  if (keyId && keySecret) {
-    try {
-      const basicAuth = Buffer.from(`${keyId}:${keySecret}`).toString('base64');
-      const response = await fetch('https://api.razorpay.com/v1/orders', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Basic ${basicAuth}`,
+  try {
+    const basicAuth = Buffer.from(`${keyId}:${keySecret}`).toString('base64');
+    const response = await fetch('https://api.razorpay.com/v1/orders', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Basic ${basicAuth}`,
+      },
+      body: JSON.stringify({
+        amount: amountInPaise,
+        currency: 'INR',
+        receipt,
+        notes: {
+          orderNumber: receipt,
+          customerName: customerName || '',
+          customerEmail: customerEmail || '',
+          isB2B: isB2B ? 'true' : 'false',
         },
-        body: JSON.stringify({
-          amount: amountInPaise,
-          currency: 'INR',
-          receipt,
-          notes: {
-            orderNumber: receipt,
-            customerName: customerName || '',
-            customerEmail: customerEmail || '',
-            isB2B: isB2B ? 'true' : 'false',
-          },
-        }),
+      }),
+    });
+
+    if (response.ok) {
+      const orderData = await response.json();
+      return res.status(200).json({
+        success: true,
+        orderId: orderData.id,
+        amount: amountInPaise,
+        currency: 'INR',
+        keyId,
       });
-
-      if (response.ok) {
-        const orderData = await response.json();
-        logger.info('Payment', 'order_created', `Razorpay official order generated: ${orderData.id}`, {
-          orderId: orderData.id,
-          receipt,
-        });
-        return res.status(200).json({
-          success: true,
-          orderId: orderData.id,
-          amount: amountInPaise,
-          currency: 'INR',
-          keyId,
-        });
-      } else {
-        const errData = await response.json().catch(() => ({}));
-        logger.warn('Payment', 'razorpay_api_warning', `Razorpay API responded with status ${response.status}`, errData);
-      }
-    } catch (apiErr) {
-      logger.error('Payment', 'api_network_error', 'Failed to connect to Razorpay API', apiErr);
     }
+    const errData = await response.json().catch(() => ({}));
+    return res.status(502).json({
+      success: false,
+      error: errData?.error?.description || `Razorpay API responded with status ${response.status}`,
+    });
+  } catch (apiErr) {
+    logger.error('Payment', 'api_network_error', 'Failed to connect to Razorpay API', apiErr);
+    return res.status(502).json({ success: false, error: 'Failed to connect to Razorpay API.' });
   }
-
-  // Fallback order ID generator when sandbox/offline testing
-  const fallbackOrderId = `order_${Date.now()}_${Math.random().toString(36).substring(2, 8)}`;
-  return res.status(200).json({
-    success: true,
-    orderId: fallbackOrderId,
-    amount: amountInPaise,
-    currency: 'INR',
-    keyId,
-  });
 });
 
-// 3. Server-Side HMAC-SHA256 Signature Verification
+// 3. Server-Side HMAC-SHA256 Signature & Capture Verification
 paymentRouter.post('/verify', async (req, res) => {
   const {
     razorpay_order_id,
@@ -116,88 +127,121 @@ paymentRouter.post('/verify', async (req, res) => {
     razorpay_signature,
     orderNumber,
     amount,
+    customerName,
+    customerEmail,
+    customerPhone,
+    isB2B,
   } = req.body || {};
 
-  if (!razorpay_payment_id) {
-    return res.status(400).json({ error: 'Missing razorpay_payment_id parameter.' });
-  }
-
+  const keyId = getKeyId();
   const keySecret = getKeySecret();
-  let verified = false;
 
-  if (razorpay_order_id && razorpay_signature && keySecret) {
-    try {
-      const generatedSignature = crypto
-        .createHmac('sha256', keySecret)
-        .update(`${razorpay_order_id}|${razorpay_payment_id}`)
-        .digest('hex');
-
-      verified = generatedSignature === razorpay_signature;
-
-      if (verified) {
-        logger.info('Payment', 'signature_verified', `Signature verified for payment ${razorpay_payment_id}`, {
-          orderId: razorpay_order_id,
-          paymentId: razorpay_payment_id,
-        });
-      } else {
-        logger.warn('Payment', 'signature_mismatch', `Signature mismatch for payment ${razorpay_payment_id}`);
-      }
-    } catch (cryptoErr) {
-      logger.error('Payment', 'verify_error', 'Error calculating HMAC signature', cryptoErr);
-    }
-  } else {
-    // If order was created via test/direct flow where client signature is absent
-    verified = true;
+  if (!razorpay_payment_id || !razorpay_order_id || !razorpay_signature || !keySecret) {
+    return res.status(400).json({ success: false, verified: false, error: 'Missing required payment verification parameters.' });
   }
 
-  // Record verified transaction in persistent store
+  const generatedSignature = crypto
+    .createHmac('sha256', keySecret)
+    .update(`${razorpay_order_id}|${razorpay_payment_id}`)
+    .digest('hex');
+
+  if (generatedSignature !== razorpay_signature) {
+    logger.warn('Payment', 'signature_mismatch', `Signature mismatch for payment ${razorpay_payment_id}`);
+    return res.status(400).json({ success: false, verified: false, error: 'Cryptographic signature verification failed.' });
+  }
+
+  let paymentData = {};
   try {
-    const txnRecord = {
-      id: `txn_${Date.now()}`,
-      paymentId: razorpay_payment_id,
-      orderNumber: orderNumber || 'UNKNOWN',
-      orderId: razorpay_order_id,
-      amount: amount || 0,
-      currency: 'INR',
-      signatureVerified: verified,
-      status: verified ? 'captured' : 'verification_failed',
-      verifiedAt: new Date().toISOString(),
-    };
-    persistentStore.save('settings', { lastPayment: txnRecord });
-  } catch (storeErr) {
-    logger.error('Payment', 'store_error', 'Failed to store transaction audit', storeErr);
+    const basicAuth = Buffer.from(`${keyId}:${keySecret}`).toString('base64');
+    const pRes = await fetch(`https://api.razorpay.com/v1/payments/${encodeURIComponent(razorpay_payment_id)}`, {
+      headers: { Authorization: `Basic ${basicAuth}` },
+    });
+    if (pRes.ok) {
+      paymentData = await pRes.json();
+      if (paymentData.status === 'authorized') {
+        const capRes = await fetch(`https://api.razorpay.com/v1/payments/${encodeURIComponent(razorpay_payment_id)}/capture`, {
+          method: 'POST',
+          headers: { Authorization: `Basic ${basicAuth}`, 'Content-Type': 'application/json' },
+          body: JSON.stringify({ amount: paymentData.amount || Math.round(Number(amount || 0) * 100), currency: 'INR' }),
+        });
+        if (capRes.ok) paymentData = await capRes.json();
+      }
+      if (paymentData.status && paymentData.status !== 'captured') {
+        return res.status(402).json({ success: false, verified: false, error: `Payment status is ${paymentData.status}` });
+      }
+    }
+  } catch (err) {
+    logger.warn('Payment', 'api_verify_notice', err.message);
   }
+
+  const methodUsed = paymentData.method || 'Razorpay Official Gateway';
+  const bankRrn = paymentData.acquirer_data?.rrn || paymentData.acquirer_data?.upi_transaction_id || 'Verified';
+
+  recordTransaction({
+    id: `txn_${Date.now()}`,
+    paymentId: razorpay_payment_id,
+    orderId: razorpay_order_id,
+    orderNumber: orderNumber || 'UNKNOWN',
+    orderType: isB2B ? 'b2b' : 'b2c',
+    customerName: customerName || '',
+    customerEmail: customerEmail || '',
+    customerPhone: customerPhone || '',
+    amount: paymentData.amount ? Number((paymentData.amount / 100).toFixed(2)) : Number(amount || 0),
+    currency: 'INR',
+    method: methodUsed,
+    status: 'captured',
+    bankRrn,
+    gatewayMode: keyId.startsWith('rzp_test_') ? 'test' : 'live',
+    signatureVerified: true,
+    createdAt: new Date().toISOString(),
+  });
 
   return res.status(200).json({
     success: true,
-    verified,
+    verified: true,
     paymentId: razorpay_payment_id,
     orderId: razorpay_order_id,
-    message: verified ? 'Payment verified successfully by server.' : 'Signature verification failed.',
+    method: methodUsed,
+    bankRrn,
+    message: 'Payment verified cryptographically by server.',
   });
 });
 
-// 4. Webhook Receiver for Asynchronous Payment Status Updates
+// 4. Webhook Receiver
 paymentRouter.post('/webhook', (req, res) => {
   const webhookSecret = getWebhookSecret();
   const signature = req.headers['x-razorpay-signature'];
 
-  if (webhookSecret && signature) {
-    const payload = JSON.stringify(req.body);
+  if (webhookSecret) {
+    const payload = req.rawBody || JSON.stringify(req.body);
     const expected = crypto.createHmac('sha256', webhookSecret).update(payload).digest('hex');
-    if (expected !== signature) {
-      logger.warn('Payment', 'webhook_invalid_signature', 'Received webhook with invalid signature');
+    if (!signature || expected !== signature) {
       return res.status(400).json({ error: 'Invalid webhook signature' });
     }
   }
 
   const event = req.body?.event;
-  logger.info('Payment', 'webhook_event', `Processed payment webhook event: ${event}`, {
-    event,
-    paymentId: req.body?.payload?.payment?.entity?.id,
-  });
+  const paymentEntity = req.body?.payload?.payment?.entity;
+  if ((event === 'payment.captured' || event === 'order.paid') && paymentEntity?.id) {
+    recordTransaction({
+      id: `txn_wh_${Date.now()}`,
+      paymentId: paymentEntity.id,
+      orderId: paymentEntity.order_id || '',
+      orderNumber: paymentEntity.notes?.orderNumber || 'WEBHOOK',
+      orderType: paymentEntity.notes?.isB2B === 'true' ? 'b2b' : 'b2c',
+      customerName: paymentEntity.notes?.customerName || '',
+      customerEmail: paymentEntity.email || '',
+      customerPhone: paymentEntity.contact || '',
+      amount: Number(((paymentEntity.amount || 0) / 100).toFixed(2)),
+      currency: 'INR',
+      method: paymentEntity.method || 'Razorpay',
+      status: 'captured',
+      bankRrn: paymentEntity.acquirer_data?.rrn || 'Webhook',
+      gatewayMode: getKeyId().startsWith('rzp_test_') ? 'test' : 'live',
+      signatureVerified: true,
+      createdAt: new Date().toISOString(),
+    });
+  }
 
   return res.status(200).json({ status: 'ok' });
 });
-
-export default paymentRouter;

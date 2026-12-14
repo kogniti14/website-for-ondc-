@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { Printer, X, Building2, CheckCircle2, CreditCard, ShieldCheck } from 'lucide-react';
 import { B2BOrder } from '../../types';
 import { storageService } from '../../services/storageService';
-import { RazorpayCheckoutModal } from '../payment/RazorpayCheckoutModal';
+import { razorpayService } from '../../services/razorpayService';
 import { WHATSAPP_NUMBER, getWhatsAppDisplayNumber } from '../../config/whatsappConfig';
 import { COMPANY_BANK_DETAILS } from '../../config/bankConfig';
 import { companyMasterService } from '../../services/companyMasterService';
@@ -86,29 +86,51 @@ export const B2BInvoiceModal: React.FC<B2BInvoiceModalProps> = ({ order, onClose
     window.print();
   };
 
-  const handleB2BPaymentSuccess = (response: any) => {
-    const updated: B2BOrder = {
-      ...currentOrder,
-      paymentStatus: 'paid',
-      paymentDetails: {
-        transactionId: response.razorpay_payment_id,
-        bankName: response.method,
-      },
-      statusTimeline: [
-        ...(currentOrder.statusTimeline || []),
-        {
-          status: 'COMMERCIAL PAYMENT SETTLED VIA RAZORPAY',
-          timestamp: new Date().toLocaleTimeString('en-IN'),
-          note: `Settled online via Razorpay Gateway (Payment ID: ${response.razorpay_payment_id})`,
-        },
-      ],
-    };
+  const handleStartOfficialRazorpay = async () => {
+    setShowRazorpay(true);
+    await razorpayService.openOfficialCheckout({
+      amount: currentOrder.grandTotal,
+      orderNumber: currentOrder.orderNumber,
+      customerName: currentOrder.businessName,
+      customerEmail: 'accounts@kognitiminds.com',
+      customerPhone: currentOrder.billingAddress.phone || WHATSAPP_NUMBER,
+      description: `Commercial Invoice INV-${currentOrder.orderNumber} Settlement`,
+      isB2B: true,
+      onSuccess: (response) => {
+        if (!response.isVerified) {
+          alert('Payment signature verification failed on server.');
+          setShowRazorpay(false);
+          return;
+        }
+        const updated: B2BOrder = {
+          ...currentOrder,
+          paymentStatus: 'paid',
+          paymentDetails: {
+            transactionId: response.razorpay_payment_id,
+            bankName: response.method,
+          },
+          statusTimeline: [
+            ...(currentOrder.statusTimeline || []),
+            {
+              status: 'COMMERCIAL PAYMENT SETTLED VIA RAZORPAY',
+              timestamp: new Date().toLocaleTimeString('en-IN'),
+              note: `Verified transaction via Razorpay Gateway (Payment ID: ${response.razorpay_payment_id})`,
+            },
+          ],
+        };
 
-    storageService.saveB2BOrder(updated);
-    setCurrentOrder(updated);
-    setShowRazorpay(false);
-    if (onOrderUpdated) onOrderUpdated(updated);
-    alert(`B2B Commercial Tax Invoice INV-${updated.orderNumber} successfully settled via Razorpay!`);
+        storageService.saveB2BOrder(updated);
+        setCurrentOrder(updated);
+        setShowRazorpay(false);
+        if (onOrderUpdated) onOrderUpdated(updated);
+        alert(`B2B Commercial Tax Invoice INV-${updated.orderNumber} successfully settled via Razorpay!`);
+      },
+      onDismiss: () => setShowRazorpay(false),
+      onError: (msg) => {
+        setShowRazorpay(false);
+        alert(msg);
+      },
+    });
   };
 
   const isInterState = !currentOrder.billingAddress.state.toLowerCase().includes('uttar') && currentOrder.billingAddress.state.toLowerCase() !== 'up';
@@ -203,7 +225,8 @@ export const B2BInvoiceModal: React.FC<B2BInvoiceModalProps> = ({ order, onClose
           <div className="flex items-center gap-3">
             {currentOrder.paymentStatus !== 'paid' ? (
               <button
-                onClick={() => setShowRazorpay(true)}
+                onClick={handleStartOfficialRazorpay}
+                disabled={showRazorpay}
                 className="btn btn-sm"
                 style={{
                   background: 'linear-gradient(135deg, #0284C7 0%, #0369A1 100%)',
@@ -741,21 +764,6 @@ export const B2BInvoiceModal: React.FC<B2BInvoiceModalProps> = ({ order, onClose
           }
         `}</style>
 
-        {/* Razorpay Commercial Checkout Modal */}
-        {showRazorpay && (
-          <RazorpayCheckoutModal
-            isOpen={showRazorpay}
-            onClose={() => setShowRazorpay(false)}
-            amount={currentOrder.grandTotal}
-            orderNumber={currentOrder.orderNumber}
-            customerName={currentOrder.businessName}
-            customerEmail={currentOrder.billingAddress.fullName || 'accounts@kognitiminds.com'}
-            customerPhone={currentOrder.billingAddress.phone || WHATSAPP_NUMBER}
-            description={`Commercial Invoice INV-${currentOrder.orderNumber} Settlement`}
-            isB2B={true}
-            onSuccess={handleB2BPaymentSuccess}
-          />
-        )}
       </div>
     </div>
   );

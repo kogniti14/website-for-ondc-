@@ -164,9 +164,18 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
     setTimeout(() => setRzpSavedMsg(false), 3500);
   };
 
-  const refreshRazorpayTransactions = () => {
-    setRazorpayTransactions(razorpayService.getTransactions());
+  const refreshRazorpayTransactions = async () => {
+    const [cfg, txns] = await Promise.all([
+      razorpayService.hydrateConfigFromServer(),
+      razorpayService.hydrateTransactionsFromServer(),
+    ]);
+    setRazorpayConfig(cfg);
+    setRazorpayTransactions(txns);
   };
+
+  useEffect(() => {
+    refreshRazorpayTransactions();
+  }, []);
 
   // Site Media State
   const [siteMedia, setSiteMedia] = useState<SiteMedia>(() => storageService.getSiteMedia());
@@ -7105,11 +7114,26 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
                 <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
                   <button
                     type="button"
-                    onClick={() => setAdminTestCheckoutOpen(true)}
+                    onClick={async () => {
+                      await razorpayService.openOfficialCheckout({
+                        amount: 10,
+                        orderNumber: `KM-TEST-${Math.floor(1000 + Math.random() * 9000)}`,
+                        customerName: 'Admin Portal Diagnostic',
+                        customerEmail: 'admin@kognitiminds.com',
+                        customerPhone: WHATSAPP_NUMBER,
+                        description: 'Admin Razorpay Gateway Verification (INR 10)',
+                        isB2B: false,
+                        onSuccess: (resp) => {
+                          refreshRazorpayTransactions();
+                          alert(`Verified Razorpay transaction! Payment ID: ${resp.razorpay_payment_id}`);
+                        },
+                        onError: (err) => alert(err),
+                      });
+                    }}
                     className="btn btn-outline btn-sm"
                     style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem', fontSize: '0.8rem' }}
                   >
-                    <CreditCard size={14} /> Test Checkout Modal
+                    <CreditCard size={14} /> Launch Live Razorpay Test
                   </button>
                   <button
                     type="button"
@@ -7419,8 +7443,9 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
                     Razorpay Smart Collect automatically reconciles virtual account NEFT / RTGS transfers against B2B commercial purchase orders without manual entry.
                   </p>
                   <div style={{ fontSize: '0.78rem', background: '#FFFFFF', padding: '0.75rem', borderRadius: '6px', border: '1px solid #CBD5E1' }}>
-                    <div><strong>Webhook Endpoint:</strong> <code>https://kognitiminds.com/api/razorpay-webhook</code></div>
-                    <div style={{ marginTop: '0.25rem' }}><strong>Subscribed Events:</strong> <code>payment.captured</code>, <code>order.paid</code></div>
+                    <div><strong>E-Books &amp; Unified Webhook:</strong> <code>https://www.kognitiminds.com/api/razorpay-webhook</code></div>
+                    <div style={{ marginTop: '0.25rem' }}><strong>Payments Webhook:</strong> <code>https://www.kognitiminds.com/api/payment/webhook</code></div>
+                    <div style={{ marginTop: '0.25rem' }}><strong>Subscribed Events:</strong> <code>payment.captured</code>, <code>order.paid</code>, <code>payment.failed</code></div>
                   </div>
                 </div>
               </div>

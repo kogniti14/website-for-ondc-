@@ -4,24 +4,25 @@
  * Core Responsibility:
  * Orchestrates secure client-side and server-side payment processing:
  * 1. Dynamic Script Loader: Injects official Razorpay Standard Checkout SDK (checkout.js).
- * 2. Order Creation: Requests server-side order generation with currency and amount in paise.
- * 3. Modal Invocation: Launches checkout modal with customer prefill and theme customization.
- * 4. Cryptographic HMAC Verification: Dispatches payment ID, order ID, and signature to backend
- *    (/api/payment/verify) for SHA-256 HMAC signature verification.
- * 5. Audit Ledger: Persists completed transactions into internal accounting store.
+ * 2. Config & Ledger Hydration: Fetches authoritative public config & verified transactions from backend.
+ * 3. Server-Side Order Creation: Requests server-side order generation with currency and amount in paise.
+ * 4. Modal Invocation: Launches official Razorpay checkout modal with customer prefill and theme customization.
+ * 5. Cryptographic HMAC Verification: Dispatches payment ID, order ID, and signature to backend
+ *    (/api/payment.php?action=verify or /api/payment/verify) for SHA-256 HMAC & Razorpay API capture verification.
  *
  * Security Notice:
  * Key Secrets (RAZORPAY_KEY_SECRET) are NEVER exposed to this service; secrets reside
  * exclusively on the backend server.
  */
 
-import { storageService } from './storageService';
+import { getProductionApiUrl, getAdminAuthHeaders, isLocalhost } from './apiConfig';
 
 export interface RazorpayConfig {
   keyId: string;
   mode: 'test' | 'live';
   merchantName: string;
   themeColor: string;
+  configured?: boolean;
   enabledMethods: {
     upi: boolean;
     card: boolean;
@@ -81,6 +82,7 @@ const DEFAULT_CONFIG: RazorpayConfig = {
   mode: PUBLIC_KEY_ID.startsWith('rzp_test_') ? 'test' : 'live',
   merchantName: 'Kogniti Minds Private Limited',
   themeColor: '#0F172A',
+  configured: Boolean(PUBLIC_KEY_ID),
   enabledMethods: {
     upi: true,
     card: true,
@@ -93,14 +95,80 @@ class RazorpayService {
   private scriptLoaded = false;
   private scriptLoadingPromise: Promise<boolean> | null = null;
 
+  private getPaymentUrl(action: 'config' | 'create-order' | 'verify' | 'transactions', useLocal = false): string {
+    if (useLocal && isLocalhost()) {
+      return `/api/payment/${action}`;
+    }
+    return getProductionApiUrl(`/api/payment.php?action=${action}`);
+  }
+
+  private async fetchWithFallback(
+    action: 'config' | 'create-order' | 'verify' | 'transactions',
+    init: RequestInit
+  ): Promise<Response> {
+    const primary = isLocalhost() ? this.getPaymentUrl(action, true) : this.getPaymentUrl(action, false);
+    const secondary = isLocalhost() ? this.getPaymentUrl(action, false) : this.getPaymentUrl(action, true);
+    let res = await fetch(primary, init).catch(() => null);
+    if (!res || res.status === 404 || res.status >= 500) {
+      const alt = await fetch(secondary, init).catch(() => null);
+      if (alt) res = alt;
+    }
+    if (!res) {
+      throw new Error('Unable to reach payment verification server.');
+    }
+    return res;
+  }
+
+  async hydrateConfigFromServer(): Promise<RazorpayConfig> {
+    try {
+      const res = await this.fetchWithFallback('config', { cache: 'no-store' });
+      if (res.ok) {
+        const data = await res.json();
+        const current = this.getConfig();
+        const merged: RazorpayConfig = {
+          ...current,
+          ...(data.keyId ? { keyId: data.keyId } : {}),
+          ...(data.mode ? { mode: data.mode } : {}),
+          ...(data.merchantName ? { merchantName: data.merchantName } : {}),
+          configured: Boolean(data.configured ?? data.keyId),
+        };
+        this.saveConfig(merged);
+        return merged;
+      }
+    } catch {
+      // Keep local/env defaults if offline
+    }
+    return this.getConfig();
+  }
+
+  async hydrateTransactionsFromServer(): Promise<RazorpayTransactionRecord[]> {
+    try {
+      const res = await this.fetchWithFallback('transactions', {
+        headers: getAdminAuthHeaders(),
+        cache: 'no-store',
+      });
+      if (res.ok) {
+        const data = await res.json();
+        if (Array.isArray(data.transactions)) {
+          try {
+            localStorage.setItem(RAZORPAY_TRANSACTIONS_KEY, JSON.stringify(data.transactions));
+          } catch {}
+          return data.transactions;
+        }
+      }
+    } catch {
+      // Fallback to local cache
+    }
+    return this.getTransactions();
+  }
+
   getConfig(): RazorpayConfig {
     try {
       const saved = localStorage.getItem(RAZORPAY_CONFIG_KEY);
       if (saved) {
         const parsed = JSON.parse(saved);
-        // Ensure public key ID is sanitized without any exposed secret
         delete parsed.keySecret;
-        if (!parsed.keyId || parsed.keyId.startsWith('rzp_test_')) {
+        if (!parsed.keyId) {
           parsed.keyId = DEFAULT_CONFIG.keyId;
           parsed.mode = DEFAULT_CONFIG.mode;
         }
@@ -114,7 +182,6 @@ class RazorpayService {
 
   saveConfig(config: RazorpayConfig): void {
     try {
-      // Never allow saving secret key in localStorage
       const safeConfig = { ...config };
       delete (safeConfig as any).keySecret;
       localStorage.setItem(RAZORPAY_CONFIG_KEY, JSON.stringify(safeConfig));
@@ -126,29 +193,14 @@ class RazorpayService {
   getTransactions(): RazorpayTransactionRecord[] {
     try {
       const saved = localStorage.getItem(RAZORPAY_TRANSACTIONS_KEY);
-      if (saved) return JSON.parse(saved);
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed)) return parsed;
+      }
     } catch (e) {
       console.error('Error reading Razorpay transactions:', e);
     }
-    // Seed transaction for demonstration
-    return [
-      {
-        id: 'txn_seed_01',
-        paymentId: 'pay_KM_20260904_88192',
-        orderNumber: 'KM-B2C-2026-1042',
-        orderType: 'b2c',
-        customerName: 'Aarav Mehta',
-        customerEmail: 'aarav.mehta@gmail.com',
-        customerPhone: '9876543210',
-        amount: 1597,
-        currency: 'INR',
-        method: 'UPI (Google Pay)',
-        status: 'captured',
-        bankRrn: '425918294012',
-        gatewayMode: 'test',
-        createdAt: '2026-09-04T11:21:00Z',
-      },
-    ];
+    return [];
   }
 
   recordTransaction(record: Omit<RazorpayTransactionRecord, 'id' | 'createdAt'>): RazorpayTransactionRecord {
@@ -158,9 +210,10 @@ class RazorpayService {
       id: `txn_${Date.now()}_${Math.floor(Math.random() * 1000)}`,
       createdAt: new Date().toISOString(),
     };
-    transactions.unshift(newRecord);
+    const filtered = transactions.filter((t) => t.paymentId !== newRecord.paymentId);
+    filtered.unshift(newRecord);
     try {
-      localStorage.setItem(RAZORPAY_TRANSACTIONS_KEY, JSON.stringify(transactions));
+      localStorage.setItem(RAZORPAY_TRANSACTIONS_KEY, JSON.stringify(filtered));
     } catch (e) {
       console.error('Error recording Razorpay transaction:', e);
     }
@@ -179,11 +232,12 @@ class RazorpayService {
     }
 
     this.scriptLoadingPromise = new Promise((resolve) => {
-      // Check if already injected in DOM
       if (document.querySelector('script[src="https://checkout.razorpay.com/v1/checkout.js"]')) {
-        this.scriptLoaded = true;
-        resolve(true);
-        return;
+        if ((window as any).Razorpay) {
+          this.scriptLoaded = true;
+          resolve(true);
+          return;
+        }
       }
 
       const script = document.createElement('script');
@@ -194,7 +248,8 @@ class RazorpayService {
         resolve(true);
       };
       script.onerror = () => {
-        console.warn('Could not load official Razorpay SDK from checkout.razorpay.com. Using embedded gateway.');
+        this.scriptLoadingPromise = null;
+        console.warn('Could not load official Razorpay SDK from checkout.razorpay.com.');
         resolve(false);
       };
       document.body.appendChild(script);
@@ -204,25 +259,28 @@ class RazorpayService {
   }
 
   /**
-   * Opens the official Razorpay Checkout SDK popup with server-side order generation
-   * and cryptographic signature verification.
-   * Returns false if script is unavailable (caller can render embedded fallback modal).
+   * Opens the official Razorpay Checkout SDK popup with mandatory server-side order generation
+   * and cryptographic signature + capture verification.
    */
   async openOfficialCheckout(options: RazorpayCheckoutOptions): Promise<boolean> {
     const isLoaded = await this.loadScript();
     const RazorpayConstructor = (window as any).Razorpay;
 
     if (!isLoaded || !RazorpayConstructor) {
+      if (options.onError) {
+        options.onError('Unable to load Razorpay Checkout SDK. Please check your network or disable ad/script blockers.');
+      }
       return false;
     }
 
-    const config = this.getConfig();
+    const config = await this.hydrateConfigFromServer();
     const amountInPaise = Math.round(options.amount * 100);
 
-    // 1. Create Server-Side Razorpay Order
-    let serverOrderId: string | undefined;
+    // 1. Authoritative Server-Side Razorpay Order Creation
+    let serverOrderId = '';
+    let activeKeyId = config.keyId;
     try {
-      const orderRes = await fetch('/api/payment/create-order', {
+      const orderRes = await this.fetchWithFallback('create-order', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -234,21 +292,23 @@ class RazorpayService {
           isB2B: options.isB2B || false,
         }),
       });
-
-      if (orderRes.ok) {
-        const orderData = await orderRes.json();
-        if (orderData.orderId) {
-          serverOrderId = orderData.orderId;
-        }
+      const orderData = await orderRes.json().catch(() => ({}));
+      if (!orderRes.ok || !orderData.orderId) {
+        throw new Error(orderData.error || 'Failed to initialize Razorpay order on server.');
       }
-    } catch (e) {
-      console.warn('Backend payment order creation notice (proceeding with direct options):', e);
+      serverOrderId = orderData.orderId;
+      if (orderData.keyId) activeKeyId = orderData.keyId;
+    } catch (e: any) {
+      const msg = e?.message || 'Unable to connect to Razorpay order server.';
+      if (options.onError) options.onError(msg);
+      return false;
     }
 
     const rzpOptions: any = {
-      key: config.keyId,
+      key: activeKeyId,
       amount: amountInPaise,
       currency: 'INR',
+      order_id: serverOrderId,
       name: config.merchantName || 'Kogniti Minds Private Limited',
       description: options.description || `Payment for Order #${options.orderNumber}`,
       image: '/logo.png',
@@ -271,10 +331,9 @@ class RazorpayService {
         },
       },
       handler: async (response: any) => {
-        // 2. Server-side Cryptographic HMAC Signature Verification
-        let isSignatureVerified = false;
         try {
-          const verifyRes = await fetch('/api/payment/verify', {
+          // 2. Mandatory Server-Side Cryptographic HMAC Signature & Capture Verification
+          const verifyRes = await this.fetchWithFallback('verify', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
@@ -283,51 +342,56 @@ class RazorpayService {
               razorpay_signature: response.razorpay_signature,
               orderNumber: options.orderNumber,
               amount: options.amount,
+              customerName: options.customerName,
+              customerEmail: options.customerEmail,
+              customerPhone: options.customerPhone,
+              isB2B: Boolean(options.isB2B),
             }),
           });
 
-          if (verifyRes.ok) {
-            const verifyData = await verifyRes.json();
-            isSignatureVerified = Boolean(verifyData.verified);
+          const verifyData = await verifyRes.json().catch(() => ({}));
+          if (!verifyRes.ok || !verifyData.verified) {
+            throw new Error(verifyData.error || 'Server payment verification failed.');
           }
-        } catch (e) {
-          console.warn('Payment server signature verification notice:', e);
+
+          this.recordTransaction({
+            paymentId: response.razorpay_payment_id,
+            orderNumber: options.orderNumber,
+            orderType: options.isB2B ? 'b2b' : 'b2c',
+            customerName: options.customerName,
+            customerEmail: options.customerEmail,
+            customerPhone: options.customerPhone,
+            amount: options.amount,
+            currency: 'INR',
+            method: verifyData.method || 'Razorpay Official Gateway',
+            status: 'captured',
+            bankRrn: verifyData.bankRrn || 'Verified',
+            gatewayMode: activeKeyId.startsWith('rzp_test_') ? 'test' : 'live',
+          });
+
+          options.onSuccess({
+            razorpay_payment_id: response.razorpay_payment_id,
+            razorpay_order_id: response.razorpay_order_id || serverOrderId,
+            razorpay_signature: response.razorpay_signature,
+            method: verifyData.method || 'Razorpay Official Gateway',
+            bank_rrn: verifyData.bankRrn || 'Verified',
+            isVerified: true,
+          });
+        } catch (err: any) {
+          if (options.onError) {
+            options.onError(err?.message || 'Payment verification failed on server.');
+          }
         }
-
-        // Record in internal ledger
-        const bankRrn = Math.floor(100000000000 + Math.random() * 900000000000).toString();
-        this.recordTransaction({
-          paymentId: response.razorpay_payment_id || `pay_${Date.now()}`,
-          orderNumber: options.orderNumber,
-          orderType: options.isB2B ? 'b2b' : 'b2c',
-          customerName: options.customerName,
-          customerEmail: options.customerEmail,
-          customerPhone: options.customerPhone,
-          amount: options.amount,
-          currency: 'INR',
-          method: 'Razorpay Standard',
-          status: 'captured',
-          bankRrn,
-          gatewayMode: config.mode,
-        });
-
-        options.onSuccess({
-          razorpay_payment_id: response.razorpay_payment_id,
-          razorpay_order_id: response.razorpay_order_id || serverOrderId,
-          razorpay_signature: response.razorpay_signature,
-          method: 'Razorpay Official Gateway',
-          bank_rrn: bankRrn,
-          isVerified: isSignatureVerified,
-        });
       },
     };
 
-    if (serverOrderId) {
-      rzpOptions.order_id = serverOrderId;
-    }
-
     try {
       const rzpInstance = new RazorpayConstructor(rzpOptions);
+      rzpInstance.on('payment.failed', (failResp: any) => {
+        if (options.onError) {
+          options.onError(failResp?.error?.description || 'Payment failed at Razorpay gateway.');
+        }
+      });
       rzpInstance.open();
       return true;
     } catch (err: any) {

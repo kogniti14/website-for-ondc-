@@ -21,7 +21,6 @@ import {
 } from 'lucide-react';
 import { B2COrder, OrderItemSummary, ProductReview } from '../../types';
 import { storageService } from '../../services/storageService';
-import { RazorpayCheckoutModal } from '../../components/payment/RazorpayCheckoutModal';
 import { razorpayService } from '../../services/razorpayService';
 import { OrderInvoiceModal } from '../../components/common/OrderInvoiceModal';
 import { ReviewSubmissionModal } from '../../components/reviews/ReviewSubmissionModal';
@@ -203,28 +202,49 @@ export const OrdersPage: React.FC<OrdersPageProps> = ({ orders, setActiveTab }) 
     }
   };
 
-  const handlePaymentSuccess = (response: any) => {
-    if (!orderToPay) return;
-    const updatedOrder: B2COrder = {
-      ...orderToPay,
-      paymentStatus: 'paid',
-      paymentDetails: {
-        ...orderToPay.paymentDetails,
-        transactionId: response.razorpay_payment_id,
-        bankName: response.method,
+  const handlePayPendingOrder = async (order: B2COrder) => {
+    setOrderToPay(order);
+    await razorpayService.openOfficialCheckout({
+      amount: order.total,
+      orderNumber: order.orderNumber,
+      customerName: order.customerName,
+      customerEmail: order.customerEmail,
+      customerPhone: order.customerPhone,
+      description: `Payment settlement for Order #${order.orderNumber}`,
+      isB2B: false,
+      onSuccess: (response) => {
+        if (!response.isVerified) {
+          alert('Payment signature verification failed on server.');
+          setOrderToPay(null);
+          return;
+        }
+        const updatedOrder: B2COrder = {
+          ...order,
+          paymentStatus: 'paid',
+          paymentDetails: {
+            ...order.paymentDetails,
+            transactionId: response.razorpay_payment_id,
+            bankName: response.method,
+          },
+          statusTimeline: [
+            ...order.statusTimeline,
+            {
+              status: 'PAYMENT CONFIRMED VIA RAZORPAY',
+              timestamp: new Date().toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }),
+              note: `Verified transaction via Razorpay (Payment ID: ${response.razorpay_payment_id})`,
+            },
+          ],
+        };
+        storageService.saveB2COrder(updatedOrder);
+        setOrderToPay(null);
+        alert(`Payment of ₹${updatedOrder.total.toLocaleString('en-IN')} verified via Razorpay!`);
       },
-      statusTimeline: [
-        ...orderToPay.statusTimeline,
-        {
-          status: 'PAYMENT CONFIRMED VIA RAZORPAY',
-          timestamp: new Date().toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }),
-          note: `Settled online via Razorpay (Payment ID: ${response.razorpay_payment_id})`,
-        },
-      ],
-    };
-    storageService.saveB2COrder(updatedOrder);
-    setOrderToPay(null);
-    alert(`Payment of ₹${updatedOrder.total.toLocaleString('en-IN')} successful via Razorpay!`);
+      onDismiss: () => setOrderToPay(null),
+      onError: (msg) => {
+        setOrderToPay(null);
+        alert(msg);
+      },
+    });
   };
 
   return (
@@ -351,7 +371,8 @@ export const OrdersPage: React.FC<OrdersPageProps> = ({ orders, setActiveTab }) 
                       </span>
                     ) : (
                       <button
-                        onClick={() => setOrderToPay(order)}
+                        onClick={() => handlePayPendingOrder(order)}
+                        disabled={orderToPay?.id === order.id}
                         className="btn btn-primary btn-sm"
                         style={{
                           borderRadius: 'var(--radius-sm)',
@@ -766,21 +787,7 @@ export const OrdersPage: React.FC<OrdersPageProps> = ({ orders, setActiveTab }) 
         />
       )}
 
-      {/* Razorpay Settlement Modal for Pending Orders */}
-      {orderToPay && (
-        <RazorpayCheckoutModal
-          isOpen={!!orderToPay}
-          onClose={() => setOrderToPay(null)}
-          amount={orderToPay.total}
-          orderNumber={orderToPay.orderNumber}
-          customerName={orderToPay.customerName}
-          customerEmail={orderToPay.customerEmail}
-          customerPhone={orderToPay.customerPhone}
-          description={`Payment settlement for Order #${orderToPay.orderNumber}`}
-          isB2B={false}
-          onSuccess={handlePaymentSuccess}
-        />
-      )}
+      {/* Official Razorpay Checkout handled directly via razorpayService.openOfficialCheckout */}
 
       {/* 3. Verified Customer Review Modal */}
       {reviewTarget && (

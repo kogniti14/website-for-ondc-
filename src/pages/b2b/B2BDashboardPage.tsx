@@ -28,7 +28,7 @@ import { OrderInvoiceModal } from '../../components/common/OrderInvoiceModal';
 import { QuotationModal } from '../../components/b2b/QuotationModal';
 import { WHATSAPP_NUMBER } from '../../config/whatsappConfig';
 import { ImageUpload } from '../../components/common/ImageUpload';
-import { RazorpayCheckoutModal } from '../../components/payment/RazorpayCheckoutModal';
+import { razorpayService } from '../../services/razorpayService';
 import { ReviewSubmissionModal } from '../../components/reviews/ReviewSubmissionModal';
 import { reviewService } from '../../services/reviewService';
 import { dataSyncBus } from '../../services/dataSyncBus';
@@ -98,28 +98,49 @@ export const B2BDashboardPage: React.FC<B2BDashboardPageProps> = ({
     alert(`Revision request for ${revisionModalQuote.rfqNumber} successfully submitted to the Commercial Desk. Our team will review and update your proposal.`);
   };
 
-  const handleB2BPaymentSuccess = (response: any) => {
-    if (!orderToPay) return;
-    const updated: B2BOrder = {
-      ...orderToPay,
-      paymentStatus: 'paid',
-      paymentDetails: {
-        transactionId: response.razorpay_payment_id,
-        bankName: response.method,
+  const handlePayB2BOrder = async (ord: B2BOrder) => {
+    setOrderToPay(ord);
+    await razorpayService.openOfficialCheckout({
+      amount: ord.grandTotal,
+      orderNumber: ord.orderNumber,
+      customerName: ord.businessName,
+      customerEmail: b2bBusiness?.businessEmail || 'accounts@kognitiminds.com',
+      customerPhone: ord.billingAddress?.phone || b2bBusiness?.mobile || WHATSAPP_NUMBER,
+      description: `B2B Commercial Order #${ord.orderNumber} Settlement`,
+      isB2B: true,
+      onSuccess: (response) => {
+        if (!response.isVerified) {
+          alert('Payment signature verification failed on server.');
+          setOrderToPay(null);
+          return;
+        }
+        const updated: B2BOrder = {
+          ...ord,
+          paymentStatus: 'paid',
+          paymentDetails: {
+            transactionId: response.razorpay_payment_id,
+            bankName: response.method,
+          },
+          statusTimeline: [
+            ...(ord.statusTimeline || []),
+            {
+              status: 'COMMERCIAL PAYMENT SETTLED VIA RAZORPAY',
+              timestamp: new Date().toLocaleTimeString('en-IN'),
+              note: `Verified transaction via Razorpay Gateway (Payment ID: ${response.razorpay_payment_id})`,
+            },
+          ],
+        };
+        storageService.saveB2BOrder(updated);
+        setOrderToPay(null);
+        onRefresh();
+        alert(`B2B Order ${updated.orderNumber} successfully settled via Razorpay!`);
       },
-      statusTimeline: [
-        ...(orderToPay.statusTimeline || []),
-        {
-          status: 'COMMERCIAL PAYMENT SETTLED VIA RAZORPAY',
-          timestamp: new Date().toLocaleTimeString('en-IN'),
-          note: `Settled online via Razorpay Gateway (Payment ID: ${response.razorpay_payment_id})`,
-        },
-      ],
-    };
-    storageService.saveB2BOrder(updated);
-    setOrderToPay(null);
-    onRefresh();
-    alert(`B2B Order ${updated.orderNumber} successfully settled via Razorpay!`);
+      onDismiss: () => setOrderToPay(null),
+      onError: (msg) => {
+        setOrderToPay(null);
+        alert(msg);
+      },
+    });
   };
 
   const handleLogoUpload = (imgVal: string | string[]) => {
@@ -1360,7 +1381,8 @@ export const B2BDashboardPage: React.FC<B2BDashboardPageProps> = ({
                               </span>
                             ) : (
                               <button
-                                onClick={() => setOrderToPay(ord)}
+                                onClick={() => handlePayB2BOrder(ord)}
+                                disabled={orderToPay?.id === ord.id}
                                 className="btn btn-sm"
                                 style={{
                                   background: 'linear-gradient(135deg, #0284C7 0%, #0369A1 100%)',
@@ -1575,7 +1597,8 @@ export const B2BDashboardPage: React.FC<B2BDashboardPageProps> = ({
                             </span>
                           ) : (
                             <button
-                              onClick={() => setOrderToPay(ord)}
+                              onClick={() => handlePayB2BOrder(ord)}
+                              disabled={orderToPay?.id === ord.id}
                               className="btn btn-sm"
                               style={{
                                 background: 'linear-gradient(135deg, #0284C7 0%, #0369A1 100%)',
@@ -1757,21 +1780,7 @@ export const B2BDashboardPage: React.FC<B2BDashboardPageProps> = ({
         />
       )}
 
-      {/* Razorpay Settlement Modal for B2B Orders */}
-      {orderToPay && (
-        <RazorpayCheckoutModal
-          isOpen={!!orderToPay}
-          onClose={() => setOrderToPay(null)}
-          amount={orderToPay.grandTotal}
-          orderNumber={orderToPay.orderNumber}
-          customerName={orderToPay.businessName}
-          customerEmail={orderToPay.billingAddress?.fullName || 'accounts@kognitiminds.com'}
-          customerPhone={orderToPay.billingAddress?.phone || WHATSAPP_NUMBER}
-          description={`B2B Commercial Order #${orderToPay.orderNumber} Settlement`}
-          isB2B={true}
-          onSuccess={handleB2BPaymentSuccess}
-        />
-      )}
+      {/* B2B settlements execute directly via razorpayService.openOfficialCheckout */}
 
       {/* Client Counter-Revision Request Modal */}
       {revisionModalQuote && (

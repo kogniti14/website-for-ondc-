@@ -21,7 +21,6 @@ import { useCart } from '../../context/CartContext';
 import { useAuth } from '../../context/AuthContext';
 import { storageService } from '../../services/storageService';
 import { razorpayService, RazorpayPaymentSuccessResponse } from '../../services/razorpayService';
-import { RazorpayCheckoutModal } from '../../components/payment/RazorpayCheckoutModal';
 import { getTelUrl, getWhatsAppUrl, getWhatsAppDisplayNumber } from '../../config/whatsappConfig';
 import { ondcClientService } from '../../services/ondcClientService';
 
@@ -146,7 +145,7 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({
 
   // Payment State (Direct Razorpay Gateway)
   const [isProcessing, setIsProcessing] = useState(false);
-  const [showRazorpayModal, setShowRazorpayModal] = useState(false);
+  const [paymentError, setPaymentError] = useState<string | null>(null);
   const [pendingOrderNum, setPendingOrderNum] = useState('');
 
   const processOrderPlacement = async (
@@ -524,6 +523,7 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({
     }
 
     try {
+      setPaymentError(null);
       const opened = await razorpayService.openOfficialCheckout({
         amount: calculations.total,
         orderNumber: orderNum,
@@ -535,27 +535,35 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({
           : `Pan-India Order #${orderNum}`,
         isB2B: !!isB2B,
         onSuccess: (response: RazorpayPaymentSuccessResponse) => {
+          if (!response.isVerified) {
+            setIsProcessing(false);
+            setPaymentError('Server payment signature verification failed. Order was not finalized.');
+            return;
+          }
           processOrderPlacement(
             response.razorpay_payment_id,
-            response.method || 'Razorpay Gateway',
+            response.method || 'Razorpay Official Gateway',
             true,
             response.method
           );
         },
         onDismiss: () => {
           setIsProcessing(false);
+          setPaymentError('Payment window was closed before completing payment.');
+        },
+        onError: (errMsg: string) => {
+          setIsProcessing(false);
+          setPaymentError(errMsg);
         },
       });
 
       if (!opened) {
-        // Fallback to embedded Razorpay modal
         setIsProcessing(false);
-        setShowRazorpayModal(true);
       }
-    } catch (err) {
+    } catch (err: any) {
       console.error('Error invoking Razorpay:', err);
       setIsProcessing(false);
-      setShowRazorpayModal(true);
+      setPaymentError(err?.message || 'Unable to launch official Razorpay Checkout.');
     }
   };
 
@@ -1516,30 +1524,34 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({
         </div>
       )}
 
-      {/* Razorpay Interactive Checkout Modal */}
-      <RazorpayCheckoutModal
-        isOpen={showRazorpayModal}
-        onClose={() => setShowRazorpayModal(false)}
-        amount={calculations.total}
-        orderNumber={pendingOrderNum || (isB2B ? 'KM-B2B-2026-PENDING' : 'KM-B2C-2026-PENDING')}
-        customerName={isB2B ? companyName || customerName : customerName}
-        customerEmail={customerEmail}
-        customerPhone={customerPhone}
-        description={
-          isB2B
-            ? `Kogniti Minds B2B Order #${pendingOrderNum || 'PENDING'}`
-            : `Pan-India Order #${pendingOrderNum || 'PENDING'}`
-        }
-        isB2B={!!isB2B}
-        onSuccess={(response) => {
-          processOrderPlacement(
-            response.razorpay_payment_id,
-            response.method || 'Razorpay Gateway',
-            true,
-            response.method
-          );
-        }}
-      />
+      {paymentError && (
+        <div
+          style={{
+            position: 'fixed',
+            bottom: '1.25rem',
+            right: '1.25rem',
+            zIndex: 10050,
+            maxWidth: '420px',
+            background: '#FFF1F2',
+            border: '1px solid #FECDD3',
+            color: '#BE123C',
+            padding: '0.9rem 1.1rem',
+            borderRadius: '10px',
+            boxShadow: '0 10px 25px rgba(0,0,0,0.15)',
+            fontSize: '0.84rem',
+            fontWeight: 600,
+          }}
+        >
+          <div>{paymentError}</div>
+          <button
+            type="button"
+            onClick={() => setPaymentError(null)}
+            style={{ marginTop: '0.4rem', fontSize: '0.75rem', textDecoration: 'underline', background: 'none', border: 'none', color: '#9F1239', cursor: 'pointer', padding: 0 }}
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
     </div>
   );
 };
