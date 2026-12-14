@@ -17,6 +17,7 @@ import { Ebook, EbookInvoice, EbookOrder, EbookSettings } from '../../types';
 import { useAuth } from '../../context/AuthContext';
 import { ebookService, INDIAN_STATES_GST, calculateEbookTaxPreview } from '../../services/ebookService';
 import { razorpayService } from '../../services/razorpayService';
+import { PolicyModal } from '../common/PolicyModal';
 
 interface EbookCheckoutModalProps {
   book: Ebook;
@@ -64,6 +65,8 @@ export const EbookCheckoutModal: React.FC<EbookCheckoutModalProps> = ({
   const [invoicePdfUrl, setInvoicePdfUrl] = useState<string>('');
   const [downloadUrl, setDownloadUrl] = useState<string>('');
   const [emailSent, setEmailSent] = useState<boolean>(false);
+  const [acceptedDigitalTerms, setAcceptedDigitalTerms] = useState<boolean>(false);
+  const [inlinePolicyModal, setInlinePolicyModal] = useState<'terms' | 'privacy' | 'refund' | 'shipping' | null>(null);
 
   const taxPreview = useMemo(
     () => calculateEbookTaxPreview(book, stateName, settings),
@@ -93,6 +96,10 @@ export const EbookCheckoutModal: React.FC<EbookCheckoutModalProps> = ({
     }
     if (cleanGstin && !/^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z]{1}[1-9A-Z]{1}Z[0-9A-Z]{1}$/.test(cleanGstin)) {
       setErrorMsg('Invalid GSTIN format. Must be a valid 15-character Indian GSTIN (or leave blank).');
+      return;
+    }
+    if (!acceptedDigitalTerms) {
+      setErrorMsg('Please review and acknowledge the pre-payment digital access, download, and return conditions before proceeding.');
       return;
     }
 
@@ -616,11 +623,49 @@ export const EbookCheckoutModal: React.FC<EbookCheckoutModalProps> = ({
                   </div>
 
                   <div style={{ marginTop: '1.15rem' }}>
-                    <div style={{ fontSize: '0.75rem', color: '#475569', marginBottom: '0.85rem', display: 'flex', gap: '0.45rem', alignItems: 'flex-start' }}>
+                    <div style={{ fontSize: '0.75rem', color: '#475569', marginBottom: '0.75rem', display: 'flex', gap: '0.45rem', alignItems: 'flex-start' }}>
                       <Building2 size={15} color="#5B2C48" style={{ flexShrink: 0, marginTop: '1px' }} />
                       <span>
                         Issued by <strong>KOGNITI MINDS PRIVATE LIMITED</strong> (GSTIN: 09AALCK4750F1ZC, Uttar Pradesh - 09).
                       </span>
+                    </div>
+
+                    {/* Mandatory Pre-Payment Digital Access & Return Disclosure */}
+                    <div
+                      style={{
+                        background: '#FFFFFF',
+                        border: '1px solid rgba(91, 44, 72, 0.25)',
+                        borderRadius: '10px',
+                        padding: '0.75rem 0.85rem',
+                        marginBottom: '0.85rem',
+                        fontSize: '0.74rem',
+                        color: '#334155',
+                        lineHeight: 1.5,
+                      }}
+                    >
+                      <div style={{ fontWeight: 800, color: '#5B2C48', marginBottom: '0.3rem', fontSize: '0.75rem' }}>
+                        Digital Access &amp; Return Conditions (Pre-Payment Disclosure)
+                      </div>
+                      <ul style={{ paddingLeft: '1rem', margin: '0 0 0.5rem', display: 'flex', flexDirection: 'column', gap: '0.2rem' }}>
+                        <li>Instant PDF delivery in <strong>My Library</strong> &amp; via expiring signed email link after server payment verification (₹0 shipping).</li>
+                        <li><strong>No change-of-mind returns:</strong> No return, exchange, cancellation, or refund after successful delivery, download, activation, or access, subject to applicable law.</li>
+                        <li>Duplicate payments, failed delivery, inaccessible files, or materially incorrect descriptions will be investigated &amp; remedied.</li>
+                      </ul>
+                      <label className="flex items-start gap-2" style={{ cursor: 'pointer', fontWeight: 600, color: '#0B2348' }}>
+                        <input
+                          type="checkbox"
+                          checked={acceptedDigitalTerms}
+                          onChange={(e) => setAcceptedDigitalTerms(e.target.checked)}
+                          style={{ marginTop: '2px', accentColor: '#5B2C48' }}
+                        />
+                        <span>
+                          I accept the digital access &amp; download conditions,{' '}
+                          <button type="button" onClick={() => setInlinePolicyModal('terms')} style={{ color: '#5B2C48', textDecoration: 'underline', fontWeight: 700, background: 'none', border: 'none', padding: 0, cursor: 'pointer' }}>Terms &amp; Conditions</button>,{' '}
+                          <button type="button" onClick={() => setInlinePolicyModal('refund')} style={{ color: '#5B2C48', textDecoration: 'underline', fontWeight: 700, background: 'none', border: 'none', padding: 0, cursor: 'pointer' }}>Refund &amp; Return Policy</button>,{' '}
+                          <button type="button" onClick={() => setInlinePolicyModal('shipping')} style={{ color: '#5B2C48', textDecoration: 'underline', fontWeight: 700, background: 'none', border: 'none', padding: 0, cursor: 'pointer' }}>Shipping Policy</button>, and{' '}
+                          <button type="button" onClick={() => setInlinePolicyModal('privacy')} style={{ color: '#5B2C48', textDecoration: 'underline', fontWeight: 700, background: 'none', border: 'none', padding: 0, cursor: 'pointer' }}>Privacy Policy</button>.
+                        </span>
+                      </label>
                     </div>
 
                     <button
@@ -662,6 +707,13 @@ export const EbookCheckoutModal: React.FC<EbookCheckoutModalProps> = ({
           )}
         </div>
       </div>
+
+      {inlinePolicyModal && (
+        <PolicyModal
+          type={inlinePolicyModal}
+          onClose={() => setInlinePolicyModal(null)}
+        />
+      )}
     </div>
   );
 };

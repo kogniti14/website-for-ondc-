@@ -353,6 +353,9 @@ export const EbookDetailPage: React.FC<EbookDetailPageProps> = ({
                 <span className="flex items-center gap-1.5"><ShieldCheck size={15} color="#059669" /> Razorpay Verified Payment</span>
                 <span className="flex items-center gap-1.5"><CheckCircle2 size={15} color="#059669" /> Instant Email Delivery</span>
               </div>
+              <div style={{ marginTop: '0.85rem', fontSize: '0.75rem', color: '#64748B', background: '#F8FAFC', border: '1px solid #E2E8F0', borderRadius: '8px', padding: '0.65rem 0.85rem', lineHeight: 1.5 }}>
+                <strong style={{ color: '#5B2C48' }}>Digital Access &amp; Return Notice:</strong> Delivered electronically in PDF format via My Library &amp; expiring email links. No return, exchange, cancellation, or change-of-mind refund applies after successful delivery, download, activation, or access (subject to applicable law). Duplicate payments, failed delivery, inaccessible files, or materially incorrect descriptions are investigated and remedied.
+              </div>
             </div>
           </div>
 
