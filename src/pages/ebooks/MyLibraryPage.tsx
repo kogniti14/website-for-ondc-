@@ -17,6 +17,8 @@ import { EbookLibraryItem, EbookCustomerOrderEntry, EbookInvoice } from '../../t
 import { ebookService } from '../../services/ebookService';
 import { useAuth } from '../../context/AuthContext';
 import { EbookInvoiceModal } from '../../components/ebooks/EbookInvoiceModal';
+import { EbookReaderModal } from '../../components/ebooks/EbookReaderModal';
+import { EbookDownloadConfirmModal, triggerConfirmedPdfDownload } from '../../components/ebooks/EbookDownloadConfirmModal';
 
 interface MyLibraryPageProps {
   embedded?: boolean;
@@ -41,6 +43,16 @@ export const MyLibraryPage: React.FC<MyLibraryPageProps> = ({
     invoice: EbookInvoice;
     pdfUrl: string | null;
     isCreditNote: boolean;
+  } | null>(null);
+  const [readerItem, setReaderItem] = useState<{
+    item: EbookLibraryItem;
+    readUrl: string;
+    downloadUrl: string;
+  } | null>(null);
+  const [downloadConfirmItem, setDownloadConfirmItem] = useState<{
+    item: EbookLibraryItem;
+    readUrl: string;
+    downloadUrl: string;
   } | null>(null);
 
   const fetchLibrary = async () => {
@@ -158,6 +170,9 @@ export const MyLibraryPage: React.FC<MyLibraryPageProps> = ({
         <div className="grid" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(300px, 1fr))', gap: '1.25rem', marginBottom: '2.5rem' }}>
           {library.map((item) => {
             const dlHref = ebookService.resolveDownloadOrPdfUrl(item.downloadUrl);
+            const readHref = ebookService.resolveDownloadOrPdfUrl(
+              item.readUrl || (item.downloadUrl.includes('mode=read') ? item.downloadUrl : `${item.downloadUrl}&mode=read`)
+            );
             return (
               <div
                 key={item.permissionId}
@@ -202,23 +217,38 @@ export const MyLibraryPage: React.FC<MyLibraryPageProps> = ({
                       Invoice: <strong style={{ fontFamily: 'monospace' }}>{item.invoiceNumber}</strong> • Downloads: <strong>{item.downloadCount}</strong>
                     </div>
                   </div>
-                  <a
-                    href={dlHref}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="btn btn-sm"
-                    style={{
-                      width: '100%',
-                      justifyContent: 'center',
-                      background: '#5B2C48',
-                      color: '#FFFFFF',
-                      border: 'none',
-                      borderRadius: '8px',
-                      fontWeight: 700,
-                    }}
-                  >
-                    <Download size={14} /> {item.downloadCount > 0 ? 'Re-Download PDF' : 'Download PDF'}
-                  </a>
+                  <div className="flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setReaderItem({ item, readUrl: readHref, downloadUrl: dlHref })}
+                      className="btn btn-sm"
+                      style={{
+                        flex: '1 1 130px',
+                        justifyContent: 'center',
+                        background: '#5B2C48',
+                        color: '#FFFFFF',
+                        border: 'none',
+                        borderRadius: '8px',
+                        fontWeight: 700,
+                      }}
+                    >
+                      <BookOpen size={14} /> Open &amp; Read
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setDownloadConfirmItem({ item, readUrl: readHref, downloadUrl: dlHref })}
+                      className="btn btn-outline btn-sm"
+                      style={{
+                        borderColor: '#5B2C48',
+                        color: '#5B2C48',
+                        borderRadius: '8px',
+                        fontWeight: 700,
+                        background: '#FFFFFF',
+                      }}
+                    >
+                      <Download size={14} /> Download PDF
+                    </button>
+                  </div>
                 </div>
               </div>
             );
@@ -330,6 +360,36 @@ export const MyLibraryPage: React.FC<MyLibraryPageProps> = ({
           pdfUrl={modalInvoice.pdfUrl}
           isCreditNote={modalInvoice.isCreditNote}
           onClose={() => setModalInvoice(null)}
+        />
+      )}
+
+      {readerItem && (
+        <EbookReaderModal
+          book={readerItem.item.ebook}
+          readUrl={readerItem.readUrl}
+          downloadUrl={readerItem.downloadUrl}
+          invoiceNumber={readerItem.item.invoiceNumber}
+          onClose={() => setReaderItem(null)}
+          onDownloaded={fetchLibrary}
+        />
+      )}
+
+      {downloadConfirmItem && (
+        <EbookDownloadConfirmModal
+          bookTitle={downloadConfirmItem.item.ebook.title}
+          fileSizeHint={`${downloadConfirmItem.item.ebook.pages} pages • Verified PDF License (${downloadConfirmItem.item.invoiceNumber})`}
+          onReadOnline={() => {
+            const target = downloadConfirmItem;
+            setDownloadConfirmItem(null);
+            setReaderItem(target);
+          }}
+          onConfirmDownload={() => {
+            const target = downloadConfirmItem;
+            setDownloadConfirmItem(null);
+            triggerConfirmedPdfDownload(target.downloadUrl, `${target.item.ebook.slug || target.item.ebook.id}.pdf`);
+            setTimeout(fetchLibrary, 1200);
+          }}
+          onCancel={() => setDownloadConfirmItem(null)}
         />
       )}
     </div>

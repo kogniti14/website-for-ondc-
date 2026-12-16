@@ -141,7 +141,7 @@ export const EbookPreviewModal: React.FC<EbookPreviewModalProps> = ({ book, onCl
 
         <div style={{ flex: 1, minHeight: '460px', background: '#1E293B', position: 'relative' }}>
           <iframe
-            src={previewSrc}
+            src={previewSrc.includes('#') ? previewSrc : `${previewSrc}#toolbar=0&navpanes=0&view=FitH`}
             title={`Sample preview of ${book.title}`}
             style={{ width: '100%', height: '520px', border: 'none', display: 'block', background: '#FFFFFF' }}
           />

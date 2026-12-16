@@ -713,6 +713,7 @@ const handleAction = async (req, res) => {
           invoiceId: p.invoiceId || ord.invoiceId, invoiceNumber: p.invoiceNumber || ord.invoiceNumber,
           purchasedAt: ord.paidAt || ord.createdAt, downloadCount: p.downloadCount || 0, lastDownloadedAt: p.lastDownloadedAt || null,
           downloadUrl: `/api/ebooks.php?action=download&token=${encodeURIComponent(tok)}`,
+          readUrl: `/api/ebooks.php?action=download&mode=read&token=${encodeURIComponent(tok)}`,
         };
       })
       .filter(Boolean);
@@ -749,17 +750,23 @@ const handleAction = async (req, res) => {
     const filePath = ensurePrivatePdfAvailable(books[bIdx]);
     if (!filePath) return res.status(500).json({ success: false, error: 'Digital file unavailable' });
 
-    perms[pIdx] = { ...perms[pIdx], downloadCount: (perms[pIdx].downloadCount || 0) + 1, lastDownloadedAt: new Date().toISOString() };
-    persistentStore.replaceAll('ebook_download_permissions', perms);
-    books[bIdx] = { ...books[bIdx], totalDownloads: (books[bIdx].totalDownloads || 0) + 1 };
-    persistentStore.replaceAll('ebooks', books);
+    const mode = String(req.query.mode || req.query.disposition || 'download').toLowerCase();
+    const isInlineRead = mode === 'read' || mode === 'inline';
 
     const logs = persistentStore.getAll('ebook_download_logs') || [];
-    logs.unshift({ id: `dlog_${Date.now()}`, ebookId, orderId, customerEmail: email, ipAddress: req.ip, userAgent: req.headers['user-agent'] || '', action: 'download_success', reason: 'Authorized PDF stream', timestamp: new Date().toISOString() });
+    if (isInlineRead) {
+      logs.unshift({ id: `dlog_${Date.now()}`, ebookId, orderId, customerEmail: email, ipAddress: req.ip, userAgent: req.headers['user-agent'] || '', action: 'read_online', reason: 'Authorized inline E-Book reader view', timestamp: new Date().toISOString() });
+    } else {
+      perms[pIdx] = { ...perms[pIdx], downloadCount: (perms[pIdx].downloadCount || 0) + 1, lastDownloadedAt: new Date().toISOString() };
+      persistentStore.replaceAll('ebook_download_permissions', perms);
+      books[bIdx] = { ...books[bIdx], totalDownloads: (books[bIdx].totalDownloads || 0) + 1 };
+      persistentStore.replaceAll('ebooks', books);
+      logs.unshift({ id: `dlog_${Date.now()}`, ebookId, orderId, customerEmail: email, ipAddress: req.ip, userAgent: req.headers['user-agent'] || '', action: 'download_success', reason: 'Authorized PDF stream', timestamp: new Date().toISOString() });
+    }
     persistentStore.replaceAll('ebook_download_logs', logs.slice(0, 1000));
 
     res.setHeader('Content-Type', 'application/pdf');
-    res.setHeader('Content-Disposition', `attachment; filename="${books[bIdx].slug || ebookId}.pdf"`);
+    res.setHeader('Content-Disposition', `${isInlineRead ? 'inline' : 'attachment'}; filename="${books[bIdx].slug || ebookId}.pdf"`);
     res.setHeader('Cache-Control', 'no-store');
     return res.sendFile(filePath);
   }

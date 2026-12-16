@@ -981,6 +981,7 @@ export interface EbookLibraryItem {
   downloadCount: number;
   lastDownloadedAt?: string | null;
   downloadUrl: string;
+  readUrl?: string;
 }
 
 export interface EbookCustomerOrderEntry {

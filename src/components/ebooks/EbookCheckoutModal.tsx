@@ -13,6 +13,7 @@ import {
   Building2,
   LogIn,
   UserPlus,
+  BookOpen,
 } from 'lucide-react';
 import confetti from 'canvas-confetti';
 import { Ebook, EbookInvoice, EbookOrder, EbookSettings } from '../../types';
@@ -20,6 +21,8 @@ import { useAuth } from '../../context/AuthContext';
 import { ebookService, INDIAN_STATES_GST, calculateEbookTaxPreview } from '../../services/ebookService';
 import { razorpayService } from '../../services/razorpayService';
 import { PolicyModal } from '../common/PolicyModal';
+import { EbookReaderModal } from './EbookReaderModal';
+import { EbookDownloadConfirmModal, triggerConfirmedPdfDownload } from './EbookDownloadConfirmModal';
 
 interface EbookCheckoutModalProps {
   book: Ebook;
@@ -69,6 +72,9 @@ export const EbookCheckoutModal: React.FC<EbookCheckoutModalProps> = ({
   const [completedInvoice, setCompletedInvoice] = useState<EbookInvoice | null>(null);
   const [invoicePdfUrl, setInvoicePdfUrl] = useState<string>('');
   const [downloadUrl, setDownloadUrl] = useState<string>('');
+  const [readUrl, setReadUrl] = useState<string>('');
+  const [showReader, setShowReader] = useState<boolean>(false);
+  const [confirmDownloadOpen, setConfirmDownloadOpen] = useState<boolean>(false);
   const [emailSent, setEmailSent] = useState<boolean>(false);
   const [acceptedDigitalTerms, setAcceptedDigitalTerms] = useState<boolean>(false);
   const [inlinePolicyModal, setInlinePolicyModal] = useState<'terms' | 'privacy' | 'refund' | 'shipping' | null>(null);
@@ -194,18 +200,25 @@ export const EbookCheckoutModal: React.FC<EbookCheckoutModalProps> = ({
               throw new Error('Payment verification pending or failed on server.');
             }
 
-            // Fetch fresh signed download URL from My Library endpoint
+            // Fetch fresh signed download & inline read URLs from My Library endpoint
             let dlUrl = '';
+            let rdUrl = '';
             try {
               const lib = await ebookService.getMyLibrary(cleanEmail, b2cUser?.id || b2bBusiness?.id);
               const match = lib.library.find((item) => item.orderId === verified.order.id);
-              if (match) dlUrl = ebookService.resolveDownloadOrPdfUrl(match.downloadUrl);
+              if (match) {
+                dlUrl = ebookService.resolveDownloadOrPdfUrl(match.downloadUrl);
+                rdUrl = ebookService.resolveDownloadOrPdfUrl(
+                  match.readUrl || (match.downloadUrl.includes('mode=read') ? match.downloadUrl : `${match.downloadUrl}&mode=read`)
+                );
+              }
             } catch {}
 
             setCompletedOrder(verified.order);
             setCompletedInvoice(verified.invoice);
             setInvoicePdfUrl(ebookService.resolveDownloadOrPdfUrl(verified.invoicePdfUrl));
             setDownloadUrl(dlUrl);
+            setReadUrl(rdUrl);
             setEmailSent(Boolean(verified.emailSent));
             setStep('success');
             confetti({ particleCount: 70, spread: 60, origin: { y: 0.65 } });
@@ -372,11 +385,10 @@ export const EbookCheckoutModal: React.FC<EbookCheckoutModalProps> = ({
               </div>
 
               <div className="flex flex-wrap gap-3 justify-center">
-                {downloadUrl && (
-                  <a
-                    href={downloadUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
+                {readUrl && (
+                  <button
+                    type="button"
+                    onClick={() => setShowReader(true)}
                     className="btn"
                     style={{
                       background: '#5B2C48',
@@ -390,8 +402,28 @@ export const EbookCheckoutModal: React.FC<EbookCheckoutModalProps> = ({
                       gap: '0.5rem',
                     }}
                   >
-                    <Download size={17} /> Download E-Book PDF Now
-                  </a>
+                    <BookOpen size={17} /> Open &amp; Read E-Book Now
+                  </button>
+                )}
+                {downloadUrl && (
+                  <button
+                    type="button"
+                    onClick={() => setConfirmDownloadOpen(true)}
+                    className="btn btn-outline"
+                    style={{
+                      borderColor: '#5B2C48',
+                      color: '#5B2C48',
+                      background: '#FFFFFF',
+                      padding: '0.75rem 1.4rem',
+                      borderRadius: '10px',
+                      fontWeight: 700,
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '0.5rem',
+                    }}
+                  >
+                    <Download size={17} /> Download PDF
+                  </button>
                 )}
                 {invoicePdfUrl && (
                   <a
@@ -828,6 +860,36 @@ export const EbookCheckoutModal: React.FC<EbookCheckoutModalProps> = ({
         <PolicyModal
           type={inlinePolicyModal}
           onClose={() => setInlinePolicyModal(null)}
+        />
+      )}
+
+      {showReader && readUrl && (
+        <EbookReaderModal
+          book={book}
+          readUrl={readUrl}
+          downloadUrl={downloadUrl}
+          invoiceNumber={completedInvoice?.invoiceNumber}
+          onClose={() => setShowReader(false)}
+        />
+      )}
+
+      {confirmDownloadOpen && downloadUrl && (
+        <EbookDownloadConfirmModal
+          bookTitle={book.title}
+          fileSizeHint={`${book.pages} pages • Verified PDF License${completedInvoice?.invoiceNumber ? ` • ${completedInvoice.invoiceNumber}` : ''}`}
+          onReadOnline={
+            readUrl
+              ? () => {
+                  setConfirmDownloadOpen(false);
+                  setShowReader(true);
+                }
+              : undefined
+          }
+          onConfirmDownload={() => {
+            setConfirmDownloadOpen(false);
+            triggerConfirmedPdfDownload(downloadUrl, `${book.slug || book.id}.pdf`);
+          }}
+          onCancel={() => setConfirmDownloadOpen(false)}
         />
       )}
     </div>

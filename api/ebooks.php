@@ -1573,6 +1573,7 @@ if ($method === 'GET' && $action === 'my-library') {
             'downloadCount' => (int)($perm['downloadCount'] ?? 0),
             'lastDownloadedAt' => $perm['lastDownloadedAt'] ?? null,
             'downloadUrl' => '/api/ebooks.php?action=download&token=' . urlencode($dlToken),
+            'readUrl' => '/api/ebooks.php?action=download&mode=read&token=' . urlencode($dlToken),
         ];
     }
 
@@ -1715,25 +1716,33 @@ if ($method === 'GET' && $action === 'download') {
         jsonResponse(['success' => false, 'error' => 'Digital file temporarily unavailable. Please contact support.'], 500);
     }
 
-    // Increment counts & log success
-    withLock('ebook_dl_counts', function() use ($permIdx, $bookIdx, $ebookId, $orderId) {
-        $perms = readCollection('ebook_download_permissions', false);
-        if (isset($perms[$permIdx])) {
-            $perms[$permIdx]['downloadCount'] = (int)($perms[$permIdx]['downloadCount'] ?? 0) + 1;
-            $perms[$permIdx]['lastDownloadedAt'] = gmdate('c');
-            writeCollection('ebook_download_permissions', $perms, false);
-        }
-        $bks = readCollection('ebooks', false);
-        if (isset($bks[$bookIdx])) {
-            $bks[$bookIdx]['totalDownloads'] = (int)($bks[$bookIdx]['totalDownloads'] ?? 0) + 1;
-            writeCollection('ebooks', $bks, false);
-        }
-    });
-    $logAttempt('download_success', 'Authorized PDF stream delivered', $ebookId, $orderId, $email);
+    $mode = strtolower(trim((string)($_GET['mode'] ?? $_GET['disposition'] ?? 'download')));
+    $isInlineRead = ($mode === 'read' || $mode === 'inline');
+
+    if ($isInlineRead) {
+        $logAttempt('read_online', 'Authorized inline E-Book reader view', $ebookId, $orderId, $email);
+    } else {
+        // Increment counts & log explicit download
+        withLock('ebook_dl_counts', function() use ($permIdx, $bookIdx, $ebookId, $orderId) {
+            $perms = readCollection('ebook_download_permissions', false);
+            if (isset($perms[$permIdx])) {
+                $perms[$permIdx]['downloadCount'] = (int)($perms[$permIdx]['downloadCount'] ?? 0) + 1;
+                $perms[$permIdx]['lastDownloadedAt'] = gmdate('c');
+                writeCollection('ebook_download_permissions', $perms, false);
+            }
+            $bks = readCollection('ebooks', false);
+            if (isset($bks[$bookIdx])) {
+                $bks[$bookIdx]['totalDownloads'] = (int)($bks[$bookIdx]['totalDownloads'] ?? 0) + 1;
+                writeCollection('ebooks', $bks, false);
+            }
+        });
+        $logAttempt('download_success', 'Authorized PDF stream delivered', $ebookId, $orderId, $email);
+    }
 
     $safeFileName = preg_replace('/[^a-zA-Z0-9._-]/', '-', ($books[$bookIdx]['slug'] ?? $ebookId)) . '.pdf';
+    $disposition = $isInlineRead ? 'inline' : 'attachment';
     header('Content-Type: application/pdf');
-    header('Content-Disposition: attachment; filename="' . $safeFileName . '"');
+    header('Content-Disposition: ' . $disposition . '; filename="' . $safeFileName . '"');
     header('Content-Length: ' . filesize($filePath));
     header('Cache-Control: no-store, no-cache, must-revalidate');
     readfile($filePath);
