@@ -50,12 +50,20 @@
     "re2js": "^2.11.0",
     "websocket-driver": "^0.8.3",
     "ws": "^8.23.2",
+    "semver": "^7.8.6",
+    "@babel/core": {
+      "semver": "^6.3.2"
+    },
+    "@babel/helper-compilation-targets": {
+      "semver": "^6.3.2"
+    },
     "eslint": {
       "brace-expansion": "^1.1.21"
     },
     "@typescript-eslint/typescript-estree": {
       "brace-expansion": "^5.0.12",
-      "minimatch": "^11.0.13"
+      "minimatch": "^11.0.13",
+      "semver": "^7.8.6"
     }
   }
 }
