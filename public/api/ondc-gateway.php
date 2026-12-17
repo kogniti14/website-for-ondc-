@@ -524,19 +524,38 @@ if ($action === 'admin_logs' || $action === 'admin_inspect') {
             ]
         ];
 
-        // Update stored order status in ondc_orders.json
+        // Update stored order status in ondc_orders.json under exclusive lock
         $ordersFile = $storageDir . '/ondc_orders.json';
-        if (file_exists($ordersFile)) {
-            $orders = json_decode(@file_get_contents($ordersFile), true) ?: [];
-            if (isset($orders[$orderId])) {
-                $orders[$orderId]['status'] = $milestone['orderState'];
-                $orders[$orderId]['payload'] = $statusPayload['message']['order'];
-                $orders[$orderId]['updatedAt'] = $milestoneTs;
-                if (strtolower((string)$milestone['orderState']) === 'completed' && empty($orders[$orderId]['deliveredAt'])) {
-                    $orders[$orderId]['orderStatus'] = 'delivered';
-                    $orders[$orderId]['deliveredAt'] = $milestoneTs;
+        $lockDir = $storageDir . '/.locks';
+        if (!file_exists($lockDir)) @mkdir($lockDir, 0775, true);
+        $lockFp = @fopen($lockDir . '/ondc_orders.lock', 'c+');
+        if ($lockFp) @flock($lockFp, LOCK_EX);
+        try {
+            if (file_exists($ordersFile)) {
+                $orders = json_decode((string)@file_get_contents($ordersFile), true) ?: [];
+                if (isset($orders[$orderId])) {
+                    $orders[$orderId]['status'] = $milestone['orderState'];
+                    $orders[$orderId]['payload'] = $statusPayload['message']['order'];
+                    $orders[$orderId]['updatedAt'] = $milestoneTs;
+                    if (strtolower((string)$milestone['orderState']) === 'completed' && empty($orders[$orderId]['deliveredAt'])) {
+                        $orders[$orderId]['orderStatus'] = 'delivered';
+                        $orders[$orderId]['deliveredAt'] = $milestoneTs;
+                    }
+                    $tmpOrders = $ordersFile . '.tmp.' . uniqid('', true);
+                    if (@file_put_contents($tmpOrders, json_encode($orders, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES), LOCK_EX) !== false) {
+                        if (!@rename($tmpOrders, $ordersFile)) {
+                            @file_put_contents($ordersFile, json_encode($orders, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES), LOCK_EX);
+                            @unlink($tmpOrders);
+                        }
+                    }
+                    $metricsCache = $storageDir . '/.cache/storefront_metrics.cache.json';
+                    if (file_exists($metricsCache)) @unlink($metricsCache);
                 }
-                @file_put_contents($ordersFile, json_encode($orders, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES), LOCK_EX);
+            }
+        } finally {
+            if ($lockFp) {
+                @flock($lockFp, LOCK_UN);
+                @fclose($lockFp);
             }
         }
 
@@ -2091,25 +2110,46 @@ switch ($requestAction) {
             ]
         ];
 
-        // Save order to ondc_orders.json
+        // Save order to ondc_orders.json under exclusive lock
         $ordersFile = $storageDir . '/ondc_orders.json';
-        $orders = [];
-        if (file_exists($ordersFile)) {
-            $orders = json_decode(@file_get_contents($ordersFile), true) ?: [];
+        $lockDir = $storageDir . '/.locks';
+        if (!file_exists($lockDir)) @mkdir($lockDir, 0775, true);
+        $lockFp = @fopen($lockDir . '/ondc_orders.lock', 'c+');
+        if ($lockFp) @flock($lockFp, LOCK_EX);
+        try {
+            $orders = [];
+            if (file_exists($ordersFile)) {
+                $orders = json_decode((string)@file_get_contents($ordersFile), true) ?: [];
+            }
+            $ctxDomain = $context['domain'] ?? ($sessionData['domain'] ?? 'ONDC:RETeB2B');
+            $isB2c = (strpos($ctxDomain, 'RET1') !== false || strpos($ctxDomain, 'B2C') !== false || strpos($ctxDomain, 'ret1') !== false);
+            $payStLower = strtolower((string)($paymentObj['status'] ?? 'PAID'));
+            $orders[$orderId] = [
+                'id' => $orderId,
+                'transaction_id' => $context['transaction_id'] ?? '',
+                'status' => 'Created',
+                'orderStatus' => 'confirmed',
+                'paymentStatus' => ($payStLower === 'paid') ? 'paid' : $payStLower,
+                'channel' => $isB2c ? 'b2c' : 'b2b',
+                'autoConfirmed' => true,
+                'createdAt' => $nowIsoMs,
+                'payload' => $callbackPayload['message']['order']
+            ];
+            $tmpOrders = $ordersFile . '.tmp.' . uniqid('', true);
+            if (@file_put_contents($tmpOrders, json_encode($orders, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES), LOCK_EX) !== false) {
+                if (!@rename($tmpOrders, $ordersFile)) {
+                    @file_put_contents($ordersFile, json_encode($orders, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES), LOCK_EX);
+                    @unlink($tmpOrders);
+                }
+            }
+            $metricsCache = $storageDir . '/.cache/storefront_metrics.cache.json';
+            if (file_exists($metricsCache)) @unlink($metricsCache);
+        } finally {
+            if ($lockFp) {
+                @flock($lockFp, LOCK_UN);
+                @fclose($lockFp);
+            }
         }
-        $ctxDomain = $context['domain'] ?? ($sessionData['domain'] ?? 'ONDC:RETeB2B');
-        $isB2c = (strpos($ctxDomain, 'RET1') !== false || strpos($ctxDomain, 'B2C') !== false || strpos($ctxDomain, 'ret1') !== false);
-        $orders[$orderId] = [
-            'id' => $orderId,
-            'transaction_id' => $context['transaction_id'] ?? '',
-            'status' => 'Created',
-            'orderStatus' => 'confirmed',
-            'channel' => $isB2c ? 'b2c' : 'b2b',
-            'autoConfirmed' => true,
-            'createdAt' => $nowIsoMs,
-            'payload' => $callbackPayload['message']['order']
-        ];
-        @file_put_contents($ordersFile, json_encode($orders, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES), LOCK_EX);
 
         // Notify Admin on Email & WhatsApp for confirmed ONDC Order
         $alertLib = __DIR__ . '/order-alert-lib.php';

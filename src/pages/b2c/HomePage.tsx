@@ -87,11 +87,23 @@ export const HomePage: React.FC<HomePageProps> = ({
       if (m) setSiteMedia(m);
     });
 
-    // Real-time background poll (updates 48h post-delivery rollovers & live ratings automatically)
+    // Real-time background poll with jitter & visibility check (prevents thundering herd under 100+ concurrent users)
+    const pollMs = 30000 + Math.floor(Math.random() * 6000);
     const interval = setInterval(() => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
       updateMetricsLocal();
       refreshFromServer();
-    }, 30000);
+    }, pollMs);
+
+    const handleVisibility = () => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'visible') {
+        updateMetricsLocal();
+        refreshFromServer();
+      }
+    };
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', handleVisibility);
+    }
 
     return () => {
       unsubOrders();
@@ -102,6 +114,9 @@ export const HomePage: React.FC<HomePageProps> = ({
       unsubMetrics();
       unsubMedia();
       clearInterval(interval);
+      if (typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', handleVisibility);
+      }
     };
   }, []);
 

@@ -15,74 +15,96 @@ const STORAGE_DIR = path.join(ROOT_DIR, 'data', 'storage');
 
 export const storefrontMetricsRouter = express.Router();
 
-const readJsonArr = (name) => {
-  try {
-    const fp = path.join(STORAGE_DIR, `${name}.json`);
-    if (!fs.existsSync(fp)) return [];
-    const parsed = JSON.parse(fs.readFileSync(fp, 'utf8'));
-    if (Array.isArray(parsed)) return parsed;
-    if (parsed && typeof parsed === 'object') return Object.values(parsed);
-    return [];
-  } catch {
-    return [];
-  }
-};
-
-export const computeStorefrontMetrics = (nowMs = Date.now()) => {
+export const computeStorefrontMetrics = (nowMs = Date.now(), storageDirOverride = STORAGE_DIR) => {
   const BASELINE = 200;
-  const TWO_DAYS_MS = 2 * 24 * 60 * 60 * 1000;
-  let deliveredExtraUnits = 0;
-  let pendingTwoDayUnits = 0;
+  let paidExtraUnits = 0;
+  let unpaidOrFailedUnits = 0;
+  const orderPaymentById = new Map();
+  const excludedStatuses = new Set(['cancelled', 'rejected', 'refunded', 'failed']);
 
-  const evalOrder = (isDel, dateStr, qty) => {
-    if (!isDel || qty <= 0 || !dateStr) return;
-    const ms = new Date(dateStr).getTime();
-    if (isNaN(ms)) return;
-    if (nowMs - ms >= TWO_DAYS_MS) deliveredExtraUnits += qty;
-    else pendingTwoDayUnits += qty;
+  const readArr = (name) => {
+    try {
+      const fp = path.join(storageDirOverride, `${name}.json`);
+      if (!fs.existsSync(fp)) return [];
+      const parsed = JSON.parse(fs.readFileSync(fp, 'utf8'));
+      if (Array.isArray(parsed)) return parsed;
+      if (parsed && typeof parsed === 'object') return Object.values(parsed);
+      return [];
+    } catch {
+      return [];
+    }
   };
 
-  for (const o of readJsonArr('b2c_orders')) {
-    const isDel = o?.orderStatus === 'delivered' && o?.paymentStatus !== 'failed';
+  const registerOrderPayment = (o, isPaid) => {
+    for (const key of [o?.id, o?.orderNumber, o?.ondcOrderId]) {
+      if (key) orderPaymentById.set(String(key), { isPaid });
+    }
+  };
+
+  for (const o of readArr('b2c_orders')) {
+    const paySt = String(o?.paymentStatus || '').trim().toLowerCase();
+    const ordSt = String(o?.orderStatus || o?.status || '').trim().toLowerCase();
+    const isPaid = paySt === 'paid' && !excludedStatuses.has(ordSt);
     const qty = Array.isArray(o?.items) && o.items.length
       ? o.items.reduce((s, it) => s + Math.max(1, Number(it.quantity || 1)), 0)
       : 1;
-    evalOrder(isDel, o?.deliveredAt || o?.updatedAt || o?.confirmedAt || o?.createdAt, qty);
+    registerOrderPayment(o, isPaid);
+    if (isPaid) paidExtraUnits += qty;
+    else unpaidOrFailedUnits += qty;
   }
 
-  for (const o of readJsonArr('b2b_orders')) {
-    const isDel = (o?.orderStatus === 'delivered' || o?.status === 'delivered') && o?.paymentStatus !== 'failed';
+  for (const o of readArr('b2b_orders')) {
+    const paySt = String(o?.paymentStatus || '').trim().toLowerCase();
+    const ordSt = String(o?.orderStatus || o?.status || '').trim().toLowerCase();
+    const isPaid = paySt === 'paid' && !excludedStatuses.has(ordSt);
     const qty = Array.isArray(o?.items) && o.items.length
       ? o.items.reduce((s, it) => s + Math.max(1, Number(it.quantity || 1)), 0)
       : 1;
-    evalOrder(isDel, o?.deliveredAt || o?.updatedAt || o?.confirmedAt || o?.createdAt, qty);
+    registerOrderPayment(o, isPaid);
+    if (isPaid) paidExtraUnits += qty;
+    else unpaidOrFailedUnits += qty;
   }
 
-  const ebookItems = readJsonArr('ebook_order_items');
+  const ebookItems = readArr('ebook_order_items');
   const ebookQtyMap = new Map();
   for (const it of ebookItems) {
     if (it?.orderId) ebookQtyMap.set(it.orderId, (ebookQtyMap.get(it.orderId) || 0) + Math.max(1, Number(it.quantity || 1)));
   }
-  for (const o of readJsonArr('ebook_orders')) {
-    const isPaid = o?.paymentStatus === 'paid' && !['refunded', 'cancelled'].includes(o?.orderStatus);
+  for (const o of readArr('ebook_orders')) {
+    const paySt = String(o?.paymentStatus || '').trim().toLowerCase();
+    const ordSt = String(o?.orderStatus || '').trim().toLowerCase();
+    const isPaid = paySt === 'paid' && !excludedStatuses.has(ordSt);
     const qty = ebookQtyMap.get(o?.id) || Math.max(1, Number(o?.itemCount || 1));
-    evalOrder(isPaid, o?.deliveredAt || o?.paidAt || o?.updatedAt || o?.createdAt, qty);
+    registerOrderPayment(o, isPaid);
+    if (isPaid) paidExtraUnits += qty;
+    else unpaidOrFailedUnits += qty;
   }
 
-  for (const o of readJsonArr('ondc_orders')) {
-    const st = String(o?.orderStatus || o?.status || '').toLowerCase();
-    const isDel = st === 'delivered' || st === 'completed';
+  for (const o of readArr('ondc_orders')) {
+    const ordSt = String(o?.orderStatus || o?.status || '').trim().toLowerCase();
+    const paySt = String(o?.paymentStatus || o?.payload?.payment?.status || '').trim().toLowerCase();
+    const isExcluded = excludedStatuses.has(ordSt) || ['failed', 'pending', 'not-paid', 'unpaid'].includes(paySt);
+    const isPaid = (paySt === 'paid' && !excludedStatuses.has(ordSt))
+      || (paySt === '' && (ordSt === 'delivered' || ordSt === 'completed') && !isExcluded);
     const items = o?.payload?.items || [];
     const qty = Array.isArray(items) && items.length
       ? items.reduce((s, it) => s + Math.max(1, Number(it?.quantity?.count || 1)), 0)
       : 1;
-    evalOrder(isDel, o?.deliveredAt || o?.updatedAt || o?.createdAt, qty);
+    registerOrderPayment(o, isPaid);
+    if (isPaid) paidExtraUnits += qty;
+    else unpaidOrFailedUnits += qty;
   }
 
   const ratings = [];
   for (const col of ['reviews', 'ebook_reviews', 'testimonials']) {
-    for (const r of readJsonArr(col)) {
-      if (r?.status === 'rejected') continue;
+    for (const r of readArr(col)) {
+      if (String(r?.status || '').trim().toLowerCase() === 'rejected') continue;
+      const revPaySt = String(r?.paymentStatus || '').trim().toLowerCase();
+      if (revPaySt !== '' && revPaySt !== 'paid') continue;
+      const linkedOrderId = String(r?.orderId || r?.orderNumber || '');
+      if (linkedOrderId && orderPaymentById.has(linkedOrderId)) {
+        if (!orderPaymentById.get(linkedOrderId).isPaid) continue;
+      }
       const val = Number(r?.rating || 0);
       if (val >= 1 && val <= 5) ratings.push(val);
     }
@@ -94,10 +116,10 @@ export const computeStorefrontMetrics = (nowMs = Date.now()) => {
 
   return {
     success: true,
-    deliveredUnits: BASELINE + deliveredExtraUnits,
+    deliveredUnits: BASELINE + paidExtraUnits,
     baselineUnits: BASELINE,
-    deliveredPostTwoDaysUnits: deliveredExtraUnits,
-    pendingTwoDayUnits,
+    paidExtraUnits,
+    unpaidOrFailedUnits,
     rating,
     ratingFloor: 4.0,
     reviewCount: ratings.length,
@@ -105,7 +127,23 @@ export const computeStorefrontMetrics = (nowMs = Date.now()) => {
   };
 };
 
+// Lightweight 5s in-memory micro-cache for 100+ concurrent Node requests
+let _metricsCache = { payload: null, expiresAt: 0 };
+
+export const invalidateStorefrontMetricsCache = () => {
+  _metricsCache = { payload: null, expiresAt: 0 };
+};
+
 storefrontMetricsRouter.get('/', (req, res) => {
-  const nowParam = req.query.nowMs ? Number(req.query.nowMs) : Date.now();
-  return res.json(computeStorefrontMetrics(isNaN(nowParam) ? Date.now() : nowParam));
+  if (req.query.nowMs) {
+    const nowParam = Number(req.query.nowMs);
+    return res.json(computeStorefrontMetrics(isNaN(nowParam) ? Date.now() : nowParam));
+  }
+  const now = Date.now();
+  if (_metricsCache.payload && now < _metricsCache.expiresAt) {
+    return res.json(_metricsCache.payload);
+  }
+  const payload = computeStorefrontMetrics(now);
+  _metricsCache = { payload, expiresAt: now + 5000 };
+  return res.json(payload);
 });

@@ -194,19 +194,43 @@ if (empty($apiKey)) {
     exit;
 }
 
-// 2. IP-based Rate Limiter (Max 8 email requests per minute per IP to prevent spam abuse)
-$clientIp = $_SERVER['REMOTE_ADDR'] ?? 'unknown';
+// 2. Proxy-aware IP Rate Limiter (Max 15 email requests per minute per real client IP to prevent spam abuse without blocking reverse-proxy users)
+$clientIp = '';
+if (!empty($_SERVER['HTTP_CF_CONNECTING_IP']) && filter_var($_SERVER['HTTP_CF_CONNECTING_IP'], FILTER_VALIDATE_IP)) {
+    $clientIp = $_SERVER['HTTP_CF_CONNECTING_IP'];
+} elseif (!empty($_SERVER['HTTP_X_FORWARDED_FOR'])) {
+    $parts = explode(',', (string)$_SERVER['HTTP_X_FORWARDED_FOR']);
+    $cand = trim($parts[0] ?? '');
+    if (filter_var($cand, FILTER_VALIDATE_IP)) {
+        $clientIp = $cand;
+    }
+}
+if ($clientIp === '') {
+    $clientIp = $_SERVER['REMOTE_ADDR'] ?? 'unknown';
+}
 $rateFile = sys_get_temp_dir() . '/km_rate_' . md5($clientIp) . '.json';
 $now = time();
-$rateData = file_exists($rateFile) ? json_decode(@file_get_contents($rateFile), true) : ['count' => 0, 'first_seen' => $now];
-if (!is_array($rateData) || ($now - ($rateData['first_seen'] ?? 0)) > 60) {
-    $rateData = ['count' => 1, 'first_seen' => $now];
-} else {
-    $rateData['count'] = ($rateData['count'] ?? 0) + 1;
+$rateFp = @fopen($rateFile, 'c+');
+$rateData = ['count' => 1, 'first_seen' => $now];
+if ($rateFp) {
+    @flock($rateFp, LOCK_EX);
+    $rawRate = stream_get_contents($rateFp);
+    $existingRate = $rawRate ? json_decode($rawRate, true) : null;
+    if (is_array($existingRate) && ($now - ($existingRate['first_seen'] ?? 0)) <= 60) {
+        $rateData = [
+            'count' => (int)($existingRate['count'] ?? 0) + 1,
+            'first_seen' => (int)($existingRate['first_seen'] ?? $now),
+        ];
+    }
+    ftruncate($rateFp, 0);
+    rewind($rateFp);
+    fwrite($rateFp, json_encode($rateData));
+    fflush($rateFp);
+    @flock($rateFp, LOCK_UN);
+    fclose($rateFp);
 }
-@file_put_contents($rateFile, json_encode($rateData), LOCK_EX);
 
-if (($rateData['count'] ?? 1) > 8) {
+if (($rateData['count'] ?? 1) > 15) {
     http_response_code(429);
     echo json_encode(['success' => false, 'error' => 'Rate limit exceeded. Please wait a minute before requesting another code.']);
     exit;

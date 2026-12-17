@@ -167,8 +167,14 @@ function payReadCollection($name) {
 function payWriteCollection($name, $data) {
     $dir = payGetStorageDir();
     if (!file_exists($dir)) @mkdir($dir, 0775, true);
-    $fp = $dir . '/' . preg_replace('/[^a-zA-Z0-9_-]/', '', $name) . '.json';
-    $tmp = $fp . '.tmp.' . uniqid('', true);
+    $cleanName = preg_replace('/[^a-zA-Z0-9_-]/', '', $name);
+    $fp = $dir . '/' . $cleanName . '.json';
+    try {
+        $suffix = bin2hex(random_bytes(8));
+    } catch (Throwable $e) {
+        $suffix = uniqid('', true);
+    }
+    $tmp = $fp . '.tmp.' . $suffix;
     $encoded = json_encode(array_values($data), JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
     if (@file_put_contents($tmp, $encoded, LOCK_EX) !== false) {
         if (!@rename($tmp, $fp)) {
@@ -177,6 +183,28 @@ function payWriteCollection($name, $data) {
         }
     } else {
         @file_put_contents($fp, $encoded, LOCK_EX);
+    }
+    if (in_array($cleanName, ['b2c_orders', 'b2b_orders', 'ebook_orders'], true)) {
+        $cacheFile = $dir . '/.cache/storefront_metrics.cache.json';
+        if (file_exists($cacheFile)) {
+            @unlink($cacheFile);
+        }
+    }
+}
+
+function payWithCollectionLock($name, $callback) {
+    $dir = payGetStorageDir();
+    $lockDir = $dir . '/.locks';
+    if (!file_exists($lockDir)) @mkdir($lockDir, 0775, true);
+    $cleanName = preg_replace('/[^a-zA-Z0-9_-]/', '', $name);
+    $fp = @fopen($lockDir . '/' . $cleanName . '.lock', 'c+');
+    if (!$fp) return $callback();
+    @flock($fp, LOCK_EX);
+    try {
+        return $callback();
+    } finally {
+        @flock($fp, LOCK_UN);
+        @fclose($fp);
     }
 }
 
@@ -228,25 +256,27 @@ function payRecordVerifiedTransaction($txn) {
 function payMarkOrderPaidIfExists($orderNumber, $paymentId, $method = 'Razorpay') {
     if (!$orderNumber) return;
     foreach (['b2c_orders', 'b2b_orders'] as $col) {
-        $orders = payReadCollection($col);
-        $changed = false;
-        foreach ($orders as $idx => $ord) {
-            if (($ord['orderNumber'] ?? '') === $orderNumber || ($ord['id'] ?? '') === $orderNumber) {
-                if (($ord['paymentStatus'] ?? '') !== 'paid') {
-                    $orders[$idx]['paymentStatus'] = 'paid';
-                    $orders[$idx]['paymentDetails'] = array_merge($ord['paymentDetails'] ?? [], [
-                        'transactionId' => $paymentId,
-                        'bankName' => $method,
-                    ]);
-                    $orders[$idx]['updatedAt'] = gmdate('c');
-                    $changed = true;
+        payWithCollectionLock($col, function() use ($col, $orderNumber, $paymentId, $method) {
+            $orders = payReadCollection($col);
+            $changed = false;
+            foreach ($orders as $idx => $ord) {
+                if (($ord['orderNumber'] ?? '') === $orderNumber || ($ord['id'] ?? '') === $orderNumber) {
+                    if (($ord['paymentStatus'] ?? '') !== 'paid') {
+                        $orders[$idx]['paymentStatus'] = 'paid';
+                        $orders[$idx]['paymentDetails'] = array_merge($ord['paymentDetails'] ?? [], [
+                            'transactionId' => $paymentId,
+                            'bankName' => $method,
+                        ]);
+                        $orders[$idx]['updatedAt'] = gmdate('c');
+                        $changed = true;
+                    }
+                    break;
                 }
-                break;
             }
-        }
-        if ($changed) {
-            payWriteCollection($col, $orders);
-        }
+            if ($changed) {
+                payWriteCollection($col, $orders);
+            }
+        });
     }
 }
 

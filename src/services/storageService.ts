@@ -410,16 +410,17 @@ class StorageService {
     dataSyncBus.emit('orders_updated');
   }
 
+  private _metricsFetchInFlight: Promise<{ deliveredUnits: number; rating: number; reviewCount: number } | null> | null = null;
+
   /**
    * Real-time dynamic Pan-India Units Delivered Counter.
    * Baseline start count: 200 units.
-   * Rule: Automatically adds units from successfully delivered orders
-   * once 2 full days (48 hours) have elapsed after delivery.
-   * Never counts cancelled, rejected, failed, or refunded orders.
+   * Rule: Updates immediately upon successful payment (paymentStatus === 'paid').
+   * Never counts unpaid, pending, cancelled, rejected, failed, or refunded orders.
    */
-  getDeliveredUnitsCount(nowMs: number = Date.now()): number {
+  getDeliveredUnitsCount(): number {
     const BASELINE_DELIVERED = 200;
-    const TWO_DAYS_MS = 2 * 24 * 60 * 60 * 1000;
+    const excludedStatuses = new Set(['cancelled', 'rejected', 'refunded', 'failed']);
 
     let serverUnits = 0;
     try {
@@ -432,43 +433,30 @@ class StorageService {
       }
     } catch {}
 
-    const hasTwoDaysPassedAfterDelivery = (order: any): boolean => {
-      const rawDelivered = order?.deliveredAt || order?.updatedAt || order?.confirmedAt || order?.createdAt;
-      if (!rawDelivered) return false;
-      const deliveredMs = new Date(rawDelivered).getTime();
-      if (isNaN(deliveredMs)) return false;
-      return nowMs - deliveredMs >= TWO_DAYS_MS;
-    };
-
-    // 1. Sum B2C delivered order item quantities (>= 2 days after delivery)
+    // 1. Sum B2C paid order item quantities immediately
     const b2cOrders = this.getB2COrders();
     const b2cUnits = b2cOrders.reduce((total, order) => {
-      if (
-        order.orderStatus !== 'delivered' ||
-        order.paymentStatus === 'failed' ||
-        !hasTwoDaysPassedAfterDelivery(order)
-      ) {
+      const paySt = String(order?.paymentStatus || '').trim().toLowerCase();
+      const ordSt = String(order?.orderStatus || '').trim().toLowerCase();
+      if (paySt !== 'paid' || excludedStatuses.has(ordSt)) {
         return total;
       }
       const qty = Array.isArray(order.items)
-        ? order.items.reduce((sum, it) => sum + (Number(it.quantity) || 1), 0)
+        ? order.items.reduce((sum, it) => sum + Math.max(1, Number(it.quantity) || 1), 0)
         : 1;
       return total + qty;
     }, 0);
 
-    // 2. Sum B2B delivered order item quantities (>= 2 days after delivery)
+    // 2. Sum B2B paid order item quantities immediately
     const b2bOrders = this.getB2BOrders();
     const b2bUnits = b2bOrders.reduce((total, order) => {
-      const isDelivered = order.orderStatus === 'delivered' || order.status === 'delivered';
-      if (
-        !isDelivered ||
-        order.paymentStatus === 'failed' ||
-        !hasTwoDaysPassedAfterDelivery(order)
-      ) {
+      const paySt = String(order?.paymentStatus || '').trim().toLowerCase();
+      const ordSt = String(order?.orderStatus || order?.status || '').trim().toLowerCase();
+      if (paySt !== 'paid' || excludedStatuses.has(ordSt)) {
         return total;
       }
       const qty = Array.isArray(order.items)
-        ? order.items.reduce((sum, it) => sum + (Number(it.quantity) || 1), 0)
+        ? order.items.reduce((sum, it) => sum + Math.max(1, Number(it.quantity) || 1), 0)
         : 1;
       return total + qty;
     }, 0);
@@ -478,7 +466,8 @@ class StorageService {
   }
 
   /**
-   * Computes live "Consumer & B2B Rating" across product/order reviews & testimonials.
+   * Computes live "Consumer & B2B Rating" across paid/approved product reviews & testimonials.
+   * Excludes reviews from failed/unpaid/refunded/cancelled orders.
    * Strictly enforces a 4.0-star minimum floor — rating never drops below 4.0 stars.
    */
   getConsumerB2BRating(): { rating: number; reviewCount: number } {
@@ -495,6 +484,16 @@ class StorageService {
       }
     } catch {}
 
+    const excludedStatuses = new Set(['cancelled', 'rejected', 'refunded', 'failed']);
+    const orderPaidMap = new Map<string, boolean>();
+    for (const o of [...this.getB2COrders(), ...this.getB2BOrders()]) {
+      const paySt = String((o as any)?.paymentStatus || '').trim().toLowerCase();
+      const ordSt = String((o as any)?.orderStatus || (o as any)?.status || '').trim().toLowerCase();
+      const isPaid = paySt === 'paid' && !excludedStatuses.has(ordSt);
+      if (o?.id) orderPaidMap.set(String(o.id), isPaid);
+      if (o?.orderNumber) orderPaidMap.set(String(o.orderNumber), isPaid);
+    }
+
     const ratings: number[] = [];
     try {
       const rawRevs = localStorage.getItem('km_product_reviews_v1');
@@ -502,7 +501,14 @@ class StorageService {
         const list = JSON.parse(rawRevs);
         if (Array.isArray(list)) {
           for (const r of list) {
-            if (r?.status !== 'rejected' && typeof r?.rating === 'number' && r.rating >= 1 && r.rating <= 5) {
+            if (r?.status === 'rejected') continue;
+            const revPaySt = String(r?.paymentStatus || '').trim().toLowerCase();
+            if (revPaySt !== '' && revPaySt !== 'paid') continue;
+            const linkedOrderId = String(r?.orderId || r?.orderNumber || '');
+            if (linkedOrderId && orderPaidMap.has(linkedOrderId) && !orderPaidMap.get(linkedOrderId)) {
+              continue;
+            }
+            if (typeof r?.rating === 'number' && r.rating >= 1 && r.rating <= 5) {
               ratings.push(r.rating);
             }
           }
@@ -534,26 +540,40 @@ class StorageService {
 
   async fetchLiveStorefrontMetrics(): Promise<{ deliveredUnits: number; rating: number; reviewCount: number } | null> {
     if (typeof window === 'undefined') return null;
-    try {
-      const url = `${getProductionApiUrl('/api/storefront-metrics.php')}?_t=${Date.now()}`;
-      const res = await fetch(url, { headers: { 'Cache-Control': 'no-cache', Pragma: 'no-cache' } });
-      if (!res.ok) return null;
-      const data = await res.json();
-      if (data?.success && typeof data.deliveredUnits === 'number' && typeof data.rating === 'number') {
-        const normalized = {
-          deliveredUnits: Math.max(200, Math.round(data.deliveredUnits)),
-          rating: Math.max(4.0, Math.min(5.0, Number(Number(data.rating).toFixed(1)))),
-          reviewCount: Number(data.reviewCount || 0),
-          fetchedAt: new Date().toISOString(),
-        };
-        try {
-          localStorage.setItem('km_live_storefront_metrics_v1', JSON.stringify(normalized));
-        } catch {}
-        dataSyncBus.emit('metrics_updated', normalized);
-        return normalized;
+    if (this._metricsFetchInFlight) return this._metricsFetchInFlight;
+
+    this._metricsFetchInFlight = (async () => {
+      const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+      const timer = controller ? window.setTimeout(() => controller.abort(), 8000) : null;
+      try {
+        const url = getProductionApiUrl('/api/storefront-metrics.php');
+        const res = await fetch(url, {
+          headers: { 'Cache-Control': 'no-cache', Pragma: 'no-cache' },
+          signal: controller ? controller.signal : undefined,
+        });
+        if (!res.ok) return null;
+        const data = await res.json();
+        if (data?.success && typeof data.deliveredUnits === 'number' && typeof data.rating === 'number') {
+          const normalized = {
+            deliveredUnits: Math.max(200, Math.round(data.deliveredUnits)),
+            rating: Math.max(4.0, Math.min(5.0, Number(Number(data.rating).toFixed(1)))),
+            reviewCount: Number(data.reviewCount || 0),
+            fetchedAt: new Date().toISOString(),
+          };
+          try {
+            localStorage.setItem('km_live_storefront_metrics_v1', JSON.stringify(normalized));
+          } catch {}
+          dataSyncBus.emit('metrics_updated', normalized);
+          return normalized;
+        }
+      } catch {} finally {
+        if (timer !== null) window.clearTimeout(timer);
+        this._metricsFetchInFlight = null;
       }
-    } catch {}
-    return null;
+      return null;
+    })();
+
+    return this._metricsFetchInFlight;
   }
 
   // --- Products ---
@@ -1335,7 +1355,13 @@ class StorageService {
       }
     }
     this.setItem(KEYS.B2C_ORDERS, orders);
-    this.syncServer('b2c_orders', order).catch(() => {});
+    this.syncServer('b2c_orders', order)
+      .then(() => {
+        if (order.paymentStatus === 'paid') {
+          this.fetchLiveStorefrontMetrics().catch(() => {});
+        }
+      })
+      .catch(() => {});
     this.syncServerCollection('b2c_orders', orders).catch(() => {});
     dataSyncBus.emit('b2c_orders', orders);
     dataSyncBus.emit('orders_updated');
@@ -1368,6 +1394,7 @@ class StorageService {
       this.setItem(KEYS.B2C_ORDERS, orders);
       await this.syncServer('b2c_orders', order);
       await this.syncServerCollection('b2c_orders', orders);
+      this.fetchLiveStorefrontMetrics().catch(() => {});
       dataSyncBus.emit('b2c_orders', orders);
       dataSyncBus.emit('orders_updated');
     }
@@ -1504,7 +1531,13 @@ class StorageService {
       }
     }
     this.setItem(KEYS.B2B_ORDERS, orders);
-    this.syncServer('b2b_orders', order).catch(() => {});
+    this.syncServer('b2b_orders', order)
+      .then(() => {
+        if (order.paymentStatus === 'paid') {
+          this.fetchLiveStorefrontMetrics().catch(() => {});
+        }
+      })
+      .catch(() => {});
     this.syncServerCollection('b2b_orders', orders).catch(() => {});
     dataSyncBus.emit('b2b_orders', orders);
     dataSyncBus.emit('orders_updated');
@@ -1537,6 +1570,7 @@ class StorageService {
       this.setItem(KEYS.B2B_ORDERS, orders);
       await this.syncServer('b2b_orders', order);
       await this.syncServerCollection('b2b_orders', orders);
+      this.fetchLiveStorefrontMetrics().catch(() => {});
       dataSyncBus.emit('b2b_orders', orders);
       dataSyncBus.emit('orders_updated');
     }

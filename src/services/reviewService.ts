@@ -250,6 +250,7 @@ class ReviewService {
           body: JSON.stringify(review),
         });
       }
+      storageService.fetchLiveStorefrontMetrics().catch(() => {});
     } catch (e) {
       console.warn('[ReviewService] Server sync error for review:', review.id, e);
     }

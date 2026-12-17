@@ -2,10 +2,13 @@
 /**
  * KOGNITI MINDS PRIVATE LIMITED - Real-Time Storefront Metrics Endpoint
  * Computes public aggregate metrics without exposing private customer PII:
- *   1) deliveredUnits: Baseline 200 + units from successfully delivered orders
- *      (B2C, B2B, ONDC, and E-Book purchases) 2 full days (48h) after delivery.
- *   2) rating: Live average rating across all non-rejected customer reviews,
+ *   1) deliveredUnits: Baseline 200 + units from successfully PAID orders
+ *      (B2C, B2B, ONDC, and E-Book purchases) updated immediately upon payment success.
+ *      Failed, pending, unpaid, cancelled, rejected, or refunded orders never increment count.
+ *   2) rating: Live average rating across all verified-paid & approved reviews,
  *      E-Book reviews, and testimonials — automatically clamped >= 4.0 stars.
+ *   3) Uses a 5-second atomic server micro-cache (invalidated immediately on writes)
+ *      to sustain 100+ concurrent visitors with minimal CPU/disk I/O.
  */
 
 $origin = $_SERVER['HTTP_ORIGIN'] ?? '';
@@ -40,80 +43,121 @@ function kmMetricsStorageDir() {
 function kmReadJsonCollection($dir, $name) {
     $fp = $dir . '/' . $name . '.json';
     if (!file_exists($fp) || !is_readable($fp)) return [];
-    $decoded = json_decode((string)@file_get_contents($fp), true);
+    $fh = @fopen($fp, 'rb');
+    if (!$fh) return [];
+    @flock($fh, LOCK_SH);
+    $raw = stream_get_contents($fh);
+    @flock($fh, LOCK_UN);
+    @fclose($fh);
+    if ($raw === false || $raw === '') return [];
+    $decoded = json_decode($raw, true);
     return is_array($decoded) ? $decoded : [];
 }
 
 function kmComputeStorefrontMetrics($dir, $nowTs = null) {
     $now = $nowTs !== null ? (int)$nowTs : time();
-    $twoDaysSeconds = 2 * 24 * 60 * 60;
     $baseline = 200;
 
-    $deliveredExtraUnits = 0;
-    $pendingWithinTwoDaysUnits = 0;
+    $paidExtraUnits = 0;
+    $unpaidOrFailedUnits = 0;
+    $orderPaymentById = [];
 
-    $evaluateOrder = function($isDelivered, $deliveredTimeStr, $qty) use ($now, $twoDaysSeconds, &$deliveredExtraUnits, &$pendingWithinTwoDaysUnits) {
-        if (!$isDelivered || $qty <= 0) return;
-        $ts = $deliveredTimeStr ? @strtotime((string)$deliveredTimeStr) : false;
-        if ($ts === false) return;
-        if (($now - $ts) >= $twoDaysSeconds) {
-            $deliveredExtraUnits += $qty;
-        } else {
-            $pendingWithinTwoDaysUnits += $qty;
+    $registerOrderPayment = function($o, $isPaid, $isExcluded) use (&$orderPaymentById) {
+        $ids = [];
+        if (!empty($o['id'])) $ids[] = (string)$o['id'];
+        if (!empty($o['orderNumber'])) $ids[] = (string)$o['orderNumber'];
+        if (!empty($o['ondcOrderId'])) $ids[] = (string)$o['ondcOrderId'];
+        foreach ($ids as $oid) {
+            $orderPaymentById[$oid] = [
+                'isPaid' => $isPaid,
+                'isExcluded' => $isExcluded,
+            ];
         }
     };
 
-    // 1. B2C Orders
+    $excludedStatuses = ['cancelled', 'rejected', 'refunded', 'failed'];
+
+    // 1. B2C Orders (Immediate update ONLY when paymentStatus === 'paid')
     foreach (kmReadJsonCollection($dir, 'b2c_orders') as $o) {
         if (!is_array($o)) continue;
-        $isDel = (($o['orderStatus'] ?? '') === 'delivered') && (($o['paymentStatus'] ?? '') !== 'failed');
+        $paySt = strtolower(trim((string)($o['paymentStatus'] ?? '')));
+        $ordSt = strtolower(trim((string)($o['orderStatus'] ?? $o['status'] ?? '')));
+        $isExcluded = in_array($ordSt, $excludedStatuses, true);
+        $isPaid = ($paySt === 'paid') && !$isExcluded;
+
         $qty = 0;
         if (is_array($o['items'] ?? null) && !empty($o['items'])) {
             foreach ($o['items'] as $it) $qty += max(1, (int)($it['quantity'] ?? 1));
         } else {
             $qty = 1;
         }
-        $dt = $o['deliveredAt'] ?? $o['updatedAt'] ?? $o['confirmedAt'] ?? $o['createdAt'] ?? '';
-        $evaluateOrder($isDel, $dt, $qty);
+
+        $registerOrderPayment($o, $isPaid, $isExcluded || ($paySt !== 'paid'));
+        if ($isPaid) {
+            $paidExtraUnits += $qty;
+        } else {
+            $unpaidOrFailedUnits += $qty;
+        }
     }
 
-    // 2. B2B Orders
+    // 2. B2B Orders (Immediate update ONLY when paymentStatus === 'paid')
     foreach (kmReadJsonCollection($dir, 'b2b_orders') as $o) {
         if (!is_array($o)) continue;
-        $statusOk = (($o['orderStatus'] ?? '') === 'delivered' || ($o['status'] ?? '') === 'delivered');
-        $isDel = $statusOk && (($o['paymentStatus'] ?? '') !== 'failed');
+        $paySt = strtolower(trim((string)($o['paymentStatus'] ?? '')));
+        $ordSt = strtolower(trim((string)($o['orderStatus'] ?? $o['status'] ?? '')));
+        $isExcluded = in_array($ordSt, $excludedStatuses, true);
+        $isPaid = ($paySt === 'paid') && !$isExcluded;
+
         $qty = 0;
         if (is_array($o['items'] ?? null) && !empty($o['items'])) {
             foreach ($o['items'] as $it) $qty += max(1, (int)($it['quantity'] ?? 1));
         } else {
             $qty = 1;
         }
-        $dt = $o['deliveredAt'] ?? $o['updatedAt'] ?? $o['confirmedAt'] ?? $o['createdAt'] ?? '';
-        $evaluateOrder($isDel, $dt, $qty);
+
+        $registerOrderPayment($o, $isPaid, $isExcluded || ($paySt !== 'paid'));
+        if ($isPaid) {
+            $paidExtraUnits += $qty;
+        } else {
+            $unpaidOrFailedUnits += $qty;
+        }
     }
 
-    // 3. E-Book Digital Orders (instant delivery upon verified payment)
+    // 3. E-Book Digital Orders (Immediate update upon verified payment)
     $ebookOrderItems = kmReadJsonCollection($dir, 'ebook_order_items');
     $ebookQtyByOrder = [];
     foreach ($ebookOrderItems as $it) {
+        if (!is_array($it)) continue;
         $oid = (string)($it['orderId'] ?? '');
         if ($oid !== '') $ebookQtyByOrder[$oid] = ($ebookQtyByOrder[$oid] ?? 0) + max(1, (int)($it['quantity'] ?? 1));
     }
     foreach (kmReadJsonCollection($dir, 'ebook_orders') as $o) {
         if (!is_array($o)) continue;
-        $isPaid = (($o['paymentStatus'] ?? '') === 'paid') && !in_array(($o['orderStatus'] ?? ''), ['refunded', 'cancelled'], true);
+        $paySt = strtolower(trim((string)($o['paymentStatus'] ?? '')));
+        $ordSt = strtolower(trim((string)($o['orderStatus'] ?? '')));
+        $isExcluded = in_array($ordSt, $excludedStatuses, true);
+        $isPaid = ($paySt === 'paid') && !$isExcluded;
+
         $oid = (string)($o['id'] ?? '');
         $qty = $ebookQtyByOrder[$oid] ?? max(1, (int)($o['itemCount'] ?? 1));
-        $dt = $o['deliveredAt'] ?? $o['paidAt'] ?? $o['updatedAt'] ?? $o['createdAt'] ?? '';
-        $evaluateOrder($isPaid, $dt, $qty);
+
+        $registerOrderPayment($o, $isPaid, $isExcluded || ($paySt !== 'paid'));
+        if ($isPaid) {
+            $paidExtraUnits += $qty;
+        } else {
+            $unpaidOrFailedUnits += $qty;
+        }
     }
 
-    // 4. ONDC Orders
-    $ondcOrders = kmReadJsonCollection($dir, 'ondc_orders');
-    foreach ($ondcOrders as $o) {
+    // 4. ONDC Orders (Count only when paid or completed/confirmed without unpaid/failed state)
+    foreach (kmReadJsonCollection($dir, 'ondc_orders') as $o) {
         if (!is_array($o)) continue;
-        $st = strtolower((string)($o['orderStatus'] ?? $o['status'] ?? ''));
-        $isDel = ($st === 'delivered' || $st === 'completed');
+        $ordSt = strtolower(trim((string)($o['orderStatus'] ?? $o['status'] ?? '')));
+        $paySt = strtolower(trim((string)($o['paymentStatus'] ?? ($o['payload']['payment']['status'] ?? ''))));
+        $isExcluded = in_array($ordSt, $excludedStatuses, true) || in_array($paySt, ['failed', 'pending', 'not-paid', 'unpaid'], true);
+        $isPaid = ($paySt === 'paid' && !in_array($ordSt, $excludedStatuses, true))
+            || ($paySt === '' && in_array($ordSt, ['delivered', 'completed'], true) && !$isExcluded);
+
         $qty = 0;
         $items = $o['payload']['items'] ?? [];
         if (is_array($items) && !empty($items)) {
@@ -121,16 +165,34 @@ function kmComputeStorefrontMetrics($dir, $nowTs = null) {
         } else {
             $qty = 1;
         }
-        $dt = $o['deliveredAt'] ?? $o['updatedAt'] ?? $o['createdAt'] ?? '';
-        $evaluateOrder($isDel, $dt, $qty);
+
+        $registerOrderPayment($o, $isPaid, $isExcluded || !$isPaid);
+        if ($isPaid) {
+            $paidExtraUnits += $qty;
+        } else {
+            $unpaidOrFailedUnits += $qty;
+        }
     }
 
-    // 5. Dynamic Consumer & B2B Rating (Minimum 4.0 floor enforced)
+    // 5. Dynamic Consumer & B2B Rating (Excludes failed/unpaid orders & rejected reviews; Minimum 4.0 floor enforced)
     $allRatings = [];
     foreach (['reviews', 'ebook_reviews', 'testimonials'] as $revCol) {
         foreach (kmReadJsonCollection($dir, $revCol) as $r) {
             if (!is_array($r)) continue;
-            if (($r['status'] ?? '') === 'rejected') continue;
+            if (strtolower(trim((string)($r['status'] ?? ''))) === 'rejected') continue;
+
+            // Payment verification gate for order-linked reviews
+            $revPaySt = strtolower(trim((string)($r['paymentStatus'] ?? '')));
+            if ($revPaySt !== '' && $revPaySt !== 'paid') {
+                continue;
+            }
+            $linkedOrderId = (string)($r['orderId'] ?? $r['orderNumber'] ?? '');
+            if ($linkedOrderId !== '' && isset($orderPaymentById[$linkedOrderId])) {
+                if (!$orderPaymentById[$linkedOrderId]['isPaid']) {
+                    continue;
+                }
+            }
+
             $val = isset($r['rating']) ? (float)$r['rating'] : 0.0;
             if ($val >= 1.0 && $val <= 5.0) {
                 $allRatings[] = $val;
@@ -148,10 +210,10 @@ function kmComputeStorefrontMetrics($dir, $nowTs = null) {
 
     return [
         'success' => true,
-        'deliveredUnits' => $baseline + $deliveredExtraUnits,
+        'deliveredUnits' => $baseline + $paidExtraUnits,
         'baselineUnits' => $baseline,
-        'deliveredPostTwoDaysUnits' => $deliveredExtraUnits,
-        'pendingTwoDayUnits' => $pendingWithinTwoDaysUnits,
+        'paidExtraUnits' => $paidExtraUnits,
+        'unpaidOrFailedUnits' => $unpaidOrFailedUnits,
         'rating' => $rating,
         'ratingFloor' => 4.0,
         'reviewCount' => $reviewCount,
@@ -159,5 +221,46 @@ function kmComputeStorefrontMetrics($dir, $nowTs = null) {
     ];
 }
 
+function kmServeStorefrontMetrics($dir) {
+    $cacheDir = $dir . '/.cache';
+    $cacheFile = $cacheDir . '/storefront_metrics.cache.json';
+    $cacheTtlSeconds = 5;
+
+    if (file_exists($cacheFile) && is_readable($cacheFile)) {
+        $mtime = @filemtime($cacheFile);
+        if ($mtime !== false && (time() - $mtime) < $cacheTtlSeconds) {
+            $cachedRaw = @file_get_contents($cacheFile);
+            if ($cachedRaw !== false && $cachedRaw !== '') {
+                $decoded = json_decode($cachedRaw, true);
+                if (is_array($decoded) && !empty($decoded['success'])) {
+                    return $cachedRaw;
+                }
+            }
+        }
+    }
+
+    $payload = kmComputeStorefrontMetrics($dir);
+    $encoded = json_encode($payload, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES);
+
+    if (!file_exists($cacheDir)) {
+        @mkdir($cacheDir, 0775, true);
+    }
+    if (is_dir($cacheDir) && is_writable($cacheDir)) {
+        try {
+            $suffix = bin2hex(random_bytes(8));
+        } catch (Throwable $e) {
+            $suffix = uniqid('', true);
+        }
+        $tmpFile = $cacheFile . '.tmp.' . $suffix;
+        if (@file_put_contents($tmpFile, $encoded, LOCK_EX) !== false) {
+            if (!@rename($tmpFile, $cacheFile)) {
+                @unlink($tmpFile);
+            }
+        }
+    }
+
+    return $encoded;
+}
+
 $dir = kmMetricsStorageDir();
-echo json_encode(kmComputeStorefrontMetrics($dir), JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES);
+echo kmServeStorefrontMetrics($dir);

@@ -138,12 +138,48 @@ $isAdmin = (
     (isset($_COOKIE['km_active_role']) && $_COOKIE['km_active_role'] === 'admin')
 );
 
+function invalidateStorefrontMetricsCache($dataDir, $collection) {
+    static $metricsCols = ['b2c_orders', 'b2b_orders', 'reviews', 'testimonials', 'ebook_orders', 'ebook_order_items', 'ebook_reviews', 'ondc_orders'];
+    if (in_array($collection, $metricsCols, true)) {
+        $cacheFile = rtrim($dataDir, '/') . '/.cache/storefront_metrics.cache.json';
+        if (file_exists($cacheFile)) {
+            @unlink($cacheFile);
+        }
+    }
+}
+
+function withCollectionLock($dataDir, $collection, $callback) {
+    $lockDir = rtrim($dataDir, '/') . '/.locks';
+    if (!file_exists($lockDir)) {
+        @mkdir($lockDir, 0775, true);
+    }
+    $lockPath = $lockDir . '/' . preg_replace('/[^a-zA-Z0-9_-]/', '', $collection) . '.lock';
+    $fp = @fopen($lockPath, 'c+');
+    if (!$fp) {
+        return $callback();
+    }
+    @flock($fp, LOCK_EX);
+    try {
+        return $callback();
+    } finally {
+        @flock($fp, LOCK_UN);
+        @fclose($fp);
+    }
+}
+
 function readStore($filePath, $isObject = false) {
     if (!file_exists($filePath)) {
         return $isObject ? [] : [];
     }
-    $content = file_get_contents($filePath);
-    $data = json_decode($content, true);
+    $fh = @fopen($filePath, 'rb');
+    if (!$fh) {
+        return [];
+    }
+    @flock($fh, LOCK_SH);
+    $content = stream_get_contents($fh);
+    @flock($fh, LOCK_UN);
+    @fclose($fh);
+    $data = json_decode((string)$content, true);
     if ($data === null) {
         return $isObject ? [] : [];
     }
@@ -184,7 +220,12 @@ function writeStore($filePath, $data, $isObject = false) {
     }
     $payload = ($isObject && is_array($data) && empty($data)) ? new stdClass() : $data;
     $encoded = json_encode($payload, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE);
-    $temp = $filePath . '.tmp.' . time() . '_' . mt_rand(100, 999);
+    try {
+        $suffix = bin2hex(random_bytes(8));
+    } catch (Throwable $e) {
+        $suffix = uniqid('', true);
+    }
+    $temp = $filePath . '.tmp.' . time() . '_' . $suffix;
     $written = @file_put_contents($temp, $encoded, LOCK_EX);
     if ($written !== false) {
         if (!@rename($temp, $filePath)) {
@@ -368,118 +409,136 @@ if ($method === 'POST' || $method === 'PUT') {
         exit;
     }
 
-    // Handle Object Collections (site_media, settings, policies, policy_versions)
-    if ($isObjectCollection) {
-        $existing = readStore($filePath, true);
-        if (!is_array($existing)) $existing = [];
-        $merged = array_merge($existing, $body, ['updatedAt' => date('c')]);
-        writeStore($filePath, $merged, true);
-        echo json_encode(['success' => true, 'item' => (object)$merged], JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE);
-        exit;
-    }
+    $result = withCollectionLock($dataDir, $collection, function() use ($filePath, $isObjectCollection, $body, $dataDir, $collection) {
+        // Handle Object Collections (site_media, settings, policies, policy_versions)
+        if ($isObjectCollection) {
+            $existing = readStore($filePath, true);
+            if (!is_array($existing)) $existing = [];
+            $merged = array_merge($existing, $body, ['updatedAt' => date('c')]);
+            writeStore($filePath, $merged, true);
+            invalidateStorefrontMetricsCache($dataDir, $collection);
+            return ['success' => true, 'item' => (object)$merged];
+        }
 
-    $data = readStore($filePath, false);
-    $isBatch = (isset($_GET['batch']) && $_GET['batch'] === 'true') || (isset($body[0]) && is_array($body[0]));
-    $isReplace = (isset($_GET['replace']) && $_GET['replace'] === 'true') || (isset($_GET['action']) && $_GET['action'] === 'replace');
+        $data = readStore($filePath, false);
+        $isBatch = (isset($_GET['batch']) && $_GET['batch'] === 'true') || (isset($body[0]) && is_array($body[0]));
+        $isReplace = (isset($_GET['replace']) && $_GET['replace'] === 'true') || (isset($_GET['action']) && $_GET['action'] === 'replace');
 
-    // Atomic collection replacement (Super Admin catalog overwrite & clean sync)
-    if ($isReplace && is_array($body)) {
-        writeStore($filePath, array_values($body), false);
-        echo json_encode(['success' => true, 'count' => count($body), 'items' => $body], JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE);
-        exit;
-    }
+        // Atomic collection replacement (Super Admin catalog overwrite & clean sync)
+        if ($isReplace && is_array($body)) {
+            writeStore($filePath, array_values($body), false);
+            invalidateStorefrontMetricsCache($dataDir, $collection);
+            return ['success' => true, 'count' => count($body), 'items' => $body];
+        }
 
-    if ($isBatch && is_array($body)) {
-        $savedItems = [];
-        foreach ($body as $newItem) {
-            if (!is_array($newItem)) continue;
-            $tid = $newItem['id'] ?? ('item_' . time() . '_' . mt_rand(100, 999));
-            $found = false;
-            foreach ($data as $idx => $existing) {
-                if (isset($existing['id']) && $existing['id'] === $tid) {
-                    $merged = array_merge($existing, $newItem, ['updatedAt' => date('c')]);
-                    $data[$idx] = $merged;
-                    $savedItems[] = $merged;
-                    $found = true;
-                    break;
+        if ($isBatch && is_array($body)) {
+            $savedItems = [];
+            foreach ($body as $newItem) {
+                if (!is_array($newItem)) continue;
+                try {
+                    $randHex = bin2hex(random_bytes(4));
+                } catch (Throwable $e) {
+                    $randHex = (string)mt_rand(100, 999);
+                }
+                $tid = $newItem['id'] ?? ('item_' . time() . '_' . $randHex);
+                $found = false;
+                foreach ($data as $idx => $existing) {
+                    if (isset($existing['id']) && $existing['id'] === $tid) {
+                        $merged = array_merge($existing, $newItem, ['updatedAt' => date('c')]);
+                        $data[$idx] = $merged;
+                        $savedItems[] = $merged;
+                        $found = true;
+                        break;
+                    }
+                }
+                if (!$found) {
+                    $newItem['id'] = $tid;
+                    $newItem['createdAt'] = $newItem['createdAt'] ?? date('c');
+                    $newItem['updatedAt'] = date('c');
+                    array_unshift($data, $newItem);
+                    $savedItems[] = $newItem;
                 }
             }
-            if (!$found) {
-                $newItem['id'] = $tid;
-                $newItem['createdAt'] = $newItem['createdAt'] ?? date('c');
-                $newItem['updatedAt'] = date('c');
-                array_unshift($data, $newItem);
-                $savedItems[] = $newItem;
+            writeStore($filePath, array_values($data), false);
+            invalidateStorefrontMetricsCache($dataDir, $collection);
+            return ['success' => true, 'count' => count($savedItems), 'items' => $savedItems];
+        }
+
+        try {
+            $randHex = bin2hex(random_bytes(4));
+        } catch (Throwable $e) {
+            $randHex = (string)mt_rand(100, 999);
+        }
+        $targetId = $body['id'] ?? ($_GET['id'] ?? ('item_' . time() . '_' . $randHex));
+        $savedRecord = null;
+        $found = false;
+
+        foreach ($data as $idx => $existing) {
+            if (isset($existing['id']) && $existing['id'] === $targetId) {
+                $savedRecord = array_merge($existing, $body, [
+                    'id' => $targetId,
+                    'updatedAt' => date('c')
+                ]);
+                $data[$idx] = $savedRecord;
+                $found = true;
+                break;
             }
         }
-        writeStore($filePath, array_values($data), false);
-        echo json_encode(['success' => true, 'count' => count($savedItems), 'items' => $savedItems], JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE);
-        exit;
-    }
 
-    $targetId = $body['id'] ?? ($_GET['id'] ?? ('item_' . time() . '_' . mt_rand(100, 999)));
-    $savedRecord = null;
-    $found = false;
-
-    foreach ($data as $idx => $existing) {
-        if (isset($existing['id']) && $existing['id'] === $targetId) {
-            $savedRecord = array_merge($existing, $body, [
-                'id' => $targetId,
-                'updatedAt' => date('c')
-            ]);
-            $data[$idx] = $savedRecord;
-            $found = true;
-            break;
+        if (!$found) {
+            $savedRecord = $body;
+            $savedRecord['id'] = $targetId;
+            $savedRecord['createdAt'] = $savedRecord['createdAt'] ?? date('c');
+            $savedRecord['updatedAt'] = date('c');
+            array_unshift($data, $savedRecord);
         }
-    }
 
-    if (!$found) {
-        $savedRecord = $body;
-        $savedRecord['id'] = $targetId;
-        $savedRecord['createdAt'] = $savedRecord['createdAt'] ?? date('c');
-        $savedRecord['updatedAt'] = date('c');
-        array_unshift($data, $savedRecord);
-    }
+        writeStore($filePath, array_values($data), false);
+        invalidateStorefrontMetricsCache($dataDir, $collection);
+        return ['success' => true, 'item' => $savedRecord];
+    });
 
-    writeStore($filePath, array_values($data), false);
-    echo json_encode(['success' => true, 'item' => $savedRecord], JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE);
+    echo json_encode($result, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE);
     exit;
 }
 
 if ($method === 'DELETE') {
-    if ($isObjectCollection) {
-        $id = $_GET['id'] ?? ($body['id'] ?? null);
-        if ($id) {
-            $data = readStore($filePath, true);
-            if (isset($data[$id])) {
-                unset($data[$id]);
-                writeStore($filePath, $data, true);
-            }
-        }
-        echo json_encode(['success' => true, 'id' => $id, 'deleted' => true]);
-        exit;
-    }
-
     $id = $_GET['id'] ?? ($body['id'] ?? null);
-    if (!$id) {
+    if (!$isObjectCollection && !$id) {
         http_response_code(400);
         echo json_encode(['error' => 'ID parameter required']);
         exit;
     }
 
-    $data = readStore($filePath, false);
-    $initialCount = count($data);
-    $data = array_values(array_filter($data, function ($item) use ($id) {
-        return !isset($item['id']) || $item['id'] !== $id;
-    }));
+    $result = withCollectionLock($dataDir, $collection, function() use ($filePath, $isObjectCollection, $id, $dataDir, $collection) {
+        if ($isObjectCollection) {
+            if ($id) {
+                $data = readStore($filePath, true);
+                if (isset($data[$id])) {
+                    unset($data[$id]);
+                    writeStore($filePath, $data, true);
+                    invalidateStorefrontMetricsCache($dataDir, $collection);
+                }
+            }
+            return ['success' => true, 'id' => $id, 'deleted' => true];
+        }
 
-    writeStore($filePath, $data);
-    echo json_encode([
-        'success' => true,
-        'id' => $id,
-        'deleted' => true,
-        'remaining' => count($data)
-    ]);
+        $data = readStore($filePath, false);
+        $data = array_values(array_filter($data, function ($item) use ($id) {
+            return !isset($item['id']) || $item['id'] !== $id;
+        }));
+
+        writeStore($filePath, $data);
+        invalidateStorefrontMetricsCache($dataDir, $collection);
+        return [
+            'success' => true,
+            'id' => $id,
+            'deleted' => true,
+            'remaining' => count($data)
+        ];
+    });
+
+    echo json_encode($result);
     exit;
 }
 

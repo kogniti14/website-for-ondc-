@@ -255,10 +255,16 @@ function readCollection($name, $isObject = false) {
 }
 
 function writeCollection($name, $data, $isObject = false) {
+    global $STORAGE_DIR;
     $fp = getCollectionFile($name);
     $payload = ($isObject && is_array($data) && empty($data)) ? new stdClass() : ($isObject ? $data : array_values($data));
     $encoded = json_encode($payload, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
-    $tmp = $fp . '.tmp.' . uniqid('', true);
+    try {
+        $suffix = bin2hex(random_bytes(8));
+    } catch (Throwable $e) {
+        $suffix = uniqid('', true);
+    }
+    $tmp = $fp . '.tmp.' . $suffix;
     if (@file_put_contents($tmp, $encoded, LOCK_EX) !== false) {
         if (!@rename($tmp, $fp)) {
             @file_put_contents($fp, $encoded, LOCK_EX);
@@ -268,6 +274,12 @@ function writeCollection($name, $data, $isObject = false) {
         @file_put_contents($fp, $encoded, LOCK_EX);
     }
     @chmod($fp, 0664);
+    if (in_array($name, ['ebook_orders', 'ebook_order_items', 'ebook_reviews'], true)) {
+        $cacheFile = rtrim($STORAGE_DIR, '/') . '/.cache/storefront_metrics.cache.json';
+        if (file_exists($cacheFile)) {
+            @unlink($cacheFile);
+        }
+    }
     if (function_exists('header')) {
         @header('X-LiteSpeed-Purge: *');
     }
