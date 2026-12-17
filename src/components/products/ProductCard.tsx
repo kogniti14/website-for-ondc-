@@ -94,6 +94,7 @@ export const ProductCard: React.FC<ProductCardProps> = ({
     >
       {/* Top Badges & Wishlist */}
       <div
+        className="km-product-card-img-wrap"
         style={{
           position: 'relative',
           width: '100%',

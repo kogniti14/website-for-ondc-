@@ -202,7 +202,7 @@ export const CartPage: React.FC<CartPageProps> = ({
                 return (
                   <div
                     key={item.productId}
-                    className="card"
+                    className="card km-cart-item-card"
                     style={{
                       padding: '1.25rem',
                       display: 'flex',
@@ -214,6 +214,7 @@ export const CartPage: React.FC<CartPageProps> = ({
                   >
                     {/* Image */}
                     <div
+                      className="km-cart-thumb"
                       style={{
                         width: '90px',
                         height: '90px',
@@ -245,6 +246,7 @@ export const CartPage: React.FC<CartPageProps> = ({
 
                       <h4
                         onClick={() => onOpenProduct(product)}
+                        className="km-cart-title"
                         style={{
                           fontSize: '1rem',
                           fontWeight: 700,

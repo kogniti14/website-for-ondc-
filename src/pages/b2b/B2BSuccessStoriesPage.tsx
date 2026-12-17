@@ -237,7 +237,7 @@ export const B2BSuccessStoriesPage: React.FC<B2BSuccessStoriesPageProps> = ({
           <div
             className="grid"
             style={{
-              gridTemplateColumns: 'repeat(auto-fill, minmax(330px, 1fr))',
+              gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 280px), 1fr))',
               gap: '2rem',
             }}
           >

@@ -56,6 +56,7 @@ export const B2BNavbar: React.FC<B2BNavbarProps> = ({
     <header className="b2b-header-sticky">
       {/* Top Corporate Strip */}
       <div
+        className="km-b2b-top-strip"
         style={{
           background: 'rgba(0, 0, 0, 0.4)',
           borderBottom: '1px solid rgba(255, 255, 255, 0.08)',
@@ -112,8 +113,8 @@ export const B2BNavbar: React.FC<B2BNavbarProps> = ({
       </div>
 
       {/* Main Corporate Navigation */}
-      <div className="container" style={{ padding: '0.85rem 1.25rem' }}>
-        <div className="flex items-center justify-between gap-4">
+      <div className="container km-b2b-header-container" style={{ padding: '0.85rem 1.25rem' }}>
+        <div className="flex items-center justify-between gap-2">
           {/* Logo & Corporate Tag */}
           <div
             className="flex items-center gap-3 brand-logo-container"
@@ -121,6 +122,7 @@ export const B2BNavbar: React.FC<B2BNavbarProps> = ({
             onClick={() => setB2bTab('overview')}
           >
             <div
+              className="km-b2b-logo-box"
               style={{
                 height: '44px',
                 borderRadius: '10px',
@@ -130,6 +132,7 @@ export const B2BNavbar: React.FC<B2BNavbarProps> = ({
                 alignItems: 'center',
                 justifyContent: 'center',
                 boxShadow: '0 2px 8px rgba(0, 0, 0, 0.15)',
+                flexShrink: 0,
               }}
             >
               <img
@@ -142,6 +145,7 @@ export const B2BNavbar: React.FC<B2BNavbarProps> = ({
             </div>
             <div>
               <div
+                className="km-brand-name-text"
                 style={{
                   fontFamily: 'var(--font-heading)',
                   fontWeight: 800,
@@ -155,6 +159,7 @@ export const B2BNavbar: React.FC<B2BNavbarProps> = ({
               >
                 KOGNITI B2B
                 <span
+                  className="km-brand-pvt-tag"
                   style={{
                     fontSize: '0.65rem',
                     background: '#D97706',
@@ -397,7 +402,7 @@ export const B2BNavbar: React.FC<B2BNavbarProps> = ({
                   className="btn btn-outline btn-sm"
                   style={{ color: '#FCD34D', borderColor: 'rgba(252, 211, 77, 0.4)', borderRadius: 'var(--radius-full)', padding: '0.4rem 0.8rem' }}
                 >
-                  <UserCheck size={14} /> Business Login
+                  <UserCheck size={14} /> <span><span className="hide-on-mobile">Business </span>Login</span>
                 </button>
                 <button
                   onClick={() => {

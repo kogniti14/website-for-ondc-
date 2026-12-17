@@ -294,7 +294,7 @@ export const RatingPage: React.FC<RatingPageProps> = ({
                 </div>
 
                 {/* Name & Company */}
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem', marginBottom: '1.25rem' }}>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 200px), 1fr))', gap: '1rem', marginBottom: '1.25rem' }}>
                   <div>
                     <label style={{ display: 'block', fontWeight: 700, fontSize: '0.85rem', color: '#1E293B', marginBottom: '0.35rem' }}>
                       Your Name *

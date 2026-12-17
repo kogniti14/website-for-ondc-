@@ -286,7 +286,7 @@ export const TestimonialCarousel: React.FC = () => {
               handlePrev();
               resetTimer();
             }}
-            className="btn btn-outline"
+            className="btn btn-outline km-carousel-nav-btn km-carousel-nav-prev"
             style={{
               position: 'absolute',
               top: '50%',
@@ -318,7 +318,7 @@ export const TestimonialCarousel: React.FC = () => {
               handleNext();
               resetTimer();
             }}
-            className="btn btn-outline"
+            className="btn btn-outline km-carousel-nav-btn km-carousel-nav-next"
             style={{
               position: 'absolute',
               top: '50%',

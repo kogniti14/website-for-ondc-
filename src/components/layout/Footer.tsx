@@ -127,7 +127,7 @@ export const Footer: React.FC<FooterProps> = ({
           <div
             className="grid"
             style={{
-              gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))',
+              gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 220px), 1fr))',
               gap: '1.5rem',
             }}
           >
@@ -283,17 +283,17 @@ export const Footer: React.FC<FooterProps> = ({
       </div>
 
       {/* Main 5-Column Navigation Section */}
-      <div className="container" style={{ padding: '3.5rem 1.25rem 2.5rem' }}>
+      <div className="container km-footer-main" style={{ padding: '3.5rem 1.25rem 2.5rem' }}>
         <div
-          className="grid"
+          className="grid km-footer-grid"
           style={{
-            gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))',
+            gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 210px), 1fr))',
             gap: '2.5rem',
             marginBottom: '3rem',
           }}
         >
           {/* Column A — Company */}
-          <div style={{ maxWidth: '320px' }}>
+          <div className="km-footer-company-col" style={{ maxWidth: '320px' }}>
             <div className="flex items-center gap-3 brand-logo-container" style={{ marginBottom: '1rem' }}>
               <div
                 style={{

@@ -167,7 +167,7 @@ export const MyLibraryPage: React.FC<MyLibraryPageProps> = ({
           </button>
         </div>
       ) : (
-        <div className="grid" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(300px, 1fr))', gap: '1.25rem', marginBottom: '2.5rem' }}>
+        <div className="grid" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 280px), 1fr))', gap: '1.25rem', marginBottom: '2.5rem' }}>
           {library.map((item) => {
             const dlHref = ebookService.resolveDownloadOrPdfUrl(item.downloadUrl);
             const readHref = ebookService.resolveDownloadOrPdfUrl(

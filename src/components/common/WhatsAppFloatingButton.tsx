@@ -17,6 +17,7 @@ export const WhatsAppFloatingButton: React.FC<WhatsAppFloatingButtonProps> = ({
       target="_blank"
       rel="noopener noreferrer"
       aria-label="Chat with Kogniti Minds on WhatsApp"
+      className="km-whatsapp-fab"
       onMouseEnter={() => setIsHovered(true)}
       onMouseLeave={() => setIsHovered(false)}
       style={{

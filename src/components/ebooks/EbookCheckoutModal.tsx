@@ -592,7 +592,7 @@ export const EbookCheckoutModal: React.FC<EbookCheckoutModalProps> = ({
 
               <div
                 className="grid"
-                style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: '1.25rem' }}
+                style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 260px), 1fr))', gap: '1.25rem' }}
               >
                 {/* Billing Inputs */}
                 <div>
@@ -612,7 +612,7 @@ export const EbookCheckoutModal: React.FC<EbookCheckoutModalProps> = ({
                     />
                   </div>
 
-                  <div className="grid" style={{ gridTemplateColumns: '1fr 1fr', gap: '0.65rem', marginBottom: '0.75rem' }}>
+                  <div className="grid" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 190px), 1fr))', gap: '0.65rem', marginBottom: '0.75rem' }}>
                     <div className="form-group" style={{ marginBottom: 0 }}>
                       <label className="form-label">Account Email (Locked to Library) *</label>
                       <input
@@ -650,7 +650,7 @@ export const EbookCheckoutModal: React.FC<EbookCheckoutModalProps> = ({
                     />
                   </div>
 
-                  <div className="grid" style={{ gridTemplateColumns: '1fr 1fr', gap: '0.65rem', marginBottom: '0.75rem' }}>
+                  <div className="grid" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 190px), 1fr))', gap: '0.65rem', marginBottom: '0.75rem' }}>
                     <div className="form-group" style={{ marginBottom: 0 }}>
                       <label className="form-label">City *</label>
                       <input
@@ -676,7 +676,7 @@ export const EbookCheckoutModal: React.FC<EbookCheckoutModalProps> = ({
                     </div>
                   </div>
 
-                  <div className="grid" style={{ gridTemplateColumns: '1fr 1fr', gap: '0.65rem' }}>
+                  <div className="grid" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 190px), 1fr))', gap: '0.65rem' }}>
                     <div className="form-group" style={{ marginBottom: 0 }}>
                       <label className="form-label">State (Place of Supply) *</label>
                       <select

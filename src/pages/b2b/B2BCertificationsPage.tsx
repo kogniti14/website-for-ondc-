@@ -294,7 +294,7 @@ export const B2BCertificationsPage: React.FC<B2BCertificationsPageProps> = ({
           <div
             style={{
               display: 'grid',
-              gridTemplateColumns: 'repeat(auto-fill, minmax(330px, 1fr))',
+              gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 280px), 1fr))',
               gap: '1.5rem',
             }}
           >

@@ -95,15 +95,21 @@ html {
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   scroll-behavior: smooth;
-  overflow-x: hidden;
-  max-width: 100vw;
+  overflow-x: clip;
+  max-width: 100%;
 }
 
 body {
   min-height: 100vh;
   line-height: 1.5;
-  overflow-x: hidden;
-  max-width: 100vw;
+  overflow-x: clip;
+  max-width: 100%;
+}
+
+#root {
+  width: 100%;
+  max-width: 100%;
+  overflow-x: clip;
 }
 
 h1, h2, h3, h4, h5, h6 {
@@ -1602,4 +1608,296 @@ input, select, textarea {
   border-radius: 4px;
   transition: transform 0.15s ease;
   height: 20px;
+}
+
+/* ==========================================================================
+   MOBILE-FIRST POLISH (<= 900px, <= 768px, <= 640px, <= 480px)
+   Preserves desktop & tablet layouts while optimizing small-screen usability
+   ========================================================================== */
+
+.km-mobile-search-strip {
+  display: none;
+}
+
+@media (max-width: 900px) {
+  .km-account-layout {
+    grid-template-columns: 1fr !important;
+    gap: 1.25rem !important;
+  }
+}
+
+@media (max-width: 768px) {
+  /* Tier 1 utility bar — compact centered stack so nothing crams */
+  .km-top-utility-bar {
+    padding: 0.35rem 0.65rem;
+    font-size: 0.68rem;
+    line-height: 1.35;
+  }
+  .km-top-utility-bar .km-header-container {
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+    gap: 0.15rem;
+    padding: 0;
+  }
+  .km-top-utility-item {
+    justify-content: center;
+    flex-wrap: wrap;
+    gap: 0.3rem;
+  }
+
+  /* Tier 2 main header row — clean single row on 360px+ phones */
+  .km-header-container {
+    padding: 0 0.75rem;
+  }
+  .km-main-header-row {
+    gap: 0.45rem;
+    padding: 0.5rem 0;
+  }
+  .brand-logo-container {
+    gap: 0.45rem !important;
+    min-width: 0;
+  }
+  .km-brand-name-text {
+    font-size: 0.96rem !important;
+    line-height: 1.1 !important;
+    white-space: nowrap;
+  }
+  .km-brand-pvt-tag {
+    font-size: 0.54rem !important;
+    padding: 0.08rem 0.28rem !important;
+  }
+  .km-header-actions-group {
+    gap: 0.35rem;
+    flex-shrink: 0;
+  }
+  .km-action-btn-icon {
+    width: 34px;
+    height: 34px;
+  }
+  .km-cart-pill-btn {
+    height: 34px;
+    padding: 0 0.6rem;
+    gap: 0.3rem;
+  }
+  .km-user-pill-btn {
+    height: 34px;
+    padding: 0 0.55rem;
+    gap: 0.25rem;
+    font-size: 0.78rem;
+  }
+  #mobile-nav-toggle {
+    width: 34px;
+    height: 34px;
+    padding: 0 !important;
+    justify-content: center;
+    align-items: center;
+  }
+  .km-mobile-search-btn-icon {
+    display: none !important;
+  }
+
+  /* Dedicated instant mobile search strip */
+  .km-mobile-search-strip {
+    display: block;
+    padding: 0 0.75rem 0.55rem;
+    background: #FFFFFF;
+  }
+  .km-mobile-search-strip .km-header-search-input {
+    height: 36px;
+    font-size: 0.82rem;
+    padding-left: 34px;
+    padding-right: 74px;
+  }
+  .km-mobile-search-strip .km-header-search-btn {
+    height: 28px;
+    padding: 0 0.7rem;
+    font-size: 0.74rem;
+  }
+
+  .km-mobile-menu-drawer {
+    padding: 0.85rem 0.9rem 1.75rem;
+    max-height: calc(100dvh - 115px);
+  }
+
+  /* B2B Navbar mobile polish */
+  .km-b2b-top-strip {
+    padding: 0.35rem 0.75rem !important;
+    font-size: 0.7rem !important;
+    justify-content: center !important;
+    text-align: center;
+    gap: 0.35rem !important;
+  }
+  .km-b2b-top-strip > div {
+    justify-content: center;
+    gap: 0.5rem !important;
+  }
+  .km-b2b-header-container {
+    padding: 0.55rem 0.75rem !important;
+  }
+  .km-b2b-logo-box {
+    height: 34px !important;
+    padding: 3px 6px !important;
+  }
+  .km-b2b-logo-box img {
+    height: 28px !important;
+  }
+
+  /* Floating buttons: clear corner spacing */
+  .km-whatsapp-fab {
+    bottom: 16px !important;
+    right: 14px !important;
+    padding: 10px !important;
+  }
+
+  /* Footer responsive spacing */
+  .km-footer-main {
+    padding: 2.25rem 0.95rem 1.75rem !important;
+  }
+  .km-footer-grid {
+    gap: 1.75rem !important;
+    margin-bottom: 2rem !important;
+  }
+  .km-footer-company-col {
+    max-width: 100% !important;
+  }
+
+  /* Mobile stack utility for explicit 2/3-col inline grids */
+  .km-mobile-stack-grid {
+    grid-template-columns: 1fr !important;
+  }
+}
+
+@media (max-width: 640px) {
+  .modal-content {
+    max-width: calc(100vw - 1rem) !important;
+  }
+
+  /* Keep carousel navigation arrows completely inside viewport */
+  .km-carousel-nav-btn {
+    width: 34px !important;
+    height: 34px !important;
+  }
+  .km-carousel-nav-prev {
+    left: 4px !important;
+  }
+  .km-carousel-nav-next {
+    right: 4px !important;
+  }
+
+  /* Hero section & showcase card mobile tuning */
+  .km-hero-section {
+    padding: 2rem 0 2.5rem !important;
+  }
+  .km-hero-floating-badge {
+    top: 10px !important;
+    left: 10px !important;
+    right: auto !important;
+    padding: 0.45rem 0.7rem !important;
+    gap: 0.5rem !important;
+    max-width: calc(100% - 20px);
+    border-radius: 12px !important;
+  }
+  .km-hero-floating-badge-icon {
+    width: 30px !important;
+    height: 30px !important;
+  }
+  .km-hero-floating-badge-title {
+    font-size: 0.76rem !important;
+  }
+  .km-hero-floating-badge-sub {
+    font-size: 0.65rem !important;
+  }
+  .km-hero-showcase-img {
+    height: 245px !important;
+  }
+  .km-hero-showcase-overlay {
+    padding: 1.75rem 1rem 0.95rem !important;
+  }
+  .km-section-compact {
+    padding: 2.25rem 0 !important;
+  }
+  .km-callout-card {
+    padding: 1.35rem 1.1rem !important;
+  }
+  .km-rfq-sim-card {
+    padding: 1.2rem !important;
+  }
+  .km-assurance-row {
+    justify-content: flex-start !important;
+    gap: 0.75rem !important;
+    font-size: 0.78rem !important;
+  }
+
+  /* Cart item card readability on mobile */
+  .km-cart-item-card {
+    padding: 0.9rem !important;
+    gap: 0.85rem !important;
+    align-items: flex-start !important;
+  }
+  .km-cart-thumb {
+    width: 70px !important;
+    height: 70px !important;
+  }
+  .km-cart-title {
+    white-space: normal !important;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    font-size: 0.92rem !important;
+  }
+}
+
+@media (max-width: 480px) {
+  .km-brand-name-text {
+    font-size: 0.86rem !important;
+  }
+  .km-brand-pvt-tag {
+    display: none !important;
+  }
+
+  .card {
+    padding: 1rem;
+  }
+  .btn-lg {
+    padding: 0.7rem 1.2rem;
+    font-size: 0.94rem;
+  }
+
+  .km-product-card-img-wrap {
+    aspect-ratio: 4 / 3 !important;
+    max-height: 220px;
+  }
+
+  .km-hero-cta-group {
+    width: 100%;
+    gap: 0.65rem !important;
+    margin-bottom: 1.75rem !important;
+  }
+  .km-hero-cta-group .btn {
+    width: 100%;
+    justify-content: center;
+    padding: 0.75rem 1.25rem !important;
+  }
+  .km-hero-stats-grid {
+    gap: 0.65rem !important;
+    padding-top: 1.25rem !important;
+  }
+  .km-hero-stat-value {
+    font-size: 1.18rem !important;
+  }
+  .km-hero-stat-label {
+    font-size: 0.68rem !important;
+    line-height: 1.3;
+  }
+  .km-hero-showcase-img {
+    height: 220px !important;
+  }
+  .km-hero-showcase-title {
+    font-size: 0.95rem !important;
+  }
+  .km-hero-showcase-price {
+    font-size: 1.12rem !important;
+  }
 }

@@ -443,7 +443,7 @@ export const B2BDashboardPage: React.FC<B2BDashboardPageProps> = ({
 
         {/* Dashboard Grid Layout */}
         <div
-          className="grid"
+          className="grid km-account-layout"
           style={{
             gridTemplateColumns: '280px 1fr',
             gap: '2rem',

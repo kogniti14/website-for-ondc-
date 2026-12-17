@@ -1486,7 +1486,7 @@ export const B2BAuthModal: React.FC<B2BAuthModalProps> = ({ onClose, onSuccess, 
                     />
                   </div>
 
-                  <div className="grid" style={{ gridTemplateColumns: 'repeat(3, 1fr)', gap: '0.75rem' }}>
+                  <div className="grid" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 150px), 1fr))', gap: '0.75rem' }}>
                     <div className="form-group">
                       <label className="form-label" style={{ color: '#CBD5E1' }}>City</label>
                       <input

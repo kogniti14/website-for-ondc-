@@ -358,7 +358,7 @@ export const GstInputCreditPage: React.FC<GstInputCreditPageProps> = ({
 
       <div className="container" style={{ maxWidth: '1100px', marginTop: '3rem' }}>
         {/* 3. Two Column Section: Interactive GST Calculator & ITC Checklist */}
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: '2rem', marginBottom: '3rem' }}>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 280px), 1fr))', gap: '2rem', marginBottom: '3rem' }}>
           {/* Card A: Interactive GST & ITC Savings Calculator */}
           <div
             style={{
@@ -410,7 +410,7 @@ export const GstInputCreditPage: React.FC<GstInputCreditPageProps> = ({
               <label style={{ display: 'block', fontSize: '0.85rem', fontWeight: 600, color: '#334155', marginBottom: '0.4rem' }}>
                 Supply Type & GST Applicability
               </label>
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem' }}>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 160px), 1fr))', gap: '0.75rem' }}>
                 <button
                   type="button"
                   onClick={() => setSupplyType('intra')}

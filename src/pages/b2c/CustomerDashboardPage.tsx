@@ -67,7 +67,7 @@ export const CustomerDashboardPage: React.FC<CustomerDashboardPageProps> = ({
       </div>
 
       <div
-        className="grid"
+        className="grid km-account-layout"
         style={{
           gridTemplateColumns: '260px 1fr',
           gap: '2rem',
@@ -231,7 +231,7 @@ export const CustomerDashboardPage: React.FC<CustomerDashboardPageProps> = ({
                     <label className="form-label">Street Address</label>
                     <input type="text" value={newStreet} onChange={(e) => setNewStreet(e.target.value)} required className="form-input" />
                   </div>
-                  <div className="grid" style={{ gridTemplateColumns: 'repeat(3, 1fr)', gap: '0.75rem' }}>
+                  <div className="grid" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 150px), 1fr))', gap: '0.75rem' }}>
                     <div className="form-group">
                       <label className="form-label">City</label>
                       <input type="text" value={newCity} onChange={(e) => setNewCity(e.target.value)} required className="form-input" />

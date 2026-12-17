@@ -160,10 +160,10 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
             borderRadius: '20px',
             boxShadow: '0 4px 24px rgba(0,0,0,0.06)',
             border: '1px solid #E2E8F0',
-            padding: '2rem',
+            padding: '1.25rem',
             display: 'grid',
-            gridTemplateColumns: 'repeat(auto-fit, minmax(340px, 1fr))',
-            gap: '2.5rem',
+            gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 280px), 1fr))',
+            gap: '2rem',
             marginBottom: '2rem',
           }}
         >

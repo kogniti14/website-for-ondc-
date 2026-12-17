@@ -187,6 +187,7 @@ export const Navbar: React.FC<NavbarProps> = ({
             />
             <div>
               <div
+                className="km-brand-name-text"
                 style={{
                   fontFamily: 'var(--font-heading)',
                   fontWeight: 800,
@@ -200,6 +201,7 @@ export const Navbar: React.FC<NavbarProps> = ({
               >
                 KOGNITI MINDS
                 <span
+                  className="km-brand-pvt-tag"
                   style={{
                     fontSize: '0.62rem',
                     background: 'var(--km-light-cyan)',
@@ -269,7 +271,7 @@ export const Navbar: React.FC<NavbarProps> = ({
             {/* Mobile Search Button */}
             <button
               onClick={() => handleNavClick('search', '/search')}
-              className="km-action-btn-icon hide-on-desktop"
+              className="km-action-btn-icon hide-on-desktop km-mobile-search-btn-icon"
               title="Search Products"
               aria-label="Search"
             >
@@ -542,6 +544,35 @@ export const Navbar: React.FC<NavbarProps> = ({
           </div>
         </div>
       </div>
+
+      {/* Dedicated Mobile Search Strip (Visible <= 768px for 1-Tap Product & E-Book Search) */}
+      <form onSubmit={handleSearchSubmit} className="km-mobile-search-strip" role="search">
+        <div className="km-header-search-wrapper">
+          <Search
+            size={15}
+            style={{
+              position: 'absolute',
+              left: '12px',
+              color: '#94A3B8',
+              pointerEvents: 'none',
+            }}
+          />
+          <input
+            type="text"
+            placeholder="Search sustainable paper, notebooks, e-books..."
+            value={search}
+            onChange={(e) => {
+              setSearch(e.target.value);
+              if (onSearchQuery) onSearchQuery(e.target.value);
+            }}
+            className="km-header-search-input"
+            aria-label="Search products on mobile"
+          />
+          <button type="submit" className="km-header-search-btn" aria-label="Search">
+            Search
+          </button>
+        </div>
+      </form>
 
       {/* Tier 3: Secondary Navigation Bar (Exact 11 Items in Order) */}
       <nav className="km-subnav-bar" aria-label="Main Navigation">

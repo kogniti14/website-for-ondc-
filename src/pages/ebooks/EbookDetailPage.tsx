@@ -187,7 +187,7 @@ export const EbookDetailPage: React.FC<EbookDetailPageProps> = ({
             boxShadow: '0 10px 30px rgba(15, 23, 42, 0.05)',
           }}
         >
-          <div className="grid" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: '2.5rem', alignItems: 'start' }}>
+          <div className="grid" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 280px), 1fr))', gap: '2rem', alignItems: 'start' }}>
             {/* Left: Cover & Quick Preview */}
             <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', background: '#FAF5F8', borderRadius: '16px', padding: '2rem', border: '1px solid rgba(91, 44, 72, 0.12)' }}>
               <img
@@ -385,7 +385,7 @@ export const EbookDetailPage: React.FC<EbookDetailPageProps> = ({
           </div>
 
           {/* Detailed Description & Table of Contents */}
-          <div className="grid" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: '2rem', marginTop: '2.5rem', paddingTop: '2rem', borderTop: '1px solid #E2E8F0' }}>
+          <div className="grid" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 280px), 1fr))', gap: '2rem', marginTop: '2.5rem', paddingTop: '2rem', borderTop: '1px solid #E2E8F0' }}>
             <div>
               <h2 style={{ fontSize: '1.3rem', fontWeight: 800, color: '#0B2348', marginBottom: '0.85rem' }}>
                 About This Publication
@@ -426,7 +426,7 @@ export const EbookDetailPage: React.FC<EbookDetailPageProps> = ({
             marginTop: '2rem',
           }}
         >
-          <div className="grid" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: '2rem' }}>
+          <div className="grid" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 280px), 1fr))', gap: '2rem' }}>
             <div>
               <h2 style={{ fontSize: '1.35rem', fontWeight: 800, color: '#0B2348', marginBottom: '1rem' }}>
                 Reader Ratings &amp; Reviews ({reviews.length})
@@ -472,7 +472,7 @@ export const EbookDetailPage: React.FC<EbookDetailPageProps> = ({
                   {revNotice}
                 </div>
               )}
-              <div className="grid" style={{ gridTemplateColumns: '1fr 1fr', gap: '0.65rem', marginBottom: '0.75rem' }}>
+              <div className="grid" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 190px), 1fr))', gap: '0.65rem', marginBottom: '0.75rem' }}>
                 <div>
                   <label className="form-label">Your Name *</label>
                   <input type="text" className="form-input" value={revName} onChange={(e) => setRevName(e.target.value)} required />

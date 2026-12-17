@@ -65,6 +65,7 @@ export const HomePage: React.FC<HomePageProps> = ({
     <div>
       {/* 1. Hero Section */}
       <section
+        className="km-hero-section"
         style={{
           position: 'relative',
           background: 'linear-gradient(135deg, #0A0F1D 0%, #172554 50%, #0F172A 100%)',
@@ -174,7 +175,7 @@ export const HomePage: React.FC<HomePageProps> = ({
               </div>
 
               {/* CTA Buttons */}
-              <div className="flex items-center gap-4 flex-wrap" style={{ marginBottom: '2.5rem' }}>
+              <div className="flex items-center gap-4 flex-wrap km-hero-cta-group" style={{ marginBottom: '2.5rem' }}>
                 <button
                   onClick={() => {
                     if (onNavigateToShop) onNavigateToShop();
@@ -208,6 +209,7 @@ export const HomePage: React.FC<HomePageProps> = ({
 
               {/* Key Trust Metrics */}
               <div
+                className="km-hero-stats-grid"
                 style={{
                   display: 'grid',
                   gridTemplateColumns: 'repeat(3, 1fr)',
@@ -217,18 +219,18 @@ export const HomePage: React.FC<HomePageProps> = ({
                 }}
               >
                 <div>
-                  <div style={{ fontSize: '1.65rem', fontWeight: 800, color: '#FFFFFF', lineHeight: 1.2 }}>
+                  <div className="km-hero-stat-value" style={{ fontSize: '1.65rem', fontWeight: 800, color: '#FFFFFF', lineHeight: 1.2 }}>
                     {deliveredUnits.toLocaleString()}+
                   </div>
-                  <div style={{ fontSize: '0.78rem', color: '#94A3B8', marginTop: '0.25rem' }}>Units Delivered Pan-India</div>
+                  <div className="km-hero-stat-label" style={{ fontSize: '0.78rem', color: '#94A3B8', marginTop: '0.25rem' }}>Units Delivered Pan-India</div>
                 </div>
                 <div>
-                  <div style={{ fontSize: '1.65rem', fontWeight: 800, color: '#34D399', lineHeight: 1.2 }}>100%</div>
-                  <div style={{ fontSize: '0.78rem', color: '#94A3B8', marginTop: '0.25rem' }}>GST Input Tax Credit</div>
+                  <div className="km-hero-stat-value" style={{ fontSize: '1.65rem', fontWeight: 800, color: '#34D399', lineHeight: 1.2 }}>100%</div>
+                  <div className="km-hero-stat-label" style={{ fontSize: '0.78rem', color: '#94A3B8', marginTop: '0.25rem' }}>GST Input Tax Credit</div>
                 </div>
                 <div>
-                  <div style={{ fontSize: '1.65rem', fontWeight: 800, color: '#FBBF24', lineHeight: 1.2 }}>4.8 ★</div>
-                  <div style={{ fontSize: '0.78rem', color: '#94A3B8', marginTop: '0.25rem' }}>Consumer & B2B Rating</div>
+                  <div className="km-hero-stat-value" style={{ fontSize: '1.65rem', fontWeight: 800, color: '#FBBF24', lineHeight: 1.2 }}>4.8 ★</div>
+                  <div className="km-hero-stat-label" style={{ fontSize: '0.78rem', color: '#94A3B8', marginTop: '0.25rem' }}>Consumer & B2B Rating</div>
                 </div>
               </div>
             </div>
@@ -252,9 +254,11 @@ export const HomePage: React.FC<HomePageProps> = ({
                     'https://images.unsplash.com/photo-1586075010923-2dd4570fb338?auto=format&fit=crop&w=1200&q=80'
                   }
                   alt={siteMedia?.heroBannerAlt || 'Kogniti Minds Flagship Sustainable Agro-Waste Paper'}
+                  className="km-hero-showcase-img"
                   style={{ width: '100%', height: '340px', objectFit: 'cover' }}
                 />
                 <div
+                  className="km-hero-showcase-overlay"
                   style={{
                     position: 'absolute',
                     bottom: 0,
@@ -272,7 +276,7 @@ export const HomePage: React.FC<HomePageProps> = ({
                         </span>
                       )}
                       {(siteMedia?.heroCardTitle ?? 'Kogniti AgroPrint 75 GSM Sustainable Paper').trim() !== '' && (
-                        <h4 style={{ color: '#FFFFFF', fontSize: '1.1rem', fontWeight: 700 }}>
+                        <h4 className="km-hero-showcase-title" style={{ color: '#FFFFFF', fontSize: '1.1rem', fontWeight: 700 }}>
                           {siteMedia?.heroCardTitle ?? 'Kogniti AgroPrint 75 GSM Sustainable Paper'}
                         </h4>
                       )}
@@ -284,7 +288,7 @@ export const HomePage: React.FC<HomePageProps> = ({
                     </div>
                     <div style={{ textAlign: 'right', flexShrink: 0 }}>
                       {(siteMedia?.heroCardPrice ?? '₹289*').trim() !== '' && (
-                        <div style={{ fontSize: '1.3rem', fontWeight: 800, color: '#38BDF8' }}>
+                        <div className="km-hero-showcase-price" style={{ fontSize: '1.3rem', fontWeight: 800, color: '#38BDF8' }}>
                           {siteMedia?.heroCardPrice ?? '₹289*'}
                         </div>
                       )}
@@ -306,6 +310,7 @@ export const HomePage: React.FC<HomePageProps> = ({
               {/* Floating Stat Badge */}
               {siteMedia?.heroFloatingBadgeVisible !== false && (
                 <div
+                  className="km-hero-floating-badge"
                   style={{
                     position: 'absolute',
                     top: '-15px',
@@ -322,6 +327,7 @@ export const HomePage: React.FC<HomePageProps> = ({
                   }}
                 >
                   <div
+                    className="km-hero-floating-badge-icon"
                     style={{
                       width: '38px',
                       height: '38px',
@@ -336,10 +342,10 @@ export const HomePage: React.FC<HomePageProps> = ({
                     <CheckCircle2 size={20} />
                   </div>
                   <div>
-                    <div style={{ fontSize: '0.85rem', fontWeight: 800, color: '#FFFFFF' }}>
+                    <div className="km-hero-floating-badge-title" style={{ fontSize: '0.85rem', fontWeight: 800, color: '#FFFFFF' }}>
                       {siteMedia?.heroFloatingBadgeTitle ?? 'GST Compliant Invoicing'}
                     </div>
-                    <div style={{ fontSize: '0.72rem', color: '#94A3B8' }}>
+                    <div className="km-hero-floating-badge-sub" style={{ fontSize: '0.72rem', color: '#94A3B8' }}>
                       {siteMedia?.heroFloatingBadgeSubtitle ?? 'Automatic 18% Input Tax Benefit'}
                     </div>
                   </div>
@@ -450,6 +456,7 @@ export const HomePage: React.FC<HomePageProps> = ({
             </div>
           )}
           <div
+            className="km-assurance-row"
             style={{
               display: 'flex',
               alignItems: 'center',
@@ -493,10 +500,10 @@ export const HomePage: React.FC<HomePageProps> = ({
 
 
       {/* 2. Shop Now Direct Shopping Callout */}
-      <section style={{ padding: '3rem 0 4rem' }}>
+      <section className="km-section-compact" style={{ padding: '3rem 0 4rem' }}>
         <div className="container">
           <div
-            className="card"
+            className="card km-callout-card"
             style={{
               background: 'linear-gradient(135deg, #0F172A 0%, #1E293B 100%)',
               color: '#FFFFFF',
@@ -546,6 +553,7 @@ export const HomePage: React.FC<HomePageProps> = ({
 
       {/* 3. Dedicated B2B Promotional Bridge Section */}
       <section
+        className="km-section-compact"
         style={{
           background: 'linear-gradient(135deg, #0A0F1D 0%, #1E293B 100%)',
           color: '#FFFFFF',
@@ -722,6 +730,7 @@ export const HomePage: React.FC<HomePageProps> = ({
 
             {/* Right Interactive Quotation Preview Card */}
             <div
+              className="km-rfq-sim-card"
               style={{
                 background: 'rgba(15, 23, 42, 0.85)',
                 border: '1.5px solid rgba(255, 255, 255, 0.15)',
@@ -814,7 +823,7 @@ export const HomePage: React.FC<HomePageProps> = ({
       </section>
 
       {/* 4. Why Choose Kogniti Minds */}
-      <section style={{ padding: '4rem 0', backgroundColor: '#F1F5F9' }}>
+      <section className="km-section-compact" style={{ padding: '4rem 0', backgroundColor: '#F1F5F9' }}>
         <div className="container">
           <div style={{ textAlign: 'center', maxWidth: '650px', margin: '0 auto 3rem' }}>
             <span className="badge badge-blue" style={{ marginBottom: '0.4rem' }}>
