@@ -1047,6 +1047,30 @@ function finalizePaidEbookOrder($orderId, $paymentData) {
         $orders[$targetIdx]['emailSentAt'] = !empty($emailRes['sent']) ? $nowIso : null;
         writeCollection('ebook_orders', $orders, false);
 
+        // Dispatch Admin Sale Alert (Email + Automated WhatsApp) for E-Book Purchase
+        $alertLibPath = __DIR__ . '/order-alert-lib.php';
+        if (file_exists($alertLibPath)) {
+            require_once $alertLibPath;
+            $itemParts = [];
+            foreach ($itemsForOrder as $it) {
+                $itemParts[] = (($it['quantity'] ?? 1) . 'x ' . ($it['title'] ?? 'E-Book'));
+            }
+            $custCity = trim((string)($order['billingAddress']['city'] ?? '')) . (!empty($order['billingAddress']['state']) ? ', ' . $order['billingAddress']['state'] : '');
+            dispatchOrderSaleAlerts([
+                'orderId' => $order['id'],
+                'orderNumber' => $order['orderNumber'],
+                'orderType' => 'ebook',
+                'customerName' => $order['customerName'] ?? 'Customer',
+                'customerEmail' => $order['customerEmail'] ?? '',
+                'customerPhone' => $order['customerPhone'] ?? '',
+                'totalAmount' => (float)($order['grandTotal'] ?? 0),
+                'itemsSummary' => implode(', ', $itemParts) ?: 'Digital E-Book PDF',
+                'paymentId' => $order['razorpayPaymentId'] ?? '',
+                'invoiceNumber' => $invoiceNumber,
+                'shippingCity' => $custCity,
+            ], false);
+        }
+
         return [
             'success' => true,
             'alreadyProcessed' => false,

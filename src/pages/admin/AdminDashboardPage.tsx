@@ -72,6 +72,7 @@ import { TestimonialManagement } from '../../components/admin/TestimonialManagem
 import { CompanyMasterManagement } from '../../components/admin/CompanyMasterManagement';
 import { EbookManagement } from '../../components/admin/EbookManagement';
 import { SupportTicketManagement } from '../../components/admin/SupportTicketManagement';
+import { OrderAlertSettingsPanel } from '../../components/admin/OrderAlertSettingsPanel';
 import { supportTicketService } from '../../services/supportTicketService';
 import { certificationService } from '../../services/certificationService';
 import { testimonialService } from '../../services/testimonialService';
@@ -113,13 +114,14 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
   const { currentAdminUser, isSuperAdmin, logout } = useAuth();
 
   const [activeTab, setActiveTab] = useState<
-    'overview' | 'products' | 'ebooks' | 'support_tickets' | 'categories' | 'b2c_orders' | 'b2b_orders' | 'verification' | 'rfqs' | 'coupons' | 'approvals' | 'credentials' | 'media' | 'razorpay' | 'gallery' | 'gallery_categories' | 'certifications' | 'cert_categories' | 'policies' | 'ondc' | 'testimonials' | 'company_master' | 'cancellations' | 'maintenance'
+    'overview' | 'products' | 'ebooks' | 'support_tickets' | 'order_alerts' | 'categories' | 'b2c_orders' | 'b2b_orders' | 'verification' | 'rfqs' | 'coupons' | 'approvals' | 'credentials' | 'media' | 'razorpay' | 'gallery' | 'gallery_categories' | 'certifications' | 'cert_categories' | 'policies' | 'ondc' | 'testimonials' | 'company_master' | 'cancellations' | 'maintenance'
   >(() => {
     if (typeof window !== 'undefined') {
       const p = window.location.pathname.toLowerCase();
       if (p.startsWith('/admin/ondc')) return 'ondc';
       if (p.startsWith('/admin/ebooks')) return 'ebooks';
       if (p.startsWith('/admin/support')) return 'support_tickets';
+      if (p.startsWith('/admin/alerts')) return 'order_alerts';
       if (p.startsWith('/admin/maintenance')) return 'maintenance';
       if (p.startsWith('/admin/company-master') || p.startsWith('/admin/company_master')) return 'company_master';
       if (p.startsWith('/admin/cancellations')) return 'cancellations';
@@ -3283,6 +3285,43 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
               </span>
             </button>
             <button
+              onClick={() => setActiveTab('order_alerts')}
+              data-tab="order_alerts"
+              data-active={activeTab === 'order_alerts'}
+              className="admin-nav-item"
+              style={{
+                padding: '0.5rem 0.2rem',
+                color: activeTab === 'order_alerts' ? '#059669' : 'var(--slate-600)',
+                borderBottom: activeTab === 'order_alerts' ? '2px solid #059669' : '2px solid transparent',
+                display: 'flex',
+                alignItems: 'center',
+                gap: '0.4rem',
+                fontSize: '0.9rem',
+                fontWeight: activeTab === 'order_alerts' ? 700 : 600,
+                background: 'transparent',
+                border: 'none',
+                borderBottomStyle: 'solid',
+                borderBottomWidth: '2px',
+                borderBottomColor: activeTab === 'order_alerts' ? '#059669' : 'transparent',
+                cursor: 'pointer',
+              }}
+            >
+              <Mail size={16} /> Order Alerts
+              <span
+                style={{
+                  backgroundColor: '#DCFCE7',
+                  color: '#15803D',
+                  fontSize: '0.62rem',
+                  fontWeight: 800,
+                  padding: '0.1rem 0.4rem',
+                  borderRadius: '4px',
+                  textTransform: 'uppercase',
+                }}
+              >
+                Email &amp; WA
+              </span>
+            </button>
+            <button
               onClick={() => setActiveTab('maintenance')}
               data-tab="maintenance"
               data-active={activeTab === 'maintenance'}
@@ -3355,6 +3394,13 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
         {activeTab === 'support_tickets' && (
           <SupportTicketManagement
             currentAdminName={currentAdminUser?.name || currentAdminUser?.userId || 'Admin Support Desk'}
+          />
+        )}
+
+        {/* Real-Time Order & E-Book Sale Alerts (Email + WhatsApp) */}
+        {activeTab === 'order_alerts' && (
+          <OrderAlertSettingsPanel
+            currentAdminName={currentAdminUser?.name || currentAdminUser?.userId || 'Admin'}
           />
         )}
 

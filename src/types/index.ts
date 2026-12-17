@@ -1137,3 +1137,47 @@ export interface SupportTicket {
   updatedAt: string;
   resolvedAt?: string;
 }
+
+export type WhatsAppProviderType = 'none' | 'callmebot' | 'meta_cloud' | 'twilio' | 'webhook';
+
+export interface OrderAlertSettings {
+  emailEnabled: boolean;
+  adminEmails: string[];
+  sendCustomerOrderEmail: boolean;
+  whatsappEnabled: boolean;
+  whatsappNumber: string;
+  whatsappProvider: WhatsAppProviderType;
+  callmebotApiKey?: string;
+  metaPhoneNumberId?: string;
+  metaAccessToken?: string;
+  metaTemplateName?: string;
+  metaTemplateLang?: string;
+  twilioAccountSid?: string;
+  twilioAuthToken?: string;
+  twilioFromNumber?: string;
+  webhookUrl?: string;
+  webhookSecret?: string;
+  updatedAt?: string;
+  updatedBy?: string;
+}
+
+export interface OrderAlertLog {
+  id: string;
+  orderId: string;
+  orderNumber: string;
+  orderType: 'b2c' | 'b2b' | 'ebook' | 'ondc';
+  customerName: string;
+  customerEmail?: string;
+  customerPhone?: string;
+  totalAmount: number;
+  itemsSummary: string;
+  paymentId?: string;
+  invoiceNumber?: string;
+  emailSent: boolean;
+  emailError?: string;
+  whatsappSent: boolean;
+  whatsappProvider?: WhatsAppProviderType;
+  whatsappError?: string;
+  whatsappPreviewText?: string;
+  createdAt: string;
+}

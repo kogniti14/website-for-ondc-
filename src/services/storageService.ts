@@ -58,6 +58,7 @@ import {
 import { db, isFirebaseConfigured } from './firebase';
 import { ref, set, remove, get } from 'firebase/database';
 import { getProductionApiUrl, getAdminAuthHeaders, getAdminQueryParam, isLocalhost } from './apiConfig';
+import { orderAlertService } from './orderAlertService';
 
 const KEYS = {
   PRODUCTS: 'km_products_v2',
@@ -1209,6 +1210,27 @@ class StorageService {
       if (Array.isArray(order.items)) {
         this.decrementProductInventory(order.items.map((it) => ({ productId: it.productId, quantity: it.quantity })));
       }
+      // Dispatch real-time Admin Email + Automated WhatsApp alert
+      if (typeof window !== 'undefined') {
+        const itemsSummary = Array.isArray(order.items)
+          ? order.items.map((it) => `${it.quantity}x ${it.productName}`).join(', ')
+          : 'B2C Order Items';
+        const shippingCity = [order.shippingAddress?.city, order.shippingAddress?.state].filter(Boolean).join(', ');
+        orderAlertService
+          .notifyOrderPlaced({
+            orderId: order.id,
+            orderNumber: order.orderNumber || order.id,
+            orderType: 'b2c',
+            customerName: order.customerName,
+            customerEmail: order.customerEmail,
+            customerPhone: order.customerPhone,
+            totalAmount: Number(order.total || 0),
+            itemsSummary,
+            paymentId: order.paymentDetails?.transactionId || '',
+            shippingCity,
+          })
+          .catch(() => {});
+      }
     }
     this.setItem(KEYS.B2C_ORDERS, orders);
     this.syncServer('b2c_orders', order).catch(() => {});
@@ -1349,6 +1371,27 @@ class StorageService {
       // Deduct actual product inventory upon successful B2B order placement (Req 72)
       if (Array.isArray(order.items)) {
         this.decrementProductInventory(order.items.map((it) => ({ productId: it.productId, quantity: it.quantity })));
+      }
+      // Dispatch real-time Admin Email + Automated WhatsApp alert
+      if (typeof window !== 'undefined') {
+        const itemsSummary = Array.isArray(order.items)
+          ? order.items.map((it) => `${it.quantity}x ${it.productName}`).join(', ')
+          : 'B2B Wholesale Order Items';
+        const shippingCity = [order.shippingAddress?.city, order.shippingAddress?.state].filter(Boolean).join(', ');
+        orderAlertService
+          .notifyOrderPlaced({
+            orderId: order.id,
+            orderNumber: order.orderNumber || order.id,
+            orderType: 'b2b',
+            customerName: order.businessName || order.billingAddress?.fullName || 'B2B Client',
+            customerEmail: (order as any).customerEmail || '',
+            customerPhone: order.billingAddress?.phone || order.shippingAddress?.phone || '',
+            totalAmount: Number(order.grandTotal || 0),
+            itemsSummary,
+            paymentId: (order as any).paymentDetails?.transactionId || '',
+            shippingCity,
+          })
+          .catch(() => {});
       }
     }
     this.setItem(KEYS.B2B_ORDERS, orders);

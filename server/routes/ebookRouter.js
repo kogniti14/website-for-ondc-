@@ -9,6 +9,7 @@ import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { persistentStore } from '../storage/persistentStore.js';
+import { dispatchOrderSaleAlertsNode } from './orderAlertRouter.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -542,6 +543,23 @@ const finalizePaidEbookOrder = async (orderId, paymentData, baseSite = 'https://
     updatedOrder.emailSent = emailRes.sent;
     orders[idx] = updatedOrder;
     persistentStore.replaceAll('ebook_orders', orders);
+
+    // Trigger Admin E-Book Sale Alert (Email + WhatsApp)
+    try {
+      const itemSummary = itemsForOrder.map((it) => `${it.quantity || 1}x ${it.title || 'E-Book'}`).join(', ') || 'Digital E-Book PDF';
+      await dispatchOrderSaleAlertsNode({
+        orderId: order.id,
+        orderNumber: order.orderNumber,
+        orderType: 'ebook',
+        customerName: order.customerName || 'Customer',
+        customerEmail: order.customerEmail || '',
+        customerPhone: order.customerPhone || '',
+        totalAmount: Number(order.grandTotal || 0),
+        itemsSummary: itemSummary,
+        paymentId: order.razorpayPaymentId || '',
+        invoiceNumber,
+      }, false);
+    } catch {}
 
     return { success: true, alreadyProcessed: false, order: updatedOrder, invoice: invoiceRecord, emailSent: emailRes.sent };
   });

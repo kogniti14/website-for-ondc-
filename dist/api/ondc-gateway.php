@@ -2107,6 +2107,29 @@ switch ($requestAction) {
         ];
         @file_put_contents($ordersFile, json_encode($orders, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES), LOCK_EX);
 
+        // Notify Admin on Email & WhatsApp for confirmed ONDC Order
+        $alertLib = __DIR__ . '/order-alert-lib.php';
+        if (file_exists($alertLib)) {
+            require_once $alertLib;
+            $ondcTotal = (float)($quote['price']['value'] ?? 0);
+            $ondcItems = [];
+            foreach ($items as $it) {
+                $ondcItems[] = (($it['quantity']['count'] ?? 1) . 'x ' . ($it['descriptor']['name'] ?? ($it['id'] ?? 'Product')));
+            }
+            @dispatchOrderSaleAlerts([
+                'orderId' => $orderId,
+                'orderNumber' => $orderId,
+                'orderType' => 'ondc',
+                'customerName' => $billing['name'] ?? 'ONDC Buyer',
+                'customerEmail' => $billing['email'] ?? '',
+                'customerPhone' => $billing['phone'] ?? '',
+                'totalAmount' => $ondcTotal,
+                'itemsSummary' => implode(', ', $ondcItems) ?: 'ONDC Network Order',
+                'paymentId' => $paymentObj['params']['transaction_id'] ?? ($context['transaction_id'] ?? ''),
+                'shippingCity' => trim((string)($billing['address']['city'] ?? '')) . (!empty($billing['address']['state']) ? ', ' . $billing['address']['state'] : ''),
+            ], false);
+        }
+
         if (!$sessionData || !is_array($sessionData)) {
             $sessionData = [];
         }
