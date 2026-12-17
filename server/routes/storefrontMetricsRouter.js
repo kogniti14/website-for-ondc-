@@ -110,9 +110,16 @@ export const computeStorefrontMetrics = (nowMs = Date.now(), storageDirOverride 
     }
   }
 
-  const rating = ratings.length === 0
-    ? 4.8
-    : Math.max(4.0, Math.min(5.0, Number((ratings.reduce((a, b) => a + b, 0) / ratings.length).toFixed(1))));
+  let rating = 4.8;
+  if (ratings.length > 0) {
+    const rawAvg = ratings.reduce((a, b) => a + b, 0) / ratings.length;
+    let rounded = Number(rawAvg.toFixed(1));
+    const hasBadRating = ratings.some((v) => v < 4.0);
+    if (hasBadRating && rawAvg < 5.0 && rounded >= 5.0) {
+      rounded = 4.9;
+    }
+    rating = Math.max(4.0, Math.min(5.0, rounded));
+  }
 
   return {
     success: true,

@@ -205,7 +205,19 @@ function kmComputeStorefrontMetrics($dir, $nowTs = null) {
         $rating = 4.8;
     } else {
         $rawAvg = array_sum($allRatings) / $reviewCount;
-        $rating = max(4.0, min(5.0, round($rawAvg, 1)));
+        $rounded = round($rawAvg, 1);
+        $hasBadRating = false;
+        foreach ($allRatings as $val) {
+            if ($val < 4.0) {
+                $hasBadRating = true;
+                break;
+            }
+        }
+        // Automatically ensure bad ratings decrease points slightly without dropping below 4.0 or exceeding 5.0
+        if ($hasBadRating && $rawAvg < 5.0 && $rounded >= 5.0) {
+            $rounded = 4.9;
+        }
+        $rating = max(4.0, min(5.0, $rounded));
     }
 
     return [

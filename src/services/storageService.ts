@@ -533,8 +533,13 @@ class StorageService {
     if (ratings.length === 0) {
       return { rating: 4.8, reviewCount: 0 };
     }
-    const avg = ratings.reduce((s, v) => s + v, 0) / ratings.length;
-    const clamped = Math.max(4.0, Math.min(5.0, Number(avg.toFixed(1))));
+    const rawAvg = ratings.reduce((s, v) => s + v, 0) / ratings.length;
+    let rounded = Number(rawAvg.toFixed(1));
+    const hasBadRating = ratings.some((v) => v < 4.0);
+    if (hasBadRating && rawAvg < 5.0 && rounded >= 5.0) {
+      rounded = 4.9;
+    }
+    const clamped = Math.max(4.0, Math.min(5.0, rounded));
     return { rating: clamped, reviewCount: ratings.length };
   }
 
@@ -584,7 +589,8 @@ class StorageService {
       const stock = typeof p.stock === 'number' ? Math.max(0, p.stock) : (typeof mock?.stock === 'number' ? mock.stock : 100);
       const status = p.stockStatus || (stock > 50 ? 'in_stock' : stock > 0 ? 'limited_stock' : 'out_of_stock');
       const mode = p.stockStatusMode || 'manual';
-      const rating = typeof p.rating === 'number' && !isNaN(p.rating) ? p.rating : (mock?.rating ?? 4.9);
+      const rawProdRating = typeof p.rating === 'number' && !isNaN(p.rating) ? p.rating : (mock?.rating ?? 4.9);
+      const rating = Math.max(4.0, Math.min(5.0, Number(rawProdRating.toFixed(1))));
       const reviewCount = typeof p.reviewCount === 'number' && !isNaN(p.reviewCount) ? p.reviewCount : (mock?.reviewCount ?? 128);
       const category = p.category || (p as any).categoryName || mock?.category || 'Sustainable & Agri-Waste-Based Paper';
       const images = Array.isArray(p.images) && p.images.length > 0 ? p.images : (mock?.images || ['https://images.unsplash.com/photo-1586075010923-2dd4570fb338?auto=format&fit=crop&w=1000&q=80']);

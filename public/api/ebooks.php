@@ -1962,8 +1962,12 @@ if ($method === 'POST' && $action === 'submit-review') {
         $books = readCollection('ebooks', false);
         if (isset($books[$bookIdx])) {
             if (count($approved) > 0) {
-                $sum = array_sum(array_map(function($r) { return (int)$r['rating']; }, $approved));
-                $books[$bookIdx]['rating'] = round($sum / count($approved), 1);
+                $vals = array_map(function($r) { return max(1.0, min(5.0, (float)($r['rating'] ?? 5))); }, $approved);
+                $rawAvg = array_sum($vals) / count($vals);
+                $rounded = round($rawAvg, 1);
+                $hasBad = count(array_filter($vals, function($v) { return $v < 4.0; })) > 0;
+                if ($hasBad && $rawAvg < 5.0 && $rounded >= 5.0) $rounded = 4.9;
+                $books[$bookIdx]['rating'] = max(4.0, min(5.0, $rounded));
                 $books[$bookIdx]['reviewCount'] = count($approved);
             }
             writeCollection('ebooks', $books, false);
@@ -2500,9 +2504,16 @@ if ($method === 'POST' && $action === 'admin-moderate-review') {
             foreach ($books as $bIdx => $b) {
                 if (($b['id'] ?? '') === $affectedBookId) {
                     $books[$bIdx]['reviewCount'] = count($approved);
-                    $books[$bIdx]['rating'] = count($approved) > 0
-                        ? round(array_sum(array_map(function($r) { return (int)$r['rating']; }, $approved)) / count($approved), 1)
-                        : 5.0;
+                    if (count($approved) > 0) {
+                        $vals = array_map(function($r) { return max(1.0, min(5.0, (float)($r['rating'] ?? 5))); }, $approved);
+                        $rawAvg = array_sum($vals) / count($vals);
+                        $rounded = round($rawAvg, 1);
+                        $hasBad = count(array_filter($vals, function($v) { return $v < 4.0; })) > 0;
+                        if ($hasBad && $rawAvg < 5.0 && $rounded >= 5.0) $rounded = 4.9;
+                        $books[$bIdx]['rating'] = max(4.0, min(5.0, $rounded));
+                    } else {
+                        $books[$bIdx]['rating'] = 5.0;
+                    }
                     writeCollection('ebooks', $books, false);
                     break;
                 }

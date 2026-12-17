@@ -273,7 +273,7 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
                 }}
               >
                 <Star size={14} fill="#854D0E" />
-                <span>{product.rating || 4.9}</span>
+                <span>{Math.max(4.0, Math.min(5.0, Number(product.rating || 4.9))).toFixed(1).replace(/\.0$/, '.0')}</span>
               </div>
               <span style={{ fontSize: '0.85rem', color: '#64748B' }}>
                 ({product.reviewCount || 128} verified reviews)

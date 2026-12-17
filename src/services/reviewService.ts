@@ -661,13 +661,22 @@ class ReviewService {
     }
 
     let sum = 0;
+    let hasBadRating = false;
     for (const r of reviews) {
-      const star = Math.min(5, Math.max(1, Math.round(r.rating)));
+      const clampedVal = Math.min(5, Math.max(1, Number(r.rating) || 5));
+      const star = Math.round(clampedVal);
       distribution[star] = (distribution[star] || 0) + 1;
-      sum += r.rating;
+      if (clampedVal < 4.0) hasBadRating = true;
+      sum += clampedVal;
     }
 
-    const averageRating = Number((sum / reviews.length).toFixed(1));
+    const rawAvg = sum / reviews.length;
+    let rounded = Number(rawAvg.toFixed(1));
+    if (hasBadRating && rawAvg < 5.0 && rounded >= 5.0) {
+      rounded = 4.9;
+    }
+    // Strictly clamp product rating between 4.0 and 5.0 stars
+    const averageRating = Math.max(4.0, Math.min(5.0, rounded));
     return {
       averageRating,
       totalReviews: reviews.length,
