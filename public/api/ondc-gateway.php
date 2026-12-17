@@ -532,6 +532,10 @@ if ($action === 'admin_logs' || $action === 'admin_inspect') {
                 $orders[$orderId]['status'] = $milestone['orderState'];
                 $orders[$orderId]['payload'] = $statusPayload['message']['order'];
                 $orders[$orderId]['updatedAt'] = $milestoneTs;
+                if (strtolower((string)$milestone['orderState']) === 'completed' && empty($orders[$orderId]['deliveredAt'])) {
+                    $orders[$orderId]['orderStatus'] = 'delivered';
+                    $orders[$orderId]['deliveredAt'] = $milestoneTs;
+                }
                 @file_put_contents($ordersFile, json_encode($orders, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES), LOCK_EX);
             }
         }

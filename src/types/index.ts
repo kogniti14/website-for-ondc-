@@ -257,6 +257,8 @@ export interface B2COrder {
   rejectedBy?: string;
   trackingNumber?: string;
   courierPartner?: 'Delhivery' | 'Blue Dart' | 'Shiprocket' | 'DTDC';
+  deliveredAt?: string;
+  updatedAt?: string;
   createdAt: string;
   ondcContext?: {
     transactionId: string;
@@ -359,6 +361,8 @@ export interface B2BOrder {
   rejectedBy?: string;
   trackingNumber?: string;
   courierPartner?: string;
+  deliveredAt?: string;
+  updatedAt?: string;
   createdAt: string;
   ondcContext?: {
     transactionId: string;

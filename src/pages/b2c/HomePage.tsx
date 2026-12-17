@@ -39,25 +39,69 @@ export const HomePage: React.FC<HomePageProps> = ({
   onNavigateToShop,
 }) => {
   const [deliveredUnits, setDeliveredUnits] = useState<number>(() => storageService.getDeliveredUnitsCount());
+  const [storeRating, setStoreRating] = useState<number>(() => storageService.getConsumerB2BRating().rating);
   const [siteMedia, setSiteMedia] = useState<SiteMedia>(() => storageService.getSiteMedia());
 
   useEffect(() => {
-    const updateUnits = () => {
+    const updateMetricsLocal = () => {
       setDeliveredUnits(storageService.getDeliveredUnitsCount());
+      setStoreRating(storageService.getConsumerB2BRating().rating);
     };
-    updateUnits();
-    const unsubOrders = dataSyncBus.subscribe('orders_updated', updateUnits);
-    const unsubB2C = dataSyncBus.subscribe('b2c_orders', updateUnits);
-    const unsubB2B = dataSyncBus.subscribe('b2b_orders', updateUnits);
+    const refreshFromServer = () => {
+      storageService.fetchLiveStorefrontMetrics().then((m) => {
+        if (m) {
+          setDeliveredUnits(m.deliveredUnits);
+          setStoreRating(Math.max(4.0, Math.min(5.0, m.rating)));
+        }
+      });
+    };
+
+    updateMetricsLocal();
+    refreshFromServer();
+
+    const unsubOrders = dataSyncBus.subscribe('orders_updated', () => {
+      updateMetricsLocal();
+      refreshFromServer();
+    });
+    const unsubB2C = dataSyncBus.subscribe('b2c_orders', () => {
+      updateMetricsLocal();
+      refreshFromServer();
+    });
+    const unsubB2B = dataSyncBus.subscribe('b2b_orders', () => {
+      updateMetricsLocal();
+      refreshFromServer();
+    });
+    const unsubReviews = dataSyncBus.subscribe('reviews', () => {
+      updateMetricsLocal();
+      refreshFromServer();
+    });
+    const unsubTestimonials = dataSyncBus.subscribe('testimonials', () => {
+      updateMetricsLocal();
+      refreshFromServer();
+    });
+    const unsubMetrics = dataSyncBus.subscribe('metrics_updated', (m: any) => {
+      if (m && typeof m.deliveredUnits === 'number') setDeliveredUnits(m.deliveredUnits);
+      if (m && typeof m.rating === 'number') setStoreRating(Math.max(4.0, Math.min(5.0, m.rating)));
+    });
     const unsubMedia = dataSyncBus.subscribe('site_media', (m) => {
       if (m) setSiteMedia(m);
     });
+
+    // Real-time background poll (updates 48h post-delivery rollovers & live ratings automatically)
+    const interval = setInterval(() => {
+      updateMetricsLocal();
+      refreshFromServer();
+    }, 30000);
 
     return () => {
       unsubOrders();
       unsubB2C();
       unsubB2B();
+      unsubReviews();
+      unsubTestimonials();
+      unsubMetrics();
       unsubMedia();
+      clearInterval(interval);
     };
   }, []);
 
@@ -229,8 +273,10 @@ export const HomePage: React.FC<HomePageProps> = ({
                   <div className="km-hero-stat-label" style={{ fontSize: '0.78rem', color: '#94A3B8', marginTop: '0.25rem' }}>GST Input Tax Credit</div>
                 </div>
                 <div>
-                  <div className="km-hero-stat-value" style={{ fontSize: '1.65rem', fontWeight: 800, color: '#FBBF24', lineHeight: 1.2 }}>4.8 ★</div>
-                  <div className="km-hero-stat-label" style={{ fontSize: '0.78rem', color: '#94A3B8', marginTop: '0.25rem' }}>Consumer & B2B Rating</div>
+                  <div className="km-hero-stat-value" style={{ fontSize: '1.65rem', fontWeight: 800, color: '#FBBF24', lineHeight: 1.2 }}>
+                    {Math.max(4.0, storeRating).toFixed(1)} ★
+                  </div>
+                  <div className="km-hero-stat-label" style={{ fontSize: '0.78rem', color: '#94A3B8', marginTop: '0.25rem' }}>Consumer &amp; B2B Rating</div>
                 </div>
               </div>
             </div>

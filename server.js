@@ -16,6 +16,7 @@ import { paymentRouter } from './server/routes/paymentRouter.js';
 import { ebookRouter } from './server/routes/ebookRouter.js';
 import { supportTicketRouter } from './server/routes/supportTicketRouter.js';
 import { orderAlertRouter } from './server/routes/orderAlertRouter.js';
+import { storefrontMetricsRouter } from './server/routes/storefrontMetricsRouter.js';
 import { persistentStore } from './server/storage/persistentStore.js';
 import logger from './server/logger.js';
 
@@ -253,6 +254,8 @@ app.use('/api/support-tickets', supportTicketRouter);
 app.use('/api/support-tickets.php', supportTicketRouter);
 app.use('/api/order-alerts', orderAlertRouter);
 app.use('/api/order-alerts.php', orderAlertRouter);
+app.use('/api/storefront-metrics', storefrontMetricsRouter);
+app.use('/api/storefront-metrics.php', storefrontMetricsRouter);
 app.post('/api/razorpay-webhook', (req, res, next) => {
   req.query.action = 'webhook';
   next();
