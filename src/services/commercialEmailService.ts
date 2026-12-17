@@ -129,17 +129,17 @@ class CommercialEmailService {
         subject: `[Proforma Invoice] ${payload.documentNumber} - ${cm.legal_name}`
       },
       tax_invoice: {
-        title: 'TAX INVOICE (Sec 31 CGST Act)',
+        title: 'GST TAX INVOICE',
         badgeColor: '#0D9488',
         subject: `[Tax Invoice] ${payload.documentNumber} from ${cm.legal_name}`
       },
       credit_note: {
-        title: 'CREDIT NOTE (Sec 34 CGST Act)',
+        title: 'GST CREDIT NOTE',
         badgeColor: '#DC2626',
         subject: `[Credit Note] ${payload.documentNumber} ref: ${payload.originalInvoiceNumber || 'INV'} - ${cm.legal_name}`
       },
       debit_note: {
-        title: 'DEBIT NOTE (Sec 34 CGST Act)',
+        title: 'GST DEBIT NOTE',
         badgeColor: '#D97706',
         subject: `[Debit Note] ${payload.documentNumber} ref: ${payload.originalInvoiceNumber || 'INV'} - ${cm.legal_name}`
       },

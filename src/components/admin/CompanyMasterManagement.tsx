@@ -815,7 +815,7 @@ export const CompanyMasterManagement: React.FC<CompanyMasterManagementProps> = (
                 }}
               >
                 <div>
-                  <div style={{ fontWeight: 700, fontSize: '0.88rem', color: '#0F172A' }}>Tax Invoice (Sec 31 CGST Act)</div>
+                  <div style={{ fontWeight: 700, fontSize: '0.88rem', color: '#0F172A' }}>GST Tax Invoice</div>
                   <div style={{ fontSize: '0.75rem', color: '#059669', fontWeight: 600 }}>Supplier GSTIN: 09AALCK4750F1ZC</div>
                 </div>
                 <button

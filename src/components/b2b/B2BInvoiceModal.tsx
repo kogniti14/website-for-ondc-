@@ -351,7 +351,7 @@ export const B2BInvoiceModal: React.FC<B2BInvoiceModalProps> = ({ order, onClose
                 TAX INVOICE
               </div>
               <div style={{ fontSize: '0.72rem', color: '#94A3B8', textTransform: 'uppercase' }}>
-                Under Section 31 of CGST Act, 2017
+                Verified Commercial GST Document
               </div>
             </div>
           </div>

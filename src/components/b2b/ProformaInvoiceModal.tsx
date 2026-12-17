@@ -325,7 +325,7 @@ export const ProformaInvoiceModal: React.FC<ProformaInvoiceModalProps> = ({
         >
           <AlertCircle size={15} className="text-amber-600 flex-shrink-0" />
           <span>
-            <strong>LEGAL NOTICE:</strong> This is an official <strong>PROFORMA INVOICE</strong> issued for advance remittance, purchase authorization, and customs/commercial clearance. It does <em>not</em> constitute a Tax Invoice under Section 31 of the CGST Act, 2017. Final Tax Invoice will be issued upon physical warehouse dispatch.
+            <strong>LEGAL NOTICE:</strong> This is an official <strong>PROFORMA INVOICE</strong> issued for advance remittance, purchase authorization, and customs/commercial clearance. It does <em>not</em> constitute a formal GST Tax Invoice. Final Tax Invoice will be issued upon physical warehouse dispatch.
           </span>
         </div>
 

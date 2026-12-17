@@ -313,7 +313,7 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({
             }),
             note: `Verified transaction of ₹${calculations.total.toLocaleString(
               'en-IN'
-            )} (Razorpay Payment ID: ${transactionId}). Section 31 Tax Invoice generated.`,
+            )} (Razorpay Payment ID: ${transactionId}). GST Tax Invoice generated.`,
           },
           {
             status: 'CONFIRMED',
@@ -647,7 +647,7 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({
               </div>
               <div style={{ color: 'var(--slate-600)', fontSize: '0.85rem', marginTop: '0.15rem' }}>
                 {isB2B
-                  ? 'You must be signed in with your registered corporate account to finalize orders at listed wholesale prices and claim Section 31 Input Tax Credit.'
+                  ? 'You must be signed in with your registered corporate account to finalize orders at listed wholesale prices and claim GST Input Tax Credit.'
                   : 'You must be signed in to your registered account to place and confirm this order.'}
               </div>
             </div>
@@ -778,7 +778,7 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({
                 >
                   <ShieldCheck size={16} className="text-amber-600 flex-shrink-0" />
                   <span>
-                    Statutory Section 31 Tax Invoice will be generated automatically upon payment for 100% Input Tax Credit claim.
+                    Official GST Tax Invoice will be generated automatically upon payment for Input Tax Credit claim.
                   </span>
                 </div>
               </div>
@@ -1407,7 +1407,7 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({
                   <ShieldCheck size={14} className="text-blue-600 flex-shrink-0" />
                   <span>
                     {isB2B
-                      ? 'DIRECT FROM MANUFACTURER | Section 31 Tax Invoice'
+                      ? 'DIRECT FROM MANUFACTURER | Official GST Tax Invoice'
                       : '100% GENUINE PRODUCTS | GST Invoice Available'}
                   </span>
                 </div>

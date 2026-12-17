@@ -335,7 +335,7 @@ export const EbookDetailPage: React.FC<EbookDetailPageProps> = ({
                 </div>
 
                 <div style={{ fontSize: '0.78rem', color: '#475569', marginTop: '0.45rem' }}>
-                  Taxable Value: ₹{taxInfo.taxableAmount.toLocaleString('en-IN', { minimumFractionDigits: 2 })} • GST: ₹{taxInfo.gstAmount.toLocaleString('en-IN', { minimumFractionDigits: 2 })} • Official Section 31 GST Tax Invoice issued automatically.
+                  Taxable Value: ₹{taxInfo.taxableAmount.toLocaleString('en-IN', { minimumFractionDigits: 2 })} • GST: ₹{taxInfo.gstAmount.toLocaleString('en-IN', { minimumFractionDigits: 2 })} • Official GST Tax Invoice issued automatically.
                 </div>
 
                 <div className="flex flex-wrap gap-3" style={{ marginTop: '1.1rem' }}>

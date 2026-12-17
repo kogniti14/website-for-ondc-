@@ -527,12 +527,36 @@ function pdfEsc($str) {
     return str_replace(['\\', '(', ')'], ['\\\\', '\\(', '\\)'], $ascii);
 }
 
+function pdfWrapLines($str, $maxChars = 60, $maxLines = 2) {
+    $clean = trim(preg_replace('/\s+/', ' ', (string)$str));
+    if ($clean === '') return [''];
+    $words = explode(' ', $clean);
+    $lines = [];
+    $current = '';
+    foreach ($words as $w) {
+        if ($current === '') {
+            $current = substr($w, 0, $maxChars);
+        } elseif (strlen($current) + 1 + strlen($w) <= $maxChars) {
+            $current .= ' ' . $w;
+        } else {
+            $lines[] = $current;
+            $current = substr($w, 0, $maxChars);
+            if (count($lines) >= $maxLines - 1) break;
+        }
+    }
+    if ($current !== '' && count($lines) < $maxLines) {
+        $lines[] = $current;
+    }
+    if (empty($lines)) $lines[] = '';
+    return array_slice($lines, 0, $maxLines);
+}
+
 function generateGstInvoicePdf($invoice, $isCreditNote = false) {
     $company = $invoice['sellerDetails'] ?? getCompanyDetails();
     $cust = $invoice['customerDetails'] ?? [];
     $addr = $invoice['billingAddress'] ?? [];
 
-    $docTitle = $isCreditNote ? 'GST CREDIT NOTE (SECTION 34 CGST ACT)' : 'TAX INVOICE (SECTION 31 CGST ACT)';
+    $docTitle = $isCreditNote ? 'GST CREDIT NOTE' : 'GST TAX INVOICE';
     $docNo = $isCreditNote ? ($invoice['creditNoteNumber'] ?? ('CN-' . $invoice['invoiceNumber'])) : $invoice['invoiceNumber'];
     $docDate = $isCreditNote
         ? date('d M Y', strtotime($invoice['creditedAt'] ?? 'now'))
@@ -542,121 +566,155 @@ function generateGstInvoicePdf($invoice, $isCreditNote = false) {
     $custAddr = trim(($addr['street'] ?? '') . ', ' . ($addr['city'] ?? '') . ', ' . ($addr['state'] ?? '') . ' - ' . ($addr['pincode'] ?? ''), ', -');
 
     $lines = [];
-    // Brand Header Banner (#5B2C48)
+    // 1. Brand Header Banner (#5B2C48) - Fixed non-overlapping left (x=48..390) & right (x=418..548)
     $lines[] = "0.357 0.173 0.282 rg";
-    $lines[] = "36 742 523 64 re f";
+    $lines[] = "36 730 523 76 re f";
     $lines[] = "1 1 1 rg";
-    $lines[] = "BT /F2 15 Tf 50 784 Td (" . pdfEsc($company['legal_name']) . ") Tj ET";
-    $lines[] = "BT /F1 8.5 Tf 50 768 Td (" . pdfEsc("CIN: {$company['cin']}  |  PAN: {$company['pan']}  |  GSTIN: {$company['gstin']}") . ") Tj ET";
-    $lines[] = "BT /F1 8.5 Tf 50 754 Td (" . pdfEsc("Reg. Office: " . substr($companyAddr, 0, 88)) . ") Tj ET";
-    $lines[] = "BT /F2 10 Tf 365 784 Td (" . pdfEsc($isCreditNote ? 'CREDIT NOTE' : 'TAX INVOICE') . ") Tj ET";
-    $lines[] = "BT /F1 8 Tf 365 768 Td (" . pdfEsc("Digital E-Book Supply") . ") Tj ET";
-    $lines[] = "BT /F1 8 Tf 365 754 Td (" . pdfEsc("Original for Recipient") . ") Tj ET";
+    $lines[] = "BT /F2 14 Tf 48 786 Td (" . pdfEsc($company['legal_name'] ?? 'KOGNITI MINDS PRIVATE LIMITED') . ") Tj ET";
+    $lines[] = "BT /F1 8 Tf 48 770 Td (" . pdfEsc("CIN: {$company['cin']}  |  PAN: {$company['pan']}  |  GSTIN: {$company['gstin']}") . ") Tj ET";
+    $compAddrLines = pdfWrapLines("Reg. Office: " . $companyAddr, 62, 2);
+    $lines[] = "BT /F1 8 Tf 48 756 Td (" . pdfEsc($compAddrLines[0]) . ") Tj ET";
+    if (!empty($compAddrLines[1])) {
+        $lines[] = "BT /F1 8 Tf 48 744 Td (" . pdfEsc($compAddrLines[1]) . ") Tj ET";
+    }
+    $lines[] = "BT /F2 11 Tf 420 786 Td (" . pdfEsc($isCreditNote ? 'CREDIT NOTE' : 'TAX INVOICE') . ") Tj ET";
+    $lines[] = "BT /F1 8 Tf 420 770 Td (Digital E-Book Supply) Tj ET";
+    $lines[] = "BT /F1 8 Tf 420 756 Td (Original for Recipient) Tj ET";
 
-    // Document Title Bar
+    // 2. Document Title Bar
     $lines[] = "0.95 0.96 0.98 rg";
-    $lines[] = "36 710 523 24 re f";
+    $lines[] = "36 700 523 22 re f";
     $lines[] = "0.357 0.173 0.282 rg";
-    $lines[] = "BT /F2 10 Tf 50 718 Td (" . pdfEsc($docTitle) . ") Tj ET";
+    $lines[] = "BT /F2 10 Tf 48 707 Td (" . pdfEsc($docTitle) . ") Tj ET";
 
-    // Invoice Meta Box
-    $lines[] = "0.85 0.88 0.92 RG 0.8 w 36 646 523 58 re S";
+    // 3. Invoice Meta Box (vertical divider at x=304)
+    $lines[] = "0.85 0.88 0.92 RG 0.8 w 36 628 523 64 re S";
+    $lines[] = "0.85 0.88 0.92 RG 0.6 w 304 628 m 304 692 l S";
     $lines[] = "0.09 0.14 0.23 rg";
-    $lines[] = "BT /F2 9 Tf 48 688 Td (" . pdfEsc(($isCreditNote ? 'Credit Note No: ' : 'Invoice No: ') . $docNo) . ") Tj ET";
-    $lines[] = "BT /F1 9 Tf 48 672 Td (" . pdfEsc(($isCreditNote ? 'Credit Note Date: ' : 'Invoice Date: ') . $docDate) . ") Tj ET";
-    $lines[] = "BT /F1 9 Tf 48 656 Td (" . pdfEsc("Order ID: " . ($invoice['orderNumber'] ?? '')) . ") Tj ET";
+    $lines[] = "BT /F2 8.5 Tf 46 675 Td (" . pdfEsc(($isCreditNote ? 'Credit Note No: ' : 'Invoice No: ') . substr((string)$docNo, 0, 32)) . ") Tj ET";
+    $lines[] = "BT /F1 8.5 Tf 46 658 Td (" . pdfEsc(($isCreditNote ? 'Credit Note Date: ' : 'Invoice Date: ') . $docDate) . ") Tj ET";
+    $lines[] = "BT /F1 8.5 Tf 46 641 Td (" . pdfEsc("Order ID: " . substr((string)($invoice['orderNumber'] ?? ''), 0, 34)) . ") Tj ET";
 
-    $lines[] = "BT /F1 9 Tf 320 688 Td (" . pdfEsc("Supplier State: " . ($company['gst_state'] ?? 'Uttar Pradesh') . " (Code: " . ($company['gst_state_code'] ?? '09') . ")") . ") Tj ET";
-    $lines[] = "BT /F1 9 Tf 320 672 Td (" . pdfEsc("Payment Ref: " . ($invoice['paymentId'] ?? 'Verified')) . ") Tj ET";
-    $lines[] = "BT /F1 9 Tf 320 656 Td (" . pdfEsc($isCreditNote ? ("Ref Invoice: " . ($invoice['invoiceNumber'] ?? '')) : ("Support: " . ($company['support_email'] ?? 'support@kognitiminds.com'))) . ") Tj ET";
+    $lines[] = "BT /F1 8.5 Tf 314 675 Td (" . pdfEsc("Supplier State: " . ($company['gst_state'] ?? 'Uttar Pradesh') . " (Code: " . ($company['gst_state_code'] ?? '09') . ")") . ") Tj ET";
+    $lines[] = "BT /F1 8.5 Tf 314 658 Td (" . pdfEsc("Payment Ref: " . substr((string)($invoice['paymentId'] ?? 'Verified'), 0, 32)) . ") Tj ET";
+    $lines[] = "BT /F1 8.5 Tf 314 641 Td (" . pdfEsc($isCreditNote ? ("Ref Invoice: " . substr((string)($invoice['invoiceNumber'] ?? ''), 0, 30)) : ("Support: " . substr((string)($company['support_email'] ?? 'support@kognitiminds.com'), 0, 34))) . ") Tj ET";
 
-    // Buyer / Recipient Box
-    $lines[] = "0.85 0.88 0.92 RG 0.8 w 36 552 523 84 re S";
+    // 4. Buyer / Recipient Box (height 98pt -> y=520..618, multi-line safe wrapping)
+    $lines[] = "0.85 0.88 0.92 RG 0.8 w 36 520 523 98 re S";
     $lines[] = "0.357 0.173 0.282 rg";
-    $lines[] = "BT /F2 9 Tf 48 620 Td (BILLED TO / RECIPIENT DETAILS) Tj ET";
+    $lines[] = "BT /F2 8.5 Tf 46 602 Td (BILLED TO / RECIPIENT DETAILS) Tj ET";
     $lines[] = "0.09 0.14 0.23 rg";
-    $lines[] = "BT /F2 10 Tf 48 603 Td (" . pdfEsc($cust['name'] ?? 'Customer') . ") Tj ET";
-    $lines[] = "BT /F1 8.5 Tf 48 588 Td (" . pdfEsc("Billing Address: " . substr($custAddr, 0, 82)) . ") Tj ET";
-    $lines[] = "BT /F1 8.5 Tf 48 573 Td (" . pdfEsc("Place of Supply: " . ($addr['state'] ?? '') . " (State Code: " . ($addr['stateCode'] ?? '99') . ")") . ") Tj ET";
-    $lines[] = "BT /F1 8.5 Tf 48 559 Td (" . pdfEsc("Email: " . ($cust['email'] ?? '') . "  |  Mobile: " . ($cust['phone'] ?? '') . (!empty($invoice['customerGstin']) ? ("  |  GSTIN: " . $invoice['customerGstin']) : "  |  GSTIN: Unregistered / B2C")) . ") Tj ET";
+    $lines[] = "BT /F2 10 Tf 46 586 Td (" . pdfEsc(substr((string)($cust['name'] ?? 'Customer'), 0, 60)) . ") Tj ET";
+    $buyerAddrLines = pdfWrapLines("Billing Address: " . $custAddr, 86, 2);
+    $lines[] = "BT /F1 8.2 Tf 46 571 Td (" . pdfEsc($buyerAddrLines[0]) . ") Tj ET";
+    if (!empty($buyerAddrLines[1])) {
+        $lines[] = "BT /F1 8.2 Tf 46 559 Td (" . pdfEsc($buyerAddrLines[1]) . ") Tj ET";
+    }
+    $placeLine = "Place of Supply: " . ($addr['state'] ?? '') . " (Code: " . ($addr['stateCode'] ?? '09') . ")   |   GSTIN: " . (!empty($invoice['customerGstin']) ? $invoice['customerGstin'] : 'Unregistered (B2C)');
+    $lines[] = "BT /F1 8.2 Tf 46 543 Td (" . pdfEsc(substr($placeLine, 0, 88)) . ") Tj ET";
+    $contactLine = "Email: " . ($cust['email'] ?? '') . "   |   Mobile: " . ($cust['phone'] ?? '');
+    $lines[] = "BT /F1 8.2 Tf 46 529 Td (" . pdfEsc(substr($contactLine, 0, 88)) . ") Tj ET";
 
-    // Table Header
+    // 5. Table Header (Amounts in INR; wide non-overlapping columns)
     $lines[] = "0.043 0.137 0.282 rg";
-    $lines[] = "36 516 523 24 re f";
+    $lines[] = "36 486 523 24 re f";
     $lines[] = "1 1 1 rg";
-    $lines[] = "BT /F2 8.5 Tf 44 525 Td (S.No) Tj ET";
-    $lines[] = "BT /F2 8.5 Tf 74 525 Td (E-Book Title & Description) Tj ET";
-    $lines[] = "BT /F2 8.5 Tf 278 525 Td (HSN/SAC) Tj ET";
-    $lines[] = "BT /F2 8.5 Tf 330 525 Td (Qty) Tj ET";
-    $lines[] = "BT /F2 8.5 Tf 362 525 Td (Taxable) Tj ET";
-    $lines[] = "BT /F2 8.5 Tf 422 525 Td (GST%) Tj ET";
-    $lines[] = "BT /F2 8.5 Tf 460 525 Td (Tax Amt) Tj ET";
-    $lines[] = "BT /F2 8.5 Tf 512 525 Td (Total) Tj ET";
+    $lines[] = "BT /F2 8 Tf 42 495 Td (S.No) Tj ET";
+    $lines[] = "BT /F2 8 Tf 68 495 Td (E-Book Title & Description) Tj ET";
+    $lines[] = "BT /F2 8 Tf 264 495 Td (HSN/SAC) Tj ET";
+    $lines[] = "BT /F2 8 Tf 318 495 Td (Qty) Tj ET";
+    $lines[] = "BT /F2 8 Tf 348 495 Td (Taxable) Tj ET";
+    $lines[] = "BT /F2 8 Tf 416 495 Td (GST%) Tj ET";
+    $lines[] = "BT /F2 8 Tf 454 495 Td (Tax Amt) Tj ET";
+    $lines[] = "BT /F2 8 Tf 506 495 Td (Total INR) Tj ET";
 
-    // Items
-    $y = 496;
+    // Items (36pt tall row with 2-line wrapped book title)
+    $y = 466;
     $items = $invoice['items'] ?? [];
     foreach ($items as $idx => $it) {
-        $lines[] = "0.90 0.92 0.95 RG 0.5 w 36 " . ($y - 8) . " 523 26 re S";
+        $rowBottom = $y - 24;
+        $lines[] = "0.90 0.92 0.95 RG 0.5 w 36 {$rowBottom} 523 36 re S";
         $lines[] = "0.09 0.14 0.23 rg";
         $taxAmt = round((float)($it['cgst'] ?? 0) + (float)($it['sgst'] ?? 0) + (float)($it['igst'] ?? 0), 2);
-        $lines[] = "BT /F1 8.5 Tf 46 {$y} Td (" . ($idx + 1) . ") Tj ET";
-        $lines[] = "BT /F2 8.5 Tf 74 {$y} Td (" . pdfEsc(substr($it['title'] ?? 'Digital E-Book (PDF)', 0, 38)) . ") Tj ET";
-        $lines[] = "BT /F1 8.5 Tf 278 {$y} Td (" . pdfEsc($it['hsnSacCode'] ?? '4901') . ") Tj ET";
-        $lines[] = "BT /F1 8.5 Tf 334 {$y} Td (" . ((int)($it['quantity'] ?? 1)) . ") Tj ET";
-        $lines[] = "BT /F1 8.5 Tf 362 {$y} Td (" . pdfEsc("INR " . number_format((float)($it['taxableValue'] ?? 0), 2)) . ") Tj ET";
-        $lines[] = "BT /F1 8.5 Tf 424 {$y} Td (" . pdfEsc(($it['gstRate'] ?? 0) . "%") . ") Tj ET";
-        $lines[] = "BT /F1 8.5 Tf 460 {$y} Td (" . pdfEsc(number_format($taxAmt, 2)) . ") Tj ET";
-        $lines[] = "BT /F2 8.5 Tf 510 {$y} Td (" . pdfEsc(number_format((float)($it['total'] ?? 0), 2)) . ") Tj ET";
-        $y -= 28;
+        $titleLines = pdfWrapLines((string)($it['title'] ?? 'Digital E-Book (PDF)'), 36, 2);
+        $lines[] = "BT /F1 8 Tf 46 {$y} Td (" . ($idx + 1) . ") Tj ET";
+        $lines[] = "BT /F2 8 Tf 68 {$y} Td (" . pdfEsc($titleLines[0]) . ") Tj ET";
+        if (!empty($titleLines[1])) {
+            $lines[] = "BT /F2 8 Tf 68 " . ($y - 11) . " Td (" . pdfEsc($titleLines[1]) . ") Tj ET";
+        }
+        $lines[] = "BT /F1 8 Tf 264 {$y} Td (" . pdfEsc($it['hsnSacCode'] ?? '4901') . ") Tj ET";
+        $lines[] = "BT /F1 8 Tf 322 {$y} Td (" . ((int)($it['quantity'] ?? 1)) . ") Tj ET";
+        $lines[] = "BT /F1 8 Tf 348 {$y} Td (" . pdfEsc(number_format((float)($it['taxableValue'] ?? 0), 2)) . ") Tj ET";
+        $lines[] = "BT /F1 8 Tf 418 {$y} Td (" . pdfEsc(($it['gstRate'] ?? 0) . "%") . ") Tj ET";
+        $lines[] = "BT /F1 8 Tf 454 {$y} Td (" . pdfEsc(number_format($taxAmt, 2)) . ") Tj ET";
+        $lines[] = "BT /F2 8 Tf 506 {$y} Td (" . pdfEsc(number_format((float)($it['total'] ?? 0), 2)) . ") Tj ET";
+        $y -= 38;
     }
 
-    // Tax Summary Box
-    $sumY = min($y - 16, 420);
+    // 6. Tax Summary Box (x=310..559) & Amount in Words (x=36..292)
+    $sumY = min($y - 12, 412);
     $lines[] = "0.97 0.98 0.99 rg";
-    $lines[] = "310 " . ($sumY - 98) . " 249 110 re f";
-    $lines[] = "0.85 0.88 0.92 RG 0.8 w 310 " . ($sumY - 98) . " 249 110 re S";
+    $lines[] = "310 " . ($sumY - 108) . " 249 116 re f";
+    $lines[] = "0.85 0.88 0.92 RG 0.8 w 310 " . ($sumY - 108) . " 249 116 re S";
     $lines[] = "0.09 0.14 0.23 rg";
-    $lines[] = "BT /F1 9 Tf 322 " . ($sumY - 12) . " Td (Taxable Value:) Tj ET";
-    $lines[] = "BT /F1 9 Tf 470 " . ($sumY - 12) . " Td (" . pdfEsc("INR " . number_format((float)($invoice['taxableAmount'] ?? 0), 2)) . ") Tj ET";
+    $lines[] = "BT /F1 8.5 Tf 322 " . ($sumY - 12) . " Td (Taxable Value:) Tj ET";
+    $lines[] = "BT /F1 8.5 Tf 466 " . ($sumY - 12) . " Td (" . pdfEsc("INR " . number_format((float)($invoice['taxableAmount'] ?? 0), 2)) . ") Tj ET";
     if (!empty($invoice['isInterState'])) {
-        $lines[] = "BT /F1 9 Tf 322 " . ($sumY - 30) . " Td (IGST:) Tj ET";
-        $lines[] = "BT /F1 9 Tf 470 " . ($sumY - 30) . " Td (" . pdfEsc("INR " . number_format((float)($invoice['igst'] ?? 0), 2)) . ") Tj ET";
+        $lines[] = "BT /F1 8.5 Tf 322 " . ($sumY - 30) . " Td (IGST:) Tj ET";
+        $lines[] = "BT /F1 8.5 Tf 466 " . ($sumY - 30) . " Td (" . pdfEsc("INR " . number_format((float)($invoice['igst'] ?? 0), 2)) . ") Tj ET";
     } else {
-        $lines[] = "BT /F1 9 Tf 322 " . ($sumY - 30) . " Td (CGST:) Tj ET";
-        $lines[] = "BT /F1 9 Tf 470 " . ($sumY - 30) . " Td (" . pdfEsc("INR " . number_format((float)($invoice['cgst'] ?? 0), 2)) . ") Tj ET";
-        $lines[] = "BT /F1 9 Tf 322 " . ($sumY - 48) . " Td (SGST:) Tj ET";
-        $lines[] = "BT /F1 9 Tf 470 " . ($sumY - 48) . " Td (" . pdfEsc("INR " . number_format((float)($invoice['sgst'] ?? 0), 2)) . ") Tj ET";
+        $lines[] = "BT /F1 8.5 Tf 322 " . ($sumY - 30) . " Td (CGST:) Tj ET";
+        $lines[] = "BT /F1 8.5 Tf 466 " . ($sumY - 30) . " Td (" . pdfEsc("INR " . number_format((float)($invoice['cgst'] ?? 0), 2)) . ") Tj ET";
+        $lines[] = "BT /F1 8.5 Tf 322 " . ($sumY - 48) . " Td (SGST:) Tj ET";
+        $lines[] = "BT /F1 8.5 Tf 466 " . ($sumY - 48) . " Td (" . pdfEsc("INR " . number_format((float)($invoice['sgst'] ?? 0), 2)) . ") Tj ET";
     }
-    $lines[] = "BT /F1 9 Tf 322 " . ($sumY - 66) . " Td (Total GST:) Tj ET";
-    $lines[] = "BT /F1 9 Tf 470 " . ($sumY - 66) . " Td (" . pdfEsc("INR " . number_format((float)($invoice['totalGst'] ?? 0), 2)) . ") Tj ET";
+    $lines[] = "BT /F1 8.5 Tf 322 " . ($sumY - 66) . " Td (Total GST:) Tj ET";
+    $lines[] = "BT /F1 8.5 Tf 466 " . ($sumY - 66) . " Td (" . pdfEsc("INR " . number_format((float)($invoice['totalGst'] ?? 0), 2)) . ") Tj ET";
 
     $lines[] = "0.357 0.173 0.282 rg";
-    $lines[] = "310 " . ($sumY - 98) . " 249 24 re f";
+    $lines[] = "310 " . ($sumY - 108) . " 249 26 re f";
     $lines[] = "1 1 1 rg";
     $totalLabel = $isCreditNote ? 'Total Credited:' : 'Grand Total:';
     $grandAmt = $isCreditNote ? ($invoice['refundAmount'] ?? $invoice['grandTotal']) : $invoice['grandTotal'];
-    $lines[] = "BT /F2 10 Tf 322 " . ($sumY - 89) . " Td (" . $totalLabel . ") Tj ET";
-    $lines[] = "BT /F2 10 Tf 462 " . ($sumY - 89) . " Td (" . pdfEsc("INR " . number_format((float)$grandAmt, 2)) . ") Tj ET";
+    $lines[] = "BT /F2 9.5 Tf 322 " . ($sumY - 98) . " Td (" . $totalLabel . ") Tj ET";
+    $lines[] = "BT /F2 9.5 Tf 464 " . ($sumY - 98) . " Td (" . pdfEsc("INR " . number_format((float)$grandAmt, 2)) . ") Tj ET";
 
-    // Amount in Words & Declaration
+    // Amount in Words wrapped inside x=36..292
     $lines[] = "0.09 0.14 0.23 rg";
     $lines[] = "BT /F2 8.5 Tf 36 " . ($sumY - 12) . " Td (Amount Chargeable in Words:) Tj ET";
-    $lines[] = "BT /F1 8.5 Tf 36 " . ($sumY - 26) . " Td (" . pdfEsc(substr(numberToIndianWords($grandAmt), 0, 54)) . ") Tj ET";
+    $wordsLines = pdfWrapLines(numberToIndianWords($grandAmt), 46, 3);
+    $wordY = $sumY - 26;
+    foreach ($wordsLines as $wl) {
+        $lines[] = "BT /F1 8.2 Tf 36 {$wordY} Td (" . pdfEsc($wl) . ") Tj ET";
+        $wordY -= 12;
+    }
     if ($isCreditNote && !empty($invoice['refundReason'])) {
-        $lines[] = "BT /F1 8.5 Tf 36 " . ($sumY - 46) . " Td (" . pdfEsc("Credit Reason: " . substr($invoice['refundReason'], 0, 50)) . ") Tj ET";
+        $reasonLines = pdfWrapLines("Credit Reason: " . $invoice['refundReason'], 46, 2);
+        $ry = min($wordY - 6, $sumY - 70);
+        foreach ($reasonLines as $rl) {
+            $lines[] = "BT /F1 8 Tf 36 {$ry} Td (" . pdfEsc($rl) . ") Tj ET";
+            $ry -= 11;
+        }
     } else {
-        $lines[] = "BT /F1 8 Tf 36 " . ($sumY - 48) . " Td (Supply Mode: Instant Digital PDF Delivery (No Physical Shipping)) Tj ET";
+        $lines[] = "BT /F1 8 Tf 36 " . ($sumY - 74) . " Td (Supply Mode: Instant Digital PDF Delivery) Tj ET";
     }
 
-    $lines[] = "0.40 0.45 0.53 rg";
-    $lines[] = "BT /F1 8 Tf 36 110 Td (Declaration: Certified that the particulars given above are true and correct under CGST/SGST/IGST rules.) Tj ET";
+    // 7. Bottom Declaration (x=36..350) & Signatory Block (x=378..559) - Completely non-overlapping
+    $lines[] = "0.85 0.88 0.92 RG 0.8 w 36 144 m 559 144 l S";
     $lines[] = "0.09 0.14 0.23 rg";
-    $lines[] = "BT /F2 9 Tf 390 110 Td (For KOGNITI MINDS PRIVATE LIMITED) Tj ET";
-    $lines[] = "BT /F1 8 Tf 390 82 Td (Authorized Signatory (Computer Generated)) Tj ET";
+    $lines[] = "BT /F2 8.2 Tf 36 128 Td (Declaration:) Tj ET";
+    $lines[] = "0.40 0.45 0.53 rg";
+    $lines[] = "BT /F1 7.8 Tf 36 115 Td (Certified that the particulars given above are true and) Tj ET";
+    $lines[] = "BT /F1 7.8 Tf 36 104 Td (correct under applicable Indian GST laws & rules.) Tj ET";
 
+    $lines[] = "0.09 0.14 0.23 rg";
+    $lines[] = "BT /F2 8.5 Tf 378 128 Td (For KOGNITI MINDS PRIVATE LIMITED) Tj ET";
+    $lines[] = "0.55 0.60 0.68 RG 0.7 w 378 96 m 550 96 l S";
+    $lines[] = "BT /F1 7.8 Tf 378 84 Td (Authorized Signatory (Computer Generated)) Tj ET";
+
+    $lines[] = "0.85 0.88 0.92 RG 0.6 w 36 60 m 559 60 l S";
     $lines[] = "0.45 0.50 0.58 rg";
-    $lines[] = "BT /F1 7.5 Tf 36 44 Td (" . pdfEsc("Contact: " . ($company['support_email'] ?? 'support@kognitiminds.com') . " | Tel: " . ($company['support_phone'] ?? '+91 99991 44474') . " | " . ($company['website'] ?? 'www.kognitiminds.com')) . ") Tj ET";
+    $lines[] = "BT /F1 7.5 Tf 36 44 Td (" . pdfEsc("Contact: " . ($company['support_email'] ?? 'support@kognitiminds.com') . "  |  Tel: " . ($company['support_phone'] ?? '+91 99991 44474') . "  |  " . ($company['website'] ?? 'www.kognitiminds.com')) . ") Tj ET";
 
     $streamContent = implode("\n", $lines);
     $objs = [

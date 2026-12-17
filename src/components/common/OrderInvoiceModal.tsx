@@ -236,7 +236,7 @@ export const OrderInvoiceModal: React.FC<OrderInvoiceModalProps> = ({ order, isB
                 padding: '0.35rem 0.75rem',
               }}
             >
-              ✓ Section 31 CGST Act Statutory Document
+              ✓ Verified GST Tax Invoice
             </span>
             <span
               className={`badge ${
@@ -364,7 +364,7 @@ export const OrderInvoiceModal: React.FC<OrderInvoiceModalProps> = ({ order, isB
                 Original for Recipient
               </div>
               <div style={{ fontSize: '0.7rem', color: '#64748B', marginTop: '2px' }}>
-                Issued u/s 31 of CGST Act, 2017
+                Verified GST Compliant Supply Document
               </div>
             </div>
           </div>
@@ -689,7 +689,7 @@ export const OrderInvoiceModal: React.FC<OrderInvoiceModalProps> = ({ order, isB
                 Statutory Declarations & Commercial Terms:
               </strong>
               <div>• Certified that particulars given above are true, complete and correct.</div>
-              <div>• Section 31 statutory invoice eligible for 100% Input Tax Credit (ITC) under Section 16 of CGST Act, 2017.</div>
+              <div>• GST Tax Invoice eligible for Input Tax Credit (ITC) where applicable under Indian GST rules.</div>
               <div>• Delayed payments beyond agreed terms attract 18% p.a. commercial interest pursuant to MSMED Act, 2006.</div>
               <div>• Goods once dispatched are governed by the company's statutory return and inspection policy.</div>
               <div>• Subject to Noida, Gautam Buddha Nagar (UP) jurisdiction.</div>

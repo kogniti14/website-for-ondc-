@@ -190,91 +190,140 @@ const numberToIndianWords = (amount) => {
   return `Rupees ${rupees > 0 ? conv(rupees) : 'Zero'}${paise > 0 ? ` and ${c2(paise)} Paise` : ''} Only`;
 };
 
+const pdfWrapLines = (str, maxChars = 60, maxLines = 2) => {
+  const clean = String(str || '').replace(/\s+/g, ' ').trim();
+  if (!clean) return [''];
+  const words = clean.split(' ');
+  const out = [];
+  let cur = '';
+  for (const w of words) {
+    if (!cur) cur = w.slice(0, maxChars);
+    else if (cur.length + 1 + w.length <= maxChars) cur += ` ${w}`;
+    else {
+      out.push(cur);
+      cur = w.slice(0, maxChars);
+      if (out.length >= maxLines - 1) break;
+    }
+  }
+  if (cur && out.length < maxLines) out.push(cur);
+  return out.length ? out.slice(0, maxLines) : [''];
+};
+
 const generateGstInvoicePdf = (invoice, isCreditNote = false) => {
   const company = invoice.sellerDetails || getCompanyDetails();
   const cust = invoice.customerDetails || {};
   const addr = invoice.billingAddress || {};
-  const docTitle = isCreditNote ? 'GST CREDIT NOTE (SECTION 34 CGST ACT)' : 'TAX INVOICE (SECTION 31 CGST ACT)';
+  const docTitle = isCreditNote ? 'GST CREDIT NOTE' : 'GST TAX INVOICE';
   const docNo = isCreditNote ? (invoice.creditNoteNumber || `CN-${invoice.invoiceNumber}`) : invoice.invoiceNumber;
   const docDate = new Date(isCreditNote ? (invoice.creditedAt || Date.now()) : (invoice.invoiceDate || invoice.createdAt || Date.now())).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' });
   const companyAddr = [company.address_line_1, company.address_line_2, `${company.state || 'Uttar Pradesh'} - ${company.pincode || '201306'}`, 'India'].filter(Boolean).join(', ');
   const custAddr = [addr.street, addr.city, `${addr.state || ''} - ${addr.pincode || ''}`].filter(Boolean).join(', ');
 
+  const compAddrLines = pdfWrapLines(`Reg. Office: ${companyAddr}`, 62, 2);
+  const buyerAddrLines = pdfWrapLines(`Billing Address: ${custAddr}`, 86, 2);
+  const placeLine = `Place of Supply: ${addr.state || ''} (Code: ${addr.stateCode || '09'})   |   GSTIN: ${invoice.customerGstin || 'Unregistered (B2C)'}`;
+  const contactLine = `Email: ${cust.email || ''}   |   Mobile: ${cust.phone || ''}`;
+
   const lines = [
-    '0.357 0.173 0.282 rg', '36 742 523 64 re f', '1 1 1 rg',
-    `BT /F2 15 Tf 50 784 Td (${pdfEsc(company.legal_name)}) Tj ET`,
-    `BT /F1 8.5 Tf 50 768 Td (${pdfEsc(`CIN: ${company.cin}  |  PAN: ${company.pan}  |  GSTIN: ${company.gstin}`)}) Tj ET`,
-    `BT /F1 8.5 Tf 50 754 Td (${pdfEsc(`Reg. Office: ${companyAddr.slice(0, 88)}`)}) Tj ET`,
-    `BT /F2 10 Tf 365 784 Td (${isCreditNote ? 'CREDIT NOTE' : 'TAX INVOICE'}) Tj ET`,
-    'BT /F1 8 Tf 365 768 Td (Digital E-Book Supply) Tj ET',
-    'BT /F1 8 Tf 365 754 Td (Original for Recipient) Tj ET',
-    '0.95 0.96 0.98 rg', '36 710 523 24 re f', '0.357 0.173 0.282 rg',
-    `BT /F2 10 Tf 50 718 Td (${pdfEsc(docTitle)}) Tj ET`,
-    '0.85 0.88 0.92 RG 0.8 w 36 646 523 58 re S', '0.09 0.14 0.23 rg',
-    `BT /F2 9 Tf 48 688 Td (${pdfEsc(`${isCreditNote ? 'Credit Note No: ' : 'Invoice No: '}${docNo}`)}) Tj ET`,
-    `BT /F1 9 Tf 48 672 Td (${pdfEsc(`${isCreditNote ? 'Credit Note Date: ' : 'Invoice Date: '}${docDate}`)}) Tj ET`,
-    `BT /F1 9 Tf 48 656 Td (${pdfEsc(`Order ID: ${invoice.orderNumber || ''}`)}) Tj ET`,
-    `BT /F1 9 Tf 320 688 Td (${pdfEsc(`Supplier State: ${company.gst_state || 'Uttar Pradesh'} (Code: ${company.gst_state_code || '09'})`)}) Tj ET`,
-    `BT /F1 9 Tf 320 672 Td (${pdfEsc(`Payment Ref: ${invoice.paymentId || 'Verified'}`)}) Tj ET`,
-    `BT /F1 9 Tf 320 656 Td (${pdfEsc(isCreditNote ? `Ref Invoice: ${invoice.invoiceNumber}` : `Support: ${company.support_email}`)}) Tj ET`,
-    '0.85 0.88 0.92 RG 0.8 w 36 552 523 84 re S', '0.357 0.173 0.282 rg',
-    'BT /F2 9 Tf 48 620 Td (BILLED TO / RECIPIENT DETAILS) Tj ET', '0.09 0.14 0.23 rg',
-    `BT /F2 10 Tf 48 603 Td (${pdfEsc(cust.name || 'Customer')}) Tj ET`,
-    `BT /F1 8.5 Tf 48 588 Td (${pdfEsc(`Billing Address: ${custAddr.slice(0, 82)}`)}) Tj ET`,
-    `BT /F1 8.5 Tf 48 573 Td (${pdfEsc(`Place of Supply: ${addr.state || ''} (State Code: ${addr.stateCode || '99'})`)}) Tj ET`,
-    `BT /F1 8.5 Tf 48 559 Td (${pdfEsc(`Email: ${cust.email || ''}  |  Mobile: ${cust.phone || ''}  |  GSTIN: ${invoice.customerGstin || 'Unregistered / B2C'}`)}) Tj ET`,
-    '0.043 0.137 0.282 rg', '36 516 523 24 re f', '1 1 1 rg',
-    'BT /F2 8.5 Tf 44 525 Td (S.No) Tj ET', 'BT /F2 8.5 Tf 74 525 Td (E-Book Title & Description) Tj ET',
-    'BT /F2 8.5 Tf 278 525 Td (HSN/SAC) Tj ET', 'BT /F2 8.5 Tf 330 525 Td (Qty) Tj ET',
-    'BT /F2 8.5 Tf 362 525 Td (Taxable) Tj ET', 'BT /F2 8.5 Tf 422 525 Td (GST%) Tj ET',
-    'BT /F2 8.5 Tf 460 525 Td (Tax Amt) Tj ET', 'BT /F2 8.5 Tf 512 525 Td (Total) Tj ET',
+    '0.357 0.173 0.282 rg', '36 730 523 76 re f', '1 1 1 rg',
+    `BT /F2 14 Tf 48 786 Td (${pdfEsc(company.legal_name || 'KOGNITI MINDS PRIVATE LIMITED')}) Tj ET`,
+    `BT /F1 8 Tf 48 770 Td (${pdfEsc(`CIN: ${company.cin}  |  PAN: ${company.pan}  |  GSTIN: ${company.gstin}`)}) Tj ET`,
+    `BT /F1 8 Tf 48 756 Td (${pdfEsc(compAddrLines[0])}) Tj ET`,
+    ...(compAddrLines[1] ? [`BT /F1 8 Tf 48 744 Td (${pdfEsc(compAddrLines[1])}) Tj ET`] : []),
+    `BT /F2 11 Tf 420 786 Td (${isCreditNote ? 'CREDIT NOTE' : 'TAX INVOICE'}) Tj ET`,
+    'BT /F1 8 Tf 420 770 Td (Digital E-Book Supply) Tj ET',
+    'BT /F1 8 Tf 420 756 Td (Original for Recipient) Tj ET',
+    '0.95 0.96 0.98 rg', '36 700 523 22 re f', '0.357 0.173 0.282 rg',
+    `BT /F2 10 Tf 48 707 Td (${pdfEsc(docTitle)}) Tj ET`,
+    '0.85 0.88 0.92 RG 0.8 w 36 628 523 64 re S',
+    '0.85 0.88 0.92 RG 0.6 w 304 628 m 304 692 l S',
+    '0.09 0.14 0.23 rg',
+    `BT /F2 8.5 Tf 46 675 Td (${pdfEsc(`${isCreditNote ? 'Credit Note No: ' : 'Invoice No: '}${String(docNo || '').slice(0, 32)}`)}) Tj ET`,
+    `BT /F1 8.5 Tf 46 658 Td (${pdfEsc(`${isCreditNote ? 'Credit Note Date: ' : 'Invoice Date: '}${docDate}`)}) Tj ET`,
+    `BT /F1 8.5 Tf 46 641 Td (${pdfEsc(`Order ID: ${String(invoice.orderNumber || '').slice(0, 34)}`)}) Tj ET`,
+    `BT /F1 8.5 Tf 314 675 Td (${pdfEsc(`Supplier State: ${company.gst_state || 'Uttar Pradesh'} (Code: ${company.gst_state_code || '09'})`)}) Tj ET`,
+    `BT /F1 8.5 Tf 314 658 Td (${pdfEsc(`Payment Ref: ${String(invoice.paymentId || 'Verified').slice(0, 32)}`)}) Tj ET`,
+    `BT /F1 8.5 Tf 314 641 Td (${pdfEsc(isCreditNote ? `Ref Invoice: ${String(invoice.invoiceNumber || '').slice(0, 30)}` : `Support: ${String(company.support_email || '').slice(0, 34)}`)}) Tj ET`,
+    '0.85 0.88 0.92 RG 0.8 w 36 520 523 98 re S', '0.357 0.173 0.282 rg',
+    'BT /F2 8.5 Tf 46 602 Td (BILLED TO / RECIPIENT DETAILS) Tj ET', '0.09 0.14 0.23 rg',
+    `BT /F2 10 Tf 46 586 Td (${pdfEsc(String(cust.name || 'Customer').slice(0, 60))}) Tj ET`,
+    `BT /F1 8.2 Tf 46 571 Td (${pdfEsc(buyerAddrLines[0])}) Tj ET`,
+    ...(buyerAddrLines[1] ? [`BT /F1 8.2 Tf 46 559 Td (${pdfEsc(buyerAddrLines[1])}) Tj ET`] : []),
+    `BT /F1 8.2 Tf 46 543 Td (${pdfEsc(placeLine.slice(0, 88))}) Tj ET`,
+    `BT /F1 8.2 Tf 46 529 Td (${pdfEsc(contactLine.slice(0, 88))}) Tj ET`,
+    '0.043 0.137 0.282 rg', '36 486 523 24 re f', '1 1 1 rg',
+    'BT /F2 8 Tf 42 495 Td (S.No) Tj ET', 'BT /F2 8 Tf 68 495 Td (E-Book Title & Description) Tj ET',
+    'BT /F2 8 Tf 264 495 Td (HSN/SAC) Tj ET', 'BT /F2 8 Tf 318 495 Td (Qty) Tj ET',
+    'BT /F2 8 Tf 348 495 Td (Taxable) Tj ET', 'BT /F2 8 Tf 416 495 Td (GST%) Tj ET',
+    'BT /F2 8 Tf 454 495 Td (Tax Amt) Tj ET', 'BT /F2 8 Tf 506 495 Td (Total INR) Tj ET',
   ];
 
-  let y = 496;
+  let y = 466;
   (invoice.items || []).forEach((it, idx) => {
     const taxAmt = Number(it.cgst || 0) + Number(it.sgst || 0) + Number(it.igst || 0);
+    const titleLines = pdfWrapLines(String(it.title || 'Digital E-Book (PDF)'), 36, 2);
     lines.push(
-      `0.90 0.92 0.95 RG 0.5 w 36 ${y - 8} 523 26 re S`, '0.09 0.14 0.23 rg',
-      `BT /F1 8.5 Tf 46 ${y} Td (${idx + 1}) Tj ET`,
-      `BT /F2 8.5 Tf 74 ${y} Td (${pdfEsc(String(it.title || '').slice(0, 38))}) Tj ET`,
-      `BT /F1 8.5 Tf 278 ${y} Td (${pdfEsc(it.hsnSacCode || '4901')}) Tj ET`,
-      `BT /F1 8.5 Tf 334 ${y} Td (${it.quantity || 1}) Tj ET`,
-      `BT /F1 8.5 Tf 362 ${y} Td (${pdfEsc(`INR ${Number(it.taxableValue || 0).toFixed(2)}`)}) Tj ET`,
-      `BT /F1 8.5 Tf 424 ${y} Td (${pdfEsc(`${it.gstRate || 0}%`)}) Tj ET`,
-      `BT /F1 8.5 Tf 460 ${y} Td (${pdfEsc(taxAmt.toFixed(2))}) Tj ET`,
-      `BT /F2 8.5 Tf 510 ${y} Td (${pdfEsc(Number(it.total || 0).toFixed(2))}) Tj ET`
+      `0.90 0.92 0.95 RG 0.5 w 36 ${y - 24} 523 36 re S`, '0.09 0.14 0.23 rg',
+      `BT /F1 8 Tf 46 ${y} Td (${idx + 1}) Tj ET`,
+      `BT /F2 8 Tf 68 ${y} Td (${pdfEsc(titleLines[0])}) Tj ET`,
+      ...(titleLines[1] ? [`BT /F2 8 Tf 68 ${y - 11} Td (${pdfEsc(titleLines[1])}) Tj ET`] : []),
+      `BT /F1 8 Tf 264 ${y} Td (${pdfEsc(it.hsnSacCode || '4901')}) Tj ET`,
+      `BT /F1 8 Tf 322 ${y} Td (${it.quantity || 1}) Tj ET`,
+      `BT /F1 8 Tf 348 ${y} Td (${pdfEsc(Number(it.taxableValue || 0).toFixed(2))}) Tj ET`,
+      `BT /F1 8 Tf 418 ${y} Td (${pdfEsc(`${it.gstRate || 0}%`)}) Tj ET`,
+      `BT /F1 8 Tf 454 ${y} Td (${pdfEsc(taxAmt.toFixed(2))}) Tj ET`,
+      `BT /F2 8 Tf 506 ${y} Td (${pdfEsc(Number(it.total || 0).toFixed(2))}) Tj ET`
     );
-    y -= 28;
+    y -= 38;
   });
 
-  const sumY = Math.min(y - 16, 420);
+  const sumY = Math.min(y - 12, 412);
   const grandAmt = Number(isCreditNote ? (invoice.refundAmount ?? invoice.grandTotal) : invoice.grandTotal || 0);
+  const wordsLines = pdfWrapLines(numberToIndianWords(grandAmt), 46, 3);
+  let wordY = sumY - 26;
+  const wordOps = wordsLines.map((wl) => {
+    const op = `BT /F1 8.2 Tf 36 ${wordY} Td (${pdfEsc(wl)}) Tj ET`;
+    wordY -= 12;
+    return op;
+  });
+
   lines.push(
-    '0.97 0.98 0.99 rg', `310 ${sumY - 98} 249 110 re f`, '0.85 0.88 0.92 RG 0.8 w', `310 ${sumY - 98} 249 110 re S`, '0.09 0.14 0.23 rg',
-    `BT /F1 9 Tf 322 ${sumY - 12} Td (Taxable Value:) Tj ET`,
-    `BT /F1 9 Tf 470 ${sumY - 12} Td (${pdfEsc(`INR ${Number(invoice.taxableAmount || 0).toFixed(2)}`)}) Tj ET`,
+    '0.97 0.98 0.99 rg', `310 ${sumY - 108} 249 116 re f`, '0.85 0.88 0.92 RG 0.8 w', `310 ${sumY - 108} 249 116 re S`, '0.09 0.14 0.23 rg',
+    `BT /F1 8.5 Tf 322 ${sumY - 12} Td (Taxable Value:) Tj ET`,
+    `BT /F1 8.5 Tf 466 ${sumY - 12} Td (${pdfEsc(`INR ${Number(invoice.taxableAmount || 0).toFixed(2)}`)}) Tj ET`,
     ...(invoice.isInterState
       ? [
-          `BT /F1 9 Tf 322 ${sumY - 30} Td (IGST:) Tj ET`,
-          `BT /F1 9 Tf 470 ${sumY - 30} Td (${pdfEsc(`INR ${Number(invoice.igst || 0).toFixed(2)}`)}) Tj ET`,
+          `BT /F1 8.5 Tf 322 ${sumY - 30} Td (IGST:) Tj ET`,
+          `BT /F1 8.5 Tf 466 ${sumY - 30} Td (${pdfEsc(`INR ${Number(invoice.igst || 0).toFixed(2)}`)}) Tj ET`,
         ]
       : [
-          `BT /F1 9 Tf 322 ${sumY - 30} Td (CGST:) Tj ET`,
-          `BT /F1 9 Tf 470 ${sumY - 30} Td (${pdfEsc(`INR ${Number(invoice.cgst || 0).toFixed(2)}`)}) Tj ET`,
-          `BT /F1 9 Tf 322 ${sumY - 48} Td (SGST:) Tj ET`,
-          `BT /F1 9 Tf 470 ${sumY - 48} Td (${pdfEsc(`INR ${Number(invoice.sgst || 0).toFixed(2)}`)}) Tj ET`,
+          `BT /F1 8.5 Tf 322 ${sumY - 30} Td (CGST:) Tj ET`,
+          `BT /F1 8.5 Tf 466 ${sumY - 30} Td (${pdfEsc(`INR ${Number(invoice.cgst || 0).toFixed(2)}`)}) Tj ET`,
+          `BT /F1 8.5 Tf 322 ${sumY - 48} Td (SGST:) Tj ET`,
+          `BT /F1 8.5 Tf 466 ${sumY - 48} Td (${pdfEsc(`INR ${Number(invoice.sgst || 0).toFixed(2)}`)}) Tj ET`,
         ]),
-    `BT /F1 9 Tf 322 ${sumY - 66} Td (Total GST:) Tj ET`,
-    `BT /F1 9 Tf 470 ${sumY - 66} Td (${pdfEsc(`INR ${Number(invoice.totalGst || 0).toFixed(2)}`)}) Tj ET`,
-    '0.357 0.173 0.282 rg', `310 ${sumY - 98} 249 24 re f`, '1 1 1 rg',
-    `BT /F2 10 Tf 322 ${sumY - 89} Td (${isCreditNote ? 'Total Credited:' : 'Grand Total:'}) Tj ET`,
-    `BT /F2 10 Tf 462 ${sumY - 89} Td (${pdfEsc(`INR ${grandAmt.toFixed(2)}`)}) Tj ET`,
+    `BT /F1 8.5 Tf 322 ${sumY - 66} Td (Total GST:) Tj ET`,
+    `BT /F1 8.5 Tf 466 ${sumY - 66} Td (${pdfEsc(`INR ${Number(invoice.totalGst || 0).toFixed(2)}`)}) Tj ET`,
+    '0.357 0.173 0.282 rg', `310 ${sumY - 108} 249 26 re f`, '1 1 1 rg',
+    `BT /F2 9.5 Tf 322 ${sumY - 98} Td (${isCreditNote ? 'Total Credited:' : 'Grand Total:'}) Tj ET`,
+    `BT /F2 9.5 Tf 464 ${sumY - 98} Td (${pdfEsc(`INR ${grandAmt.toFixed(2)}`)}) Tj ET`,
     '0.09 0.14 0.23 rg',
     `BT /F2 8.5 Tf 36 ${sumY - 12} Td (Amount Chargeable in Words:) Tj ET`,
-    `BT /F1 8.5 Tf 36 ${sumY - 26} Td (${pdfEsc(numberToIndianWords(grandAmt).slice(0, 54))}) Tj ET`,
-    `BT /F1 8 Tf 36 ${sumY - 48} Td (${pdfEsc(isCreditNote ? `Credit Reason: ${String(invoice.refundReason || '').slice(0, 50)}` : 'Supply Mode: Instant Digital PDF Delivery')}) Tj ET`,
-    '0.40 0.45 0.53 rg', 'BT /F1 8 Tf 36 110 Td (Declaration: Certified that particulars above are true and correct under GST rules.) Tj ET',
-    '0.09 0.14 0.23 rg', 'BT /F2 9 Tf 390 110 Td (For KOGNITI MINDS PRIVATE LIMITED) Tj ET', 'BT /F1 8 Tf 390 82 Td (Authorized Signatory (Computer Generated)) Tj ET'
+    ...wordOps,
+    `BT /F1 8 Tf 36 ${sumY - 74} Td (${pdfEsc(isCreditNote ? `Credit Reason: ${String(invoice.refundReason || '').slice(0, 44)}` : 'Supply Mode: Instant Digital PDF Delivery')}) Tj ET`,
+    '0.85 0.88 0.92 RG 0.8 w 36 144 m 559 144 l S',
+    '0.09 0.14 0.23 rg',
+    'BT /F2 8.2 Tf 36 128 Td (Declaration:) Tj ET',
+    '0.40 0.45 0.53 rg',
+    'BT /F1 7.8 Tf 36 115 Td (Certified that the particulars given above are true and) Tj ET',
+    'BT /F1 7.8 Tf 36 104 Td (correct under applicable Indian GST laws & rules.) Tj ET',
+    '0.09 0.14 0.23 rg',
+    'BT /F2 8.5 Tf 378 128 Td (For KOGNITI MINDS PRIVATE LIMITED) Tj ET',
+    '0.55 0.60 0.68 RG 0.7 w 378 96 m 550 96 l S',
+    'BT /F1 7.8 Tf 378 84 Td (Authorized Signatory (Computer Generated)) Tj ET',
+    '0.85 0.88 0.92 RG 0.6 w 36 60 m 559 60 l S',
+    '0.45 0.50 0.58 rg',
+    `BT /F1 7.5 Tf 36 44 Td (${pdfEsc(`Contact: ${company.support_email || 'support@kognitiminds.com'}  |  Tel: ${company.support_phone || '+91 99991 44474'}  |  ${company.website || 'www.kognitiminds.com'}`)}) Tj ET`
   );
 
   const streamContent = lines.join('\n');
