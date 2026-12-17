@@ -1096,3 +1096,43 @@ export interface MaintenanceSettings {
   updatedAt?: string;
   updatedBy?: string;
 }
+
+export type SupportTicketStatus = 'open' | 'in_progress' | 'on_hold' | 'resolved' | 'closed';
+
+export interface SupportTicketHistoryEntry {
+  timestamp: string;
+  status: SupportTicketStatus;
+  note: string;
+  updatedBy: string;
+  expectedResolutionDays?: number | null;
+  expectedResolutionDate?: string;
+}
+
+export interface SupportTicket {
+  id: string;
+  ticketNumber: string;
+  customerName: string;
+  customerEmail: string;
+  customerPhone?: string;
+  orderRef?: string;
+  inquiryType: string;
+  inquiryLabel: string;
+  message: string;
+  status: SupportTicketStatus;
+  priority?: 'low' | 'normal' | 'high' | 'urgent';
+  expectedResolutionDays?: number | null;
+  expectedResolutionDate?: string;
+  holdReason?: string;
+  resolutionNote?: string;
+  adminUpdatedBy?: string;
+  emailNotificationStatus?: {
+    customerSent: boolean;
+    supportDeskSent: boolean;
+    lastNotifiedAt?: string;
+    error?: string;
+  };
+  history?: SupportTicketHistoryEntry[];
+  createdAt: string;
+  updatedAt: string;
+  resolvedAt?: string;
+}

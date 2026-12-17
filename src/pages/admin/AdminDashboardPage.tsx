@@ -71,6 +71,8 @@ import { CancellationManagement } from '../../components/admin/CancellationManag
 import { TestimonialManagement } from '../../components/admin/TestimonialManagement';
 import { CompanyMasterManagement } from '../../components/admin/CompanyMasterManagement';
 import { EbookManagement } from '../../components/admin/EbookManagement';
+import { SupportTicketManagement } from '../../components/admin/SupportTicketManagement';
+import { supportTicketService } from '../../services/supportTicketService';
 import { certificationService } from '../../services/certificationService';
 import { testimonialService } from '../../services/testimonialService';
 import { galleryService } from '../../services/galleryService';
@@ -111,12 +113,13 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
   const { currentAdminUser, isSuperAdmin, logout } = useAuth();
 
   const [activeTab, setActiveTab] = useState<
-    'overview' | 'products' | 'ebooks' | 'categories' | 'b2c_orders' | 'b2b_orders' | 'verification' | 'rfqs' | 'coupons' | 'approvals' | 'credentials' | 'media' | 'razorpay' | 'gallery' | 'gallery_categories' | 'certifications' | 'cert_categories' | 'policies' | 'ondc' | 'testimonials' | 'company_master' | 'cancellations' | 'maintenance'
+    'overview' | 'products' | 'ebooks' | 'support_tickets' | 'categories' | 'b2c_orders' | 'b2b_orders' | 'verification' | 'rfqs' | 'coupons' | 'approvals' | 'credentials' | 'media' | 'razorpay' | 'gallery' | 'gallery_categories' | 'certifications' | 'cert_categories' | 'policies' | 'ondc' | 'testimonials' | 'company_master' | 'cancellations' | 'maintenance'
   >(() => {
     if (typeof window !== 'undefined') {
       const p = window.location.pathname.toLowerCase();
       if (p.startsWith('/admin/ondc')) return 'ondc';
       if (p.startsWith('/admin/ebooks')) return 'ebooks';
+      if (p.startsWith('/admin/support')) return 'support_tickets';
       if (p.startsWith('/admin/maintenance')) return 'maintenance';
       if (p.startsWith('/admin/company-master') || p.startsWith('/admin/company_master')) return 'company_master';
       if (p.startsWith('/admin/cancellations')) return 'cancellations';
@@ -158,11 +161,26 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
   );
   const [maintenanceBusy, setMaintenanceBusy] = useState(false);
 
+  // Live Unresolved Support Tickets Count
+  const [openTicketsCount, setOpenTicketsCount] = useState<number>(() => {
+    const cached = supportTicketService.getCachedTickets();
+    return cached.filter((t) => t.status === 'open' || t.status === 'in_progress' || t.status === 'on_hold').length;
+  });
+
   useEffect(() => {
     const unsub = dataSyncBus.subscribe('settings', () => {
       setMaintenanceConfig(storageService.getMaintenanceMode());
     });
-    return () => unsub();
+    const unsubTickets = dataSyncBus.subscribe('support_tickets', (list: any[]) => {
+      if (Array.isArray(list)) {
+        setOpenTicketsCount(list.filter((t) => t.status === 'open' || t.status === 'in_progress' || t.status === 'on_hold').length);
+      }
+    });
+    supportTicketService.listTicketsForAdmin().catch(() => {});
+    return () => {
+      unsub();
+      unsubTickets();
+    };
   }, []);
 
   const handleToggleMaintenanceMode = async (enabled: boolean) => {
@@ -3228,6 +3246,43 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
               </span>
             </button>
             <button
+              onClick={() => setActiveTab('support_tickets')}
+              data-tab="support_tickets"
+              data-active={activeTab === 'support_tickets'}
+              className="admin-nav-item"
+              style={{
+                padding: '0.5rem 0.2rem',
+                color: activeTab === 'support_tickets' ? '#0284C7' : 'var(--slate-600)',
+                borderBottom: activeTab === 'support_tickets' ? '2px solid #0284C7' : '2px solid transparent',
+                display: 'flex',
+                alignItems: 'center',
+                gap: '0.4rem',
+                fontSize: '0.9rem',
+                fontWeight: activeTab === 'support_tickets' ? 700 : 600,
+                background: 'transparent',
+                border: 'none',
+                borderBottomStyle: 'solid',
+                borderBottomWidth: '2px',
+                borderBottomColor: activeTab === 'support_tickets' ? '#0284C7' : 'transparent',
+                cursor: 'pointer',
+              }}
+            >
+              <MessageSquare size={16} /> Support Tickets
+              <span
+                style={{
+                  backgroundColor: openTicketsCount > 0 ? '#FEF3C7' : '#E0F2FE',
+                  color: openTicketsCount > 0 ? '#B45309' : '#0369A1',
+                  fontSize: '0.62rem',
+                  fontWeight: 800,
+                  padding: '0.1rem 0.4rem',
+                  borderRadius: '4px',
+                  textTransform: 'uppercase',
+                }}
+              >
+                {openTicketsCount > 0 ? `${openTicketsCount} Open` : 'Helpdesk'}
+              </span>
+            </button>
+            <button
               onClick={() => setActiveTab('maintenance')}
               data-tab="maintenance"
               data-active={activeTab === 'maintenance'}
@@ -3295,6 +3350,13 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
 
         {/* E-Books & Digital Publications Tab */}
         {activeTab === 'ebooks' && <EbookManagement />}
+
+        {/* Customer Support Tickets & Complaints Desk */}
+        {activeTab === 'support_tickets' && (
+          <SupportTicketManagement
+            currentAdminName={currentAdminUser?.name || currentAdminUser?.userId || 'Admin Support Desk'}
+          />
+        )}
 
         {/* Website Maintenance Mode Tab */}
         {activeTab === 'maintenance' && (

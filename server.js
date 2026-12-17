@@ -14,6 +14,7 @@ import resendHandler from './api/resend.js';
 import { dataRouter } from './server/routes/dataRouter.js';
 import { paymentRouter } from './server/routes/paymentRouter.js';
 import { ebookRouter } from './server/routes/ebookRouter.js';
+import { supportTicketRouter } from './server/routes/supportTicketRouter.js';
 import { persistentStore } from './server/storage/persistentStore.js';
 import logger from './server/logger.js';
 
@@ -247,6 +248,8 @@ app.post('/api/upload.php', handleFileUpload);
 app.use('/api/payment', paymentRouter);
 app.use('/api/ebooks', ebookRouter);
 app.use('/api/ebooks.php', ebookRouter);
+app.use('/api/support-tickets', supportTicketRouter);
+app.use('/api/support-tickets.php', supportTicketRouter);
 app.post('/api/razorpay-webhook', (req, res, next) => {
   req.query.action = 'webhook';
   next();

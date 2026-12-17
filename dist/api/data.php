@@ -53,7 +53,8 @@ $allowedCollections = [
     'ebook_download_logs',
     'ebook_reviews',
     'ebook_settings',
-    'ebook_counters'
+    'ebook_counters',
+    'support_tickets'
 ];
 
 $objectCollections = [
@@ -258,7 +259,7 @@ if ($method === 'GET') {
 
     $privateCollections = [
         'ebook_orders', 'ebook_order_items', 'ebook_invoices',
-        'ebook_download_permissions', 'ebook_download_logs', 'ebook_counters'
+        'ebook_download_permissions', 'ebook_download_logs', 'ebook_counters', 'support_tickets'
     ];
     if (in_array($collection, $privateCollections, true) && !$isAdmin) {
         http_response_code(401);
@@ -332,7 +333,8 @@ $adminOnlyCollections = [
     'ebook_download_logs',
     'ebook_reviews',
     'ebook_settings',
-    'ebook_counters'
+    'ebook_counters',
+    'support_tickets'
 ];
 
 if ($method === 'POST' || $method === 'PUT' || $method === 'DELETE') {

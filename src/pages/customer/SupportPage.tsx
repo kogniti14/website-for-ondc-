@@ -12,8 +12,15 @@ import {
   Package,
   Building2,
   ExternalLink,
+  Search,
+  Copy,
+  Check,
+  AlertCircle,
+  Calendar,
 } from 'lucide-react';
 import { getTelUrl, getWhatsAppUrl, getWhatsAppDisplayNumber } from '../../config/whatsappConfig';
+import { supportTicketService } from '../../services/supportTicketService';
+import { SupportTicket } from '../../types';
 
 interface SupportPageProps {
   setActiveTab: (tab: string) => void;
@@ -40,6 +47,15 @@ export const SupportPage: React.FC<SupportPageProps> = ({ setActiveTab }) => {
   const [message, setMessage] = useState('');
   const [submitted, setSubmitted] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState('');
+  const [createdTicket, setCreatedTicket] = useState<SupportTicket | null>(null);
+  const [copiedTkt, setCopiedTkt] = useState(false);
+
+  // Live Ticket Status Tracker
+  const [trackQuery, setTrackQuery] = useState('');
+  const [isTracking, setIsTracking] = useState(false);
+  const [trackError, setTrackError] = useState('');
+  const [trackedTicket, setTrackedTicket] = useState<Partial<SupportTicket> | null>(null);
 
   const officialEmail = 'support@kognitiminds.com';
   const officialPhoneDisplay = '+91 9931648595';
@@ -49,17 +65,70 @@ export const SupportPage: React.FC<SupportPageProps> = ({ setActiveTab }) => {
     ? `Hello Kogniti Minds Support, I need assistance with Order #${orderRef}.`
     : 'Hello Kogniti Minds Support, I would like to inquire about your sustainable agro-paper products and services.';
 
-  const handleSubmitInquiry = (e: React.FormEvent) => {
+  const handleSubmitInquiry = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!name.trim() || !message.trim()) {
-      alert('Please enter your name and message.');
+    setSubmitError('');
+    const cleanEmail = email.trim();
+    if (!name.trim() || !cleanEmail || !message.trim()) {
+      setSubmitError('Please enter your Full Name, valid Email Address, and Detailed Message.');
       return;
     }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+      setSubmitError('Please enter a valid Email Address so we can send your Ticket Number.');
+      return;
+    }
+
     setIsSubmitting(true);
-    setTimeout(() => {
-      setIsSubmitting(false);
-      setSubmitted(true);
-    }, 400);
+    const res = await supportTicketService.createTicket({
+      customerName: name.trim(),
+      customerEmail: cleanEmail,
+      customerPhone: phone.trim(),
+      orderRef: orderRef.trim(),
+      inquiryType,
+      message: message.trim(),
+    });
+    setIsSubmitting(false);
+
+    if (!res.success || !res.ticket) {
+      setSubmitError(res.error || 'Could not submit your support ticket. Please try again.');
+      return;
+    }
+
+    setCreatedTicket(res.ticket);
+    setSubmitted(true);
+    setTrackQuery(res.ticket.ticketNumber);
+    setTrackedTicket(res.ticket);
+    setMessage('');
+  };
+
+  const handleTrackTicket = async (e?: React.FormEvent, explicitNumber?: string) => {
+    if (e) e.preventDefault();
+    const num = (explicitNumber ?? trackQuery).trim().toUpperCase();
+    setTrackError('');
+    if (!num) {
+      setTrackError('Please enter your Ticket Number (e.g. KM-TKT-20261218-0001).');
+      return;
+    }
+    setIsTracking(true);
+    const res = await supportTicketService.trackTicket(num);
+    setIsTracking(false);
+    if (!res.success || !res.ticket) {
+      setTrackedTicket(null);
+      setTrackError(res.error || `No support ticket found for ${num}`);
+      return;
+    }
+    setTrackedTicket(res.ticket);
+  };
+
+  const getTicketStatusBadge = (status?: string) => {
+    const map: Record<string, { label: string; bg: string; color: string; border: string }> = {
+      open: { label: 'Open (Awaiting Resolution)', bg: '#FEF3C7', color: '#B45309', border: '#FCD34D' },
+      in_progress: { label: 'In Progress (Being Resolved)', bg: '#E0F2FE', color: '#0369A1', border: '#7DD3FC' },
+      on_hold: { label: 'On Hold', bg: '#FEE2E2', color: '#B91C1C', border: '#FCA5A5' },
+      resolved: { label: 'Solved / Resolved', bg: '#DCFCE7', color: '#15803D', border: '#86EFAC' },
+      closed: { label: 'Closed', bg: '#F1F5F9', color: '#475569', border: '#CBD5E1' },
+    };
+    return map[status || 'open'] || map.open;
   };
 
   return (
@@ -327,42 +396,117 @@ export const SupportPage: React.FC<SupportPageProps> = ({ setActiveTab }) => {
               Our support team will respond via email or phone within 2-4 business hours.
             </p>
 
-            {submitted ? (
+            {submitted && createdTicket ? (
               <div
                 style={{
                   padding: '1.5rem',
-                  borderRadius: '12px',
+                  borderRadius: '14px',
                   background: '#F0FDF4',
-                  border: '1px solid #BBF7D0',
+                  border: '1.5px solid #86EFAC',
                   textAlign: 'center',
                 }}
               >
-                <CheckCircle2 size={40} color="#15803D" style={{ margin: '0 auto 0.75rem' }} />
-                <h3 style={{ fontSize: '1.1rem', fontWeight: 700, color: '#166534', marginBottom: '0.35rem' }}>
-                  Support Ticket Submitted
+                <CheckCircle2 size={42} color="#15803D" style={{ margin: '0 auto 0.65rem' }} />
+                <h3 style={{ fontSize: '1.15rem', fontWeight: 800, color: '#166534', marginBottom: '0.35rem' }}>
+                  Support Ticket Registered Successfully
                 </h3>
-                <p style={{ fontSize: '0.85rem', color: '#15803D', margin: 0 }}>
-                  Thank you! We have logged your request and our support desk will contact you shortly.
+                <p style={{ fontSize: '0.84rem', color: '#15803D', marginBottom: '1rem' }}>
+                  A confirmation message with your Ticket Number has been sent to <strong>{createdTicket.customerEmail}</strong> and alerted to <strong>support@kognitiminds.com</strong>.
                 </p>
-                <button
-                  type="button"
-                  onClick={() => setSubmitted(false)}
+
+                <div
                   style={{
-                    marginTop: '1rem',
-                    padding: '0.5rem 1rem',
-                    background: '#15803D',
-                    color: '#fff',
-                    borderRadius: '6px',
-                    border: 'none',
-                    fontWeight: 600,
-                    cursor: 'pointer',
+                    background: '#FFFFFF',
+                    border: '1.5px dashed #0284C7',
+                    borderRadius: '10px',
+                    padding: '0.9rem 1rem',
+                    marginBottom: '1rem',
                   }}
                 >
-                  Submit Another Ticket
-                </button>
+                  <div style={{ fontSize: '0.72rem', fontWeight: 700, color: '#0369A1', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
+                    Your Ticket Number
+                  </div>
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.5rem', marginTop: '0.25rem', flexWrap: 'wrap' }}>
+                    <span style={{ fontSize: '1.25rem', fontWeight: 800, color: '#0B2348', fontFamily: 'monospace' }}>
+                      {createdTicket.ticketNumber}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        navigator.clipboard?.writeText(createdTicket.ticketNumber);
+                        setCopiedTkt(true);
+                        setTimeout(() => setCopiedTkt(false), 2000);
+                      }}
+                      style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '0.25rem',
+                        padding: '0.25rem 0.6rem',
+                        borderRadius: '6px',
+                        border: '1px solid #CBD5E1',
+                        background: '#F8FAFC',
+                        color: '#0F172A',
+                        fontSize: '0.75rem',
+                        fontWeight: 700,
+                        cursor: 'pointer',
+                      }}
+                    >
+                      {copiedTkt ? <Check size={13} color="#16A34A" /> : <Copy size={13} />}
+                      {copiedTkt ? 'Copied' : 'Copy'}
+                    </button>
+                  </div>
+                </div>
+
+                {createdTicket.emailNotificationStatus && !createdTicket.emailNotificationStatus.customerSent && (
+                  <div style={{ fontSize: '0.75rem', color: '#B45309', background: '#FEF3C7', border: '1px solid #FDE68A', borderRadius: '8px', padding: '0.5rem 0.75rem', marginBottom: '0.9rem' }}>
+                    Note: Ticket saved in our Support Portal. Email relay note: {createdTicket.emailNotificationStatus.error || 'Queued'}.
+                  </div>
+                )}
+
+                <div style={{ display: 'flex', gap: '0.65rem', justifyContent: 'center', flexWrap: 'wrap' }}>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSubmitted(false);
+                      setCreatedTicket(null);
+                    }}
+                    style={{
+                      padding: '0.55rem 1.1rem',
+                      background: '#15803D',
+                      color: '#fff',
+                      borderRadius: '8px',
+                      border: 'none',
+                      fontWeight: 700,
+                      fontSize: '0.84rem',
+                      cursor: 'pointer',
+                    }}
+                  >
+                    Submit Another Ticket
+                  </button>
+                </div>
               </div>
             ) : (
               <form onSubmit={handleSubmitInquiry}>
+                {submitError && (
+                  <div
+                    style={{
+                      padding: '0.75rem 0.9rem',
+                      borderRadius: '8px',
+                      background: '#FFF1F2',
+                      border: '1px solid #FECDD3',
+                      color: '#BE123C',
+                      fontSize: '0.82rem',
+                      fontWeight: 600,
+                      marginBottom: '1rem',
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '0.5rem',
+                    }}
+                  >
+                    <AlertCircle size={16} style={{ flexShrink: 0 }} />
+                    <span>{submitError}</span>
+                  </div>
+                )}
                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 200px), 1fr))', gap: '1rem', marginBottom: '1rem' }}>
                   <div>
                     <label style={{ display: 'block', fontSize: '0.85rem', fontWeight: 600, color: '#334155', marginBottom: '0.35rem' }}>
@@ -429,8 +573,11 @@ export const SupportPage: React.FC<SupportPageProps> = ({ setActiveTab }) => {
                     style={{ width: '100%', padding: '0.65rem 0.85rem', borderRadius: '8px', border: '1px solid #CBD5E1', fontSize: '0.9rem', background: '#FFFFFF' }}
                   >
                     <option value="order_support">Order Status & Delivery Tracking</option>
+                    <option value="complaint">Product Quality / Complaint</option>
                     <option value="cancellation">Cancellation & Refund Assistance</option>
+                    <option value="gst">GST Invoice / Tax Query</option>
                     <option value="b2b_wholesale">B2B Wholesale / Institutional Quotation</option>
+                    <option value="ondc">ONDC Network Inquiry</option>
                     <option value="product_specs">Product Specifications & Custom GSM</option>
                     <option value="feedback">General Feedback & Suggestions</option>
                   </select>
@@ -477,8 +624,129 @@ export const SupportPage: React.FC<SupportPageProps> = ({ setActiveTab }) => {
             )}
           </div>
 
-          {/* Company Statutory & Working Hours Information */}
+          {/* Company Statutory & Ticket Status Tracker */}
           <div style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
+            {/* Live Support Ticket Status Tracker */}
+            <div
+              style={{
+                background: '#FFFFFF',
+                borderRadius: '16px',
+                padding: '1.5rem',
+                border: '1.5px solid #BAE6FD',
+                boxShadow: '0 4px 14px rgba(2, 132, 199, 0.08)',
+              }}
+            >
+              <h3 style={{ fontSize: '1rem', fontWeight: 800, color: '#0B2348', marginBottom: '0.35rem', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                <Search size={18} color="#0284C7" />
+                <span>Track Support Ticket Status</span>
+              </h3>
+              <p style={{ fontSize: '0.8rem', color: '#64748B', marginBottom: '0.85rem' }}>
+                Enter your Ticket Number (e.g. <strong>KM-TKT-20261218-0001</strong>) to check live status, Hold notices, or expected resolution date.
+              </p>
+
+              <form onSubmit={(e) => handleTrackTicket(e)} style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
+                <input
+                  type="text"
+                  value={trackQuery}
+                  onChange={(e) => setTrackQuery(e.target.value.toUpperCase())}
+                  placeholder="Enter Ticket Number (KM-TKT-...)"
+                  style={{
+                    flex: '1 1 180px',
+                    padding: '0.6rem 0.8rem',
+                    borderRadius: '8px',
+                    border: '1px solid #CBD5E1',
+                    fontSize: '0.85rem',
+                    fontFamily: 'monospace',
+                  }}
+                />
+                <button
+                  type="submit"
+                  disabled={isTracking}
+                  style={{
+                    padding: '0.6rem 1rem',
+                    borderRadius: '8px',
+                    background: '#0B2348',
+                    color: '#FFFFFF',
+                    fontWeight: 700,
+                    fontSize: '0.84rem',
+                    border: 'none',
+                    cursor: 'pointer',
+                  }}
+                >
+                  {isTracking ? 'Checking...' : 'Check Status'}
+                </button>
+              </form>
+
+              {trackError && (
+                <div style={{ marginTop: '0.75rem', fontSize: '0.8rem', color: '#BE123C', fontWeight: 600 }}>
+                  {trackError}
+                </div>
+              )}
+
+              {trackedTicket && (
+                <div
+                  style={{
+                    marginTop: '1rem',
+                    padding: '1rem',
+                    borderRadius: '10px',
+                    background: '#F8FAFC',
+                    border: '1px solid #E2E8F0',
+                    fontSize: '0.82rem',
+                  }}
+                >
+                  {(() => {
+                    const meta = getTicketStatusBadge(trackedTicket.status);
+                    return (
+                      <>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap', marginBottom: '0.6rem' }}>
+                          <strong style={{ fontFamily: 'monospace', fontSize: '0.92rem', color: '#0B2348' }}>
+                            #{trackedTicket.ticketNumber}
+                          </strong>
+                          <span
+                            style={{
+                              padding: '0.2rem 0.65rem',
+                              borderRadius: '999px',
+                              fontSize: '0.74rem',
+                              fontWeight: 800,
+                              background: meta.bg,
+                              color: meta.color,
+                              border: `1px solid ${meta.border}`,
+                            }}
+                          >
+                            {meta.label}
+                          </span>
+                        </div>
+                        <div style={{ color: '#475569', marginBottom: '0.35rem' }}>
+                          <strong>Subject:</strong> {trackedTicket.inquiryLabel}
+                        </div>
+                        {(trackedTicket.expectedResolutionDays !== null && trackedTicket.expectedResolutionDays !== undefined || trackedTicket.expectedResolutionDate) && (
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', color: '#0369A1', fontWeight: 700, background: '#E0F2FE', padding: '0.45rem 0.65rem', borderRadius: '6px', marginTop: '0.5rem' }}>
+                            <Calendar size={14} />
+                            <span>
+                              Expected Resolution:{' '}
+                              {trackedTicket.expectedResolutionDays ? `Within ${trackedTicket.expectedResolutionDays} day(s)` : ''}
+                              {trackedTicket.expectedResolutionDays && trackedTicket.expectedResolutionDate ? ' • ' : ''}
+                              {trackedTicket.expectedResolutionDate ? `By ${trackedTicket.expectedResolutionDate}` : ''}
+                            </span>
+                          </div>
+                        )}
+                        {trackedTicket.status === 'on_hold' && trackedTicket.holdReason && (
+                          <div style={{ color: '#991B1B', background: '#FEE2E2', padding: '0.5rem 0.65rem', borderRadius: '6px', marginTop: '0.5rem' }}>
+                            <strong>Hold Reason:</strong> {trackedTicket.holdReason}
+                          </div>
+                        )}
+                        {trackedTicket.resolutionNote && (
+                          <div style={{ color: '#1E293B', background: '#FFFFFF', border: '1px solid #CBD5E1', padding: '0.5rem 0.65rem', borderRadius: '6px', marginTop: '0.5rem' }}>
+                            <strong>Support Update:</strong> {trackedTicket.resolutionNote}
+                          </div>
+                        )}
+                      </>
+                    );
+                  })()}
+                </div>
+              )}
+            </div>
+
             <div
               style={{
                 background: '#FFFFFF',
