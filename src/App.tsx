@@ -6,8 +6,9 @@ import { storageService } from './services/storageService';
 import { testimonialService } from './services/testimonialService';
 import { dataSyncBus } from './services/dataSyncBus';
 import { realtimeSyncService } from './services/realtimeSyncService';
-import { Product, B2COrder, B2BOrder, Category, B2CUser } from './types';
-import { ShieldCheck, Lock } from 'lucide-react';
+import { Product, B2COrder, B2BOrder, Category, B2CUser, MaintenanceSettings } from './types';
+import { ShieldCheck, Lock, Wrench } from 'lucide-react';
+import { MaintenancePage } from './components/common/MaintenancePage';
 
 // Layout Components
 import { Navbar } from './components/layout/Navbar';
@@ -114,6 +115,9 @@ const MainApp: React.FC = () => {
   const [businesses, setBusinesses] = useState(() => storageService.getB2BBusinesses());
   const [quotations, setQuotations] = useState(() => storageService.getB2BQuotations());
   const [coupons, setCoupons] = useState(() => storageService.getCoupons());
+  const [maintenanceMode, setMaintenanceMode] = useState<MaintenanceSettings>(() =>
+    storageService.getMaintenanceMode()
+  );
 
   const refreshData = () => {
     setProducts(storageService.getProducts());
@@ -124,6 +128,7 @@ const MainApp: React.FC = () => {
     setBusinesses(storageService.getB2BBusinesses());
     setQuotations(storageService.getB2BQuotations());
     setCoupons(storageService.getCoupons());
+    setMaintenanceMode(storageService.getMaintenanceMode());
   };
 
   // Clean URL: Automatically strip Google Search tracking parameter (?srsltid=...) from URL bar
@@ -176,6 +181,9 @@ const MainApp: React.FC = () => {
     const unsubMedia = dataSyncBus.subscribe('site_media', () => {
       refreshData();
     });
+    const unsubSettings = dataSyncBus.subscribe('settings', () => {
+      setMaintenanceMode(storageService.getMaintenanceMode());
+    });
     const unsubOrders = dataSyncBus.subscribe('orders_updated', () => {
       setB2cOrders(storageService.getB2COrders());
       setB2bOrders(storageService.getB2BOrders());
@@ -191,6 +199,7 @@ const MainApp: React.FC = () => {
       unsubQuotes();
       unsubCoupons();
       unsubMedia();
+      unsubSettings();
       unsubOrders();
     };
   }, []);
@@ -733,8 +742,107 @@ const MainApp: React.FC = () => {
     setActiveTab('confirm');
   };
 
+  useEffect(() => {
+    if (maintenanceMode.enabled && !isAdmin) {
+      setAuthModalOpen(false);
+      setB2bAuthModalOpen(false);
+      setSelectedProduct(null);
+      setPolicyModalType(null);
+    }
+  }, [maintenanceMode.enabled, isAdmin]);
+
+  if (maintenanceMode.enabled && !isAdmin) {
+    return (
+      <div className="app-container" style={{ minHeight: '100vh' }}>
+        <MaintenancePage
+          maintenance={maintenanceMode}
+          onOpenAdminLogin={() => handleOpenAdminAuth('login')}
+        />
+        {adminAuthModalOpen && (
+          <AdminAuthModal
+            initialMode="login"
+            maintenanceMode={true}
+            onClose={handleCloseAdminAuth}
+            onSuccess={() => {
+              refreshData();
+              handleSetActiveTab('admin');
+            }}
+          />
+        )}
+      </div>
+    );
+  }
+
   return (
     <div className="app-container" style={{ minHeight: '100vh', display: 'flex', flexDirection: 'column' }}>
+      {maintenanceMode.enabled && isAdmin && (
+        <div
+          style={{
+            background: '#FEF3C7',
+            borderBottom: '2px solid #F59E0B',
+            color: '#92400E',
+            padding: '0.55rem 1.25rem',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            flexWrap: 'wrap',
+            gap: '0.75rem',
+            fontSize: '0.82rem',
+            fontWeight: 700,
+            zIndex: 1200,
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+            <Wrench size={15} />
+            <span>
+              MAINTENANCE MODE IS ON — Public website is locked; only Admin Login &amp; Admin Panel are accessible.
+            </span>
+          </div>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+            {activeTab !== 'admin' && (
+              <button
+                type="button"
+                onClick={() => handleSetActiveTab('admin')}
+                className="btn btn-sm"
+                style={{
+                  background: '#0F172A',
+                  color: '#FFFFFF',
+                  border: 'none',
+                  fontSize: '0.75rem',
+                  fontWeight: 700,
+                  padding: '0.3rem 0.75rem',
+                  borderRadius: '6px',
+                }}
+              >
+                Open Admin Panel
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={async () => {
+                await storageService.saveMaintenanceMode({
+                  ...maintenanceMode,
+                  enabled: false,
+                  updatedBy: 'Admin Quick Banner',
+                });
+                setMaintenanceMode(storageService.getMaintenanceMode());
+              }}
+              className="btn btn-sm"
+              style={{
+                background: '#16A34A',
+                color: '#FFFFFF',
+                border: 'none',
+                fontSize: '0.75rem',
+                fontWeight: 800,
+                padding: '0.3rem 0.8rem',
+                borderRadius: '6px',
+              }}
+            >
+              Turn OFF Maintenance (Go Live)
+            </button>
+          </div>
+        </div>
+      )}
       {/* 1. Header Rendering Logic */}
       {activeTab === 'admin' ? null : activeTab === 'b2b' ? (
         <B2BNavbar

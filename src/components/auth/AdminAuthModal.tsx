@@ -29,13 +29,16 @@ interface AdminAuthModalProps {
   onClose: () => void;
   onSuccess?: () => void;
   initialMode?: 'login' | 'register';
+  maintenanceMode?: boolean;
 }
 
 export const AdminAuthModal: React.FC<AdminAuthModalProps> = ({
   onClose,
   onSuccess,
   initialMode = 'login',
+  maintenanceMode,
 }) => {
+  const isMaintenanceActive = maintenanceMode ?? storageService.getMaintenanceMode().enabled;
   const {
     loginAdminWithCredentials,
     registerAdminUser,
@@ -45,7 +48,9 @@ export const AdminAuthModal: React.FC<AdminAuthModalProps> = ({
     resetPasswordWithEmailOtp,
   } = useAuth();
 
-  const [mode, setMode] = useState<'login' | 'register' | 'forgot'>(initialMode);
+  const [mode, setMode] = useState<'login' | 'register' | 'forgot'>(
+    isMaintenanceActive && initialMode === 'register' ? 'login' : initialMode
+  );
   const [showPassword, setShowPassword] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [isPendingNotice, setIsPendingNotice] = useState(false);
@@ -388,33 +393,51 @@ export const AdminAuthModal: React.FC<AdminAuthModalProps> = ({
             >
               Admin Sign In
             </button>
-            <button
-              onClick={() => {
-                setMode('register');
-                setErrorMsg(null);
-                setIsPendingNotice(false);
-              }}
-              style={{
-                flex: 1,
-                padding: '0.85rem',
-                fontSize: '0.85rem',
-                fontWeight: 700,
-                color: mode === 'register' ? '#C084FC' : '#94A3B8',
-                borderBottom: mode === 'register' ? '2px solid #C084FC' : '2px solid transparent',
-                background: mode === 'register' ? 'rgba(147, 51, 234, 0.08)' : 'transparent',
-                borderTop: 'none',
-                borderLeft: 'none',
-                borderRight: 'none',
-                cursor: 'pointer',
-                transition: 'all 0.2s ease',
-              }}
-            >
-              Register Staff Account
-            </button>
+            {!isMaintenanceActive && (
+              <button
+                onClick={() => {
+                  setMode('register');
+                  setErrorMsg(null);
+                  setIsPendingNotice(false);
+                }}
+                style={{
+                  flex: 1,
+                  padding: '0.85rem',
+                  fontSize: '0.85rem',
+                  fontWeight: 700,
+                  color: mode === 'register' ? '#C084FC' : '#94A3B8',
+                  borderBottom: mode === 'register' ? '2px solid #C084FC' : '2px solid transparent',
+                  background: mode === 'register' ? 'rgba(147, 51, 234, 0.08)' : 'transparent',
+                  borderTop: 'none',
+                  borderLeft: 'none',
+                  borderRight: 'none',
+                  cursor: 'pointer',
+                  transition: 'all 0.2s ease',
+                }}
+              >
+                Register Staff Account
+              </button>
+            )}
           </div>
         )}
 
         <div style={{ padding: '1.5rem', maxHeight: 'calc(90vh - 140px)', overflowY: 'auto' }}>
+          {isMaintenanceActive && (
+            <div
+              style={{
+                padding: '0.7rem 0.9rem',
+                borderRadius: '10px',
+                marginBottom: '1rem',
+                background: 'rgba(245, 158, 11, 0.14)',
+                border: '1px solid rgba(245, 158, 11, 0.35)',
+                color: '#FDE68A',
+                fontSize: '0.78rem',
+                fontWeight: 600,
+              }}
+            >
+              Maintenance Mode Active — Only authorized Admin Login is permitted.
+            </div>
+          )}
           {/* Error / Pending Message Banner */}
           {errorMsg && (
             <div

@@ -47,8 +47,9 @@ import {
   ExternalLink,
   RotateCcw,
   BookMarked,
+  Wrench,
 } from 'lucide-react';
-import { Product, B2COrder, B2BOrder, B2BBusiness, B2BQuotation, Coupon, AdminUser, AdminPermissions, Category, B2CUser, SiteMedia, B2BOrderItemSummary, OrderItemSummary, B2BQuotationItem, B2BPaymentRecord, B2CAddress, B2BDocumentType, B2BDocumentAttachment } from '../../types';
+import { Product, B2COrder, B2BOrder, B2BBusiness, B2BQuotation, Coupon, AdminUser, AdminPermissions, Category, B2CUser, SiteMedia, B2BOrderItemSummary, OrderItemSummary, B2BQuotationItem, B2BPaymentRecord, B2CAddress, B2BDocumentType, B2BDocumentAttachment, MaintenanceSettings } from '../../types';
 import { storageService } from '../../services/storageService';
 import { dataSyncBus } from '../../services/dataSyncBus';
 import { useAuth } from '../../context/AuthContext';
@@ -110,12 +111,13 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
   const { currentAdminUser, isSuperAdmin, logout } = useAuth();
 
   const [activeTab, setActiveTab] = useState<
-    'overview' | 'products' | 'ebooks' | 'categories' | 'b2c_orders' | 'b2b_orders' | 'verification' | 'rfqs' | 'coupons' | 'approvals' | 'credentials' | 'media' | 'razorpay' | 'gallery' | 'gallery_categories' | 'certifications' | 'cert_categories' | 'policies' | 'ondc' | 'testimonials' | 'company_master' | 'cancellations'
+    'overview' | 'products' | 'ebooks' | 'categories' | 'b2c_orders' | 'b2b_orders' | 'verification' | 'rfqs' | 'coupons' | 'approvals' | 'credentials' | 'media' | 'razorpay' | 'gallery' | 'gallery_categories' | 'certifications' | 'cert_categories' | 'policies' | 'ondc' | 'testimonials' | 'company_master' | 'cancellations' | 'maintenance'
   >(() => {
     if (typeof window !== 'undefined') {
       const p = window.location.pathname.toLowerCase();
       if (p.startsWith('/admin/ondc')) return 'ondc';
       if (p.startsWith('/admin/ebooks')) return 'ebooks';
+      if (p.startsWith('/admin/maintenance')) return 'maintenance';
       if (p.startsWith('/admin/company-master') || p.startsWith('/admin/company_master')) return 'company_master';
       if (p.startsWith('/admin/cancellations')) return 'cancellations';
       if (p.startsWith('/admin/products')) return 'products';
@@ -149,6 +151,50 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
       setActiveTab('overview');
     }
   }, [activeTab, isSuperAdmin]);
+
+  // Website Maintenance Mode State
+  const [maintenanceConfig, setMaintenanceConfig] = useState<MaintenanceSettings>(() =>
+    storageService.getMaintenanceMode()
+  );
+  const [maintenanceBusy, setMaintenanceBusy] = useState(false);
+
+  useEffect(() => {
+    const unsub = dataSyncBus.subscribe('settings', () => {
+      setMaintenanceConfig(storageService.getMaintenanceMode());
+    });
+    return () => unsub();
+  }, []);
+
+  const handleToggleMaintenanceMode = async (enabled: boolean) => {
+    setMaintenanceBusy(true);
+    try {
+      const next = {
+        ...maintenanceConfig,
+        enabled,
+        updatedBy: currentAdminUser?.name || currentAdminUser?.userId || 'Admin',
+      };
+      const res = await storageService.saveMaintenanceMode(next);
+      setMaintenanceConfig(res.maintenance);
+      onRefresh();
+    } finally {
+      setMaintenanceBusy(false);
+    }
+  };
+
+  const handleSaveMaintenanceSettings = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setMaintenanceBusy(true);
+    try {
+      const res = await storageService.saveMaintenanceMode({
+        ...maintenanceConfig,
+        updatedBy: currentAdminUser?.name || currentAdminUser?.userId || 'Admin',
+      });
+      setMaintenanceConfig(res.maintenance);
+      onRefresh();
+    } finally {
+      setMaintenanceBusy(false);
+    }
+  };
 
   // Razorpay Gateway State
   const [razorpayConfig, setRazorpayConfig] = useState<RazorpayConfig>(() => razorpayService.getConfig());
@@ -2451,6 +2497,25 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
             )}
 
             <button
+              type="button"
+              onClick={() => setActiveTab('maintenance')}
+              className="btn btn-sm"
+              style={{
+                background: maintenanceConfig.enabled ? 'rgba(245, 158, 11, 0.25)' : 'rgba(16, 185, 129, 0.2)',
+                color: maintenanceConfig.enabled ? '#FDE68A' : '#A7F3D0',
+                border: `1px solid ${maintenanceConfig.enabled ? 'rgba(245, 158, 11, 0.45)' : 'rgba(16, 185, 129, 0.4)'}`,
+                display: 'flex',
+                alignItems: 'center',
+                gap: '0.35rem',
+                fontWeight: 700,
+              }}
+              title="Toggle Website Under Maintenance Mode"
+            >
+              <Wrench size={14} />
+              {maintenanceConfig.enabled ? 'Maintenance: ON' : 'Site Status: LIVE'}
+            </button>
+
+            <button
               onClick={onExitAdmin}
               className="btn btn-outline-b2b btn-sm"
               style={{ color: '#FFFFFF', borderColor: 'rgba(255, 255, 255, 0.3)' }}
@@ -3156,6 +3221,44 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
                 Statutory
               </span>
             </button>
+            <button
+              onClick={() => setActiveTab('maintenance')}
+              data-tab="maintenance"
+              data-active={activeTab === 'maintenance'}
+              className="admin-nav-item"
+              style={{
+                padding: '0.5rem 0.2rem',
+                color: activeTab === 'maintenance' ? '#B45309' : 'var(--slate-600)',
+                borderBottom: activeTab === 'maintenance' ? '2px solid #B45309' : '2px solid transparent',
+                display: 'flex',
+                alignItems: 'center',
+                gap: '0.4rem',
+                fontSize: '0.9rem',
+                fontWeight: activeTab === 'maintenance' ? 700 : 600,
+                background: 'transparent',
+                border: 'none',
+                borderBottomStyle: 'solid',
+                borderBottomWidth: '2px',
+                borderBottomColor: activeTab === 'maintenance' ? '#B45309' : 'transparent',
+                cursor: 'pointer',
+              }}
+            >
+              <Wrench size={16} style={{ color: maintenanceConfig.enabled ? '#D97706' : '#475569' }} />
+              Maintenance Mode
+              <span
+                style={{
+                  backgroundColor: maintenanceConfig.enabled ? '#FEF3C7' : '#ECFDF5',
+                  color: maintenanceConfig.enabled ? '#92400E' : '#065F46',
+                  fontSize: '0.62rem',
+                  fontWeight: 800,
+                  padding: '0.1rem 0.4rem',
+                  borderRadius: '4px',
+                  textTransform: 'uppercase',
+                }}
+              >
+                {maintenanceConfig.enabled ? 'ON' : 'LIVE'}
+              </span>
+            </button>
           </AdminNavSlider>
         </div>
       </div>
@@ -3187,9 +3290,245 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
         {/* E-Books & Digital Publications Tab */}
         {activeTab === 'ebooks' && <EbookManagement />}
 
+        {/* Website Maintenance Mode Tab */}
+        {activeTab === 'maintenance' && (
+          <div style={{ maxWidth: '780px' }}>
+            <div
+              className="card"
+              style={{
+                padding: '1.75rem',
+                background: '#FFFFFF',
+                borderRadius: '16px',
+                border: `2px solid ${maintenanceConfig.enabled ? '#F59E0B' : '#E2E8F0'}`,
+              }}
+            >
+              <div className="flex items-center justify-between flex-wrap gap-3" style={{ marginBottom: '1.25rem' }}>
+                <div className="flex items-center gap-3">
+                  <div
+                    style={{
+                      width: '48px',
+                      height: '48px',
+                      borderRadius: '12px',
+                      background: maintenanceConfig.enabled ? '#FEF3C7' : '#DCFCE7',
+                      color: maintenanceConfig.enabled ? '#B45309' : '#15803D',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                    }}
+                  >
+                    <Wrench size={24} />
+                  </div>
+                  <div>
+                    <h2 style={{ margin: 0, fontSize: '1.35rem', fontWeight: 800, color: '#0F172A' }}>
+                      Website Maintenance Mode Control
+                    </h2>
+                    <p style={{ margin: '0.2rem 0 0', fontSize: '0.84rem', color: '#64748B' }}>
+                      Instantly lock the public storefront during maintenance so only Admin Login remains accessible across all devices.
+                    </p>
+                  </div>
+                </div>
+
+                <span
+                  className="badge"
+                  style={{
+                    fontSize: '0.78rem',
+                    fontWeight: 800,
+                    padding: '0.35rem 0.85rem',
+                    background: maintenanceConfig.enabled ? '#FEF3C7' : '#DCFCE7',
+                    color: maintenanceConfig.enabled ? '#92400E' : '#166534',
+                    border: `1px solid ${maintenanceConfig.enabled ? '#FCD34D' : '#86EFAC'}`,
+                  }}
+                >
+                  {maintenanceConfig.enabled ? 'MAINTENANCE ON (LOCKED)' : 'SITE IS LIVE'}
+                </span>
+              </div>
+
+              <div
+                style={{
+                  background: maintenanceConfig.enabled ? '#FFFBEB' : '#F8FAFC',
+                  border: `1px solid ${maintenanceConfig.enabled ? '#FDE68A' : '#E2E8F0'}`,
+                  borderRadius: '12px',
+                  padding: '1rem 1.25rem',
+                  marginBottom: '1.5rem',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  flexWrap: 'wrap',
+                  gap: '1rem',
+                }}
+              >
+                <div style={{ fontSize: '0.85rem', color: '#334155', maxWidth: '470px', lineHeight: 1.5 }}>
+                  {maintenanceConfig.enabled ? (
+                    <>
+                      <strong>Under Maintenance Active:</strong> Public visitors see the Maintenance screen. Customer Login, Sign Up, B2B Login, E-Books, and Checkout are disabled. Only existing Admin Login works.
+                    </>
+                  ) : (
+                    <>
+                      <strong>Normal Operation:</strong> Customers, businesses, and E-Book buyers can browse and log in normally. Click the button to switch on Maintenance Mode immediately.
+                    </>
+                  )}
+                </div>
+
+                <button
+                  type="button"
+                  disabled={maintenanceBusy}
+                  onClick={() => handleToggleMaintenanceMode(!maintenanceConfig.enabled)}
+                  className="btn"
+                  style={{
+                    background: maintenanceConfig.enabled ? '#16A34A' : '#D97706',
+                    color: '#FFFFFF',
+                    border: 'none',
+                    fontWeight: 800,
+                    padding: '0.7rem 1.35rem',
+                    borderRadius: '10px',
+                  }}
+                >
+                  {maintenanceBusy
+                    ? 'Updating Live Status...'
+                    : maintenanceConfig.enabled
+                    ? 'Turn OFF Maintenance Mode (Go Live)'
+                    : 'Turn ON Maintenance Mode'}
+                </button>
+              </div>
+
+              <form onSubmit={handleSaveMaintenanceSettings}>
+                <div className="form-group" style={{ marginBottom: '1rem' }}>
+                  <label className="form-label">Maintenance Screen Heading</label>
+                  <input
+                    type="text"
+                    className="form-input"
+                    value={maintenanceConfig.title}
+                    onChange={(e) => setMaintenanceConfig({ ...maintenanceConfig, title: e.target.value })}
+                    placeholder="Website is Under Maintenance"
+                    required
+                  />
+                </div>
+
+                <div className="form-group" style={{ marginBottom: '1rem' }}>
+                  <label className="form-label">Message Displayed to Visitors</label>
+                  <textarea
+                    className="form-input"
+                    rows={3}
+                    value={maintenanceConfig.message}
+                    onChange={(e) => setMaintenanceConfig({ ...maintenanceConfig, message: e.target.value })}
+                    placeholder="We are currently performing scheduled upgrades and improvements..."
+                    required
+                  />
+                </div>
+
+                <div className="form-group" style={{ marginBottom: '1.25rem' }}>
+                  <label className="form-label">Estimated Resume Time (Optional)</label>
+                  <input
+                    type="text"
+                    className="form-input"
+                    value={maintenanceConfig.estimatedReturn || ''}
+                    onChange={(e) => setMaintenanceConfig({ ...maintenanceConfig, estimatedReturn: e.target.value })}
+                    placeholder="e.g. Today at 2:00 PM IST"
+                  />
+                </div>
+
+                <div className="flex items-center justify-between flex-wrap gap-3">
+                  <span style={{ fontSize: '0.76rem', color: '#64748B' }}>
+                    {maintenanceConfig.updatedAt
+                      ? `Last updated: ${new Date(maintenanceConfig.updatedAt).toLocaleString('en-IN')} (${maintenanceConfig.updatedBy || 'Admin'})`
+                      : 'Changes sync immediately to live Hostinger & Firebase.'}
+                  </span>
+                  <button
+                    type="submit"
+                    disabled={maintenanceBusy}
+                    className="btn btn-primary"
+                    style={{ fontWeight: 700, padding: '0.65rem 1.4rem', borderRadius: '9px' }}
+                  >
+                    {maintenanceBusy ? 'Saving...' : 'Save Notice & Sync Live'}
+                  </button>
+                </div>
+              </form>
+            </div>
+          </div>
+        )}
+
         {/* 1. Overview Tab */}
         {activeTab === 'overview' && (
           <div>
+            {/* Quick Maintenance Mode Control Card */}
+            <div
+              className="card"
+              style={{
+                padding: '1.25rem 1.5rem',
+                marginBottom: '1.75rem',
+                background: maintenanceConfig.enabled ? '#FFFBEB' : '#F8FAFC',
+                border: `1.5px solid ${maintenanceConfig.enabled ? '#F59E0B' : '#E2E8F0'}`,
+                borderRadius: '14px',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                flexWrap: 'wrap',
+                gap: '1rem',
+              }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.9rem' }}>
+                <div
+                  style={{
+                    width: '44px',
+                    height: '44px',
+                    borderRadius: '12px',
+                    background: maintenanceConfig.enabled ? '#FEF3C7' : '#DCFCE7',
+                    color: maintenanceConfig.enabled ? '#B45309' : '#15803D',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    flexShrink: 0,
+                  }}
+                >
+                  <Wrench size={22} />
+                </div>
+                <div>
+                  <div style={{ fontSize: '0.98rem', fontWeight: 800, color: '#0F172A' }}>
+                    Website Status:{' '}
+                    <span style={{ color: maintenanceConfig.enabled ? '#B45309' : '#15803D' }}>
+                      {maintenanceConfig.enabled ? 'UNDER MAINTENANCE (Admin Only)' : 'LIVE (Open to Public)'}
+                    </span>
+                  </div>
+                  <div style={{ fontSize: '0.82rem', color: '#475569', marginTop: '0.15rem' }}>
+                    {maintenanceConfig.enabled
+                      ? 'Public website, customer login & B2B login are paused. Only existing Admin Login is enabled.'
+                      : 'All visitors can browse & log in. Turn ON Maintenance Mode while updating the website.'}
+                  </div>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-2 flex-wrap">
+                <button
+                  type="button"
+                  disabled={maintenanceBusy}
+                  onClick={() => handleToggleMaintenanceMode(!maintenanceConfig.enabled)}
+                  className="btn btn-sm"
+                  style={{
+                    background: maintenanceConfig.enabled ? '#16A34A' : '#D97706',
+                    color: '#FFFFFF',
+                    border: 'none',
+                    fontWeight: 800,
+                    padding: '0.55rem 1.15rem',
+                    borderRadius: '8px',
+                  }}
+                >
+                  {maintenanceBusy
+                    ? 'Syncing...'
+                    : maintenanceConfig.enabled
+                    ? 'Turn OFF Maintenance (Go Live)'
+                    : 'Turn ON Maintenance Mode'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('maintenance')}
+                  className="btn btn-outline btn-sm"
+                  style={{ borderRadius: '8px', fontWeight: 700 }}
+                >
+                  Customize Notice
+                </button>
+              </div>
+            </div>
+
             <div className="grid" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '1.25rem', marginBottom: '2.5rem' }}>
               <div className="card" style={{ padding: '1.5rem', background: '#FFFFFF' }}>
                 <div style={{ fontSize: '0.8rem', color: 'var(--slate-500)', fontWeight: 600 }}>Total Platform Revenue</div>

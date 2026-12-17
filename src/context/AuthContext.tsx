@@ -295,6 +295,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   // Traditional B2C login
   const loginB2C = (emailOrPhone: string): boolean => {
+    if (storageService.getMaintenanceMode().enabled) {
+      return false;
+    }
     const found = storageService.getB2CUserByIdentifier(emailOrPhone);
     if (!found) {
       return false;
@@ -312,6 +315,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   // Traditional B2B login
   const loginB2B = (email: string): boolean => {
+    if (storageService.getMaintenanceMode().enabled) {
+      return false;
+    }
     const businesses = storageService.getB2BBusinesses();
     const found = businesses.find((b) => b.businessEmail.toLowerCase() === email.toLowerCase());
     if (found) {
@@ -506,6 +512,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     role: AdminRole;
     department: string;
   }): { success: boolean; message: string } => {
+    if (storageService.getMaintenanceMode().enabled) {
+      return {
+        success: false,
+        message: 'Website is under maintenance. Only existing Admin Login is permitted.',
+      };
+    }
     const existing = storageService.getAdminUserByIdentifier(data.userId) ||
       storageService.getAdminUserByIdentifier(data.email);
 
@@ -576,6 +588,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     email: string,
     password: string
   ): Promise<{ success: boolean; error?: string }> => {
+    if (storageService.getMaintenanceMode().enabled) {
+      return { success: false, error: 'Website is currently under maintenance. Only Admin Login is allowed.' };
+    }
     const res = await firebaseAuthService.loginWithEmail(email, password);
     if (!res.success) {
       return { success: false, error: res.error };
@@ -617,6 +632,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     data: Partial<B2CUser>,
     password: string
   ): Promise<{ success: boolean; error?: string }> => {
+    if (storageService.getMaintenanceMode().enabled) {
+      return { success: false, error: 'Website is currently under maintenance. Only Admin Login is allowed.' };
+    }
     const email = data.email?.trim() || '';
     const res = await firebaseAuthService.registerWithEmail(email, password, data.name);
     if (!res.success) {
@@ -654,6 +672,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     email: string,
     password: string
   ): Promise<{ success: boolean; error?: string }> => {
+    if (storageService.getMaintenanceMode().enabled) {
+      return { success: false, error: 'Website is currently under maintenance. Only Admin Login is allowed.' };
+    }
     const res = await firebaseAuthService.loginWithEmail(email, password);
     if (!res.success) {
       return { success: false, error: res.error };
@@ -688,6 +709,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     bizData: Partial<B2BBusiness>,
     password: string
   ): Promise<{ success: boolean; error?: string }> => {
+    if (storageService.getMaintenanceMode().enabled) {
+      return { success: false, error: 'Website is currently under maintenance. Only Admin Login is allowed.' };
+    }
     const email = bizData.businessEmail?.trim() || '';
     const res = await firebaseAuthService.registerWithEmail(email, password, bizData.companyName);
     if (!res.success) {
@@ -869,6 +893,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     portal: 'b2c' | 'b2b',
     preferRedirect = false
   ): Promise<{ success: boolean; error?: string }> => {
+    if (storageService.getMaintenanceMode().enabled) {
+      return { success: false, error: 'Website is currently under maintenance. Only Admin Login is allowed.' };
+    }
     localStorage.setItem('km_pending_google_portal', portal);
     const res = await firebaseAuthService.signInWithGoogle(preferRedirect);
     if (!res.success) {
@@ -1018,6 +1045,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     email: string,
     otp: string
   ): Promise<{ success: boolean; error?: string }> => {
+    if (storageService.getMaintenanceMode().enabled) {
+      return { success: false, error: 'Website is currently under maintenance. Only Admin Login is allowed.' };
+    }
     const cleanEmail = email.trim().toLowerCase();
     const verification = emailOtpService.verifyOtp(cleanEmail, otp, 'login');
     if (!verification.success) {
@@ -1048,6 +1078,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     email: string,
     otp: string
   ): Promise<{ success: boolean; error?: string }> => {
+    if (storageService.getMaintenanceMode().enabled) {
+      return { success: false, error: 'Website is currently under maintenance. Only Admin Login is allowed.' };
+    }
     const cleanEmail = email.trim().toLowerCase();
     const verification = emailOtpService.verifyOtp(cleanEmail, otp, 'login');
     if (!verification.success) {
@@ -1079,6 +1112,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     otp: string,
     password?: string
   ): Promise<{ success: boolean; error?: string }> => {
+    if (storageService.getMaintenanceMode().enabled) {
+      return { success: false, error: 'Website is currently under maintenance. Only Admin Login is allowed.' };
+    }
     const email = data.email?.trim().toLowerCase() || '';
     if (!email) {
       return { success: false, error: 'Valid email address is required.' };
@@ -1134,6 +1170,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     otp: string,
     password?: string
   ): Promise<{ success: boolean; error?: string }> => {
+    if (storageService.getMaintenanceMode().enabled) {
+      return { success: false, error: 'Website is currently under maintenance. Only Admin Login is allowed.' };
+    }
     const email = bizData.businessEmail?.trim().toLowerCase() || '';
     if (!email) {
       return { success: false, error: 'Valid corporate email address is required.' };

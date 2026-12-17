@@ -1077,3 +1077,12 @@ export interface EbookDownloadLog {
   reason: string;
   timestamp: string;
 }
+
+export interface MaintenanceSettings {
+  enabled: boolean;
+  title: string;
+  message: string;
+  estimatedReturn?: string;
+  updatedAt?: string;
+  updatedBy?: string;
+}

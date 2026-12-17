@@ -192,8 +192,11 @@ class StorageService {
       // 1. PRIMARY CLOUD STORE: Asynchronously replicate to Firebase Realtime Database
       if (isFirebaseConfigured() && db) {
         try {
+          const objectCollections = new Set(['settings', 'site_media', 'company_settings', 'company_master', 'policies', 'policy_versions']);
           const docId = id || (payload && payload.id);
-          if (docId) {
+          if (objectCollections.has(collection) && method !== 'DELETE' && payload && typeof payload === 'object') {
+            set(ref(db, collection), payload).catch(() => {});
+          } else if (docId) {
             const itemRef = ref(db, `${collection}/${docId}`);
             if (method === 'DELETE') {
               remove(itemRef).catch(() => {});
@@ -2912,6 +2915,63 @@ class StorageService {
     superAdmin.password = newPassword;
     this.setItem(KEYS.ADMIN_USERS, admins);
     return { success: true, message: 'Super Admin password updated successfully!' };
+  }
+
+  // --- Website Maintenance Mode (Real-Time Global Lock) ---
+  getMaintenanceMode(): {
+    enabled: boolean;
+    title: string;
+    message: string;
+    estimatedReturn?: string;
+    updatedAt?: string;
+    updatedBy?: string;
+  } {
+    const settings = this.getItem<any>('km_settings_v1', {}) || {};
+    const m = settings.maintenance || {};
+    return {
+      enabled: Boolean(m.enabled),
+      title: String(m.title || 'Website is Under Maintenance'),
+      message: String(
+        m.message ||
+          'We are currently upgrading Kogniti Minds to serve you better. Normal customer and business services will resume shortly.'
+      ),
+      estimatedReturn: m.estimatedReturn ? String(m.estimatedReturn) : '',
+      updatedAt: m.updatedAt,
+      updatedBy: m.updatedBy,
+    };
+  }
+
+  async saveMaintenanceMode(config: {
+    enabled: boolean;
+    title: string;
+    message: string;
+    estimatedReturn?: string;
+    updatedBy?: string;
+  }): Promise<{ success: boolean; maintenance: any }> {
+    const current = this.getItem<any>('km_settings_v1', {}) || {};
+    const nowIso = new Date().toISOString();
+    const maintenance = {
+      enabled: Boolean(config.enabled),
+      title: config.title.trim() || 'Website is Under Maintenance',
+      message:
+        config.message.trim() ||
+        'We are currently upgrading Kogniti Minds to serve you better. Normal services will resume shortly.',
+      estimatedReturn: config.estimatedReturn?.trim() || '',
+      updatedAt: nowIso,
+      updatedBy: config.updatedBy || 'Admin',
+    };
+    const nextSettings = {
+      ...current,
+      maintenance,
+      updatedAt: nowIso,
+    };
+    this.setItem('km_settings_v1', nextSettings);
+    dataSyncBus.emit('settings', nextSettings);
+    const serverRes = await this.syncServer('settings', nextSettings);
+    return {
+      success: Boolean(serverRes?.success !== false),
+      maintenance,
+    };
   }
 
   // --- Site Media & Banners ---
