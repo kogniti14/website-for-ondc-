@@ -251,7 +251,7 @@ export const HomePage: React.FC<HomePageProps> = ({
                     siteMedia?.heroBanner ||
                     'https://images.unsplash.com/photo-1586075010923-2dd4570fb338?auto=format&fit=crop&w=1200&q=80'
                   }
-                  alt="Kogniti Minds Flagship Sustainable Agro-Waste Paper"
+                  alt={siteMedia?.heroBannerAlt || 'Kogniti Minds Flagship Sustainable Agro-Waste Paper'}
                   style={{ width: '100%', height: '340px', objectFit: 'cover' }}
                 />
                 <div
@@ -264,63 +264,87 @@ export const HomePage: React.FC<HomePageProps> = ({
                     padding: '2rem 1.5rem 1.25rem',
                   }}
                 >
-                  <div className="flex items-center justify-between">
+                  <div className="flex items-center justify-between" style={{ gap: '1rem' }}>
                     <div>
-                      <span className="badge badge-amber" style={{ fontSize: '0.68rem', marginBottom: '0.25rem' }}>
-                        Best Seller Ream
-                      </span>
-                      <h4 style={{ color: '#FFFFFF', fontSize: '1.1rem', fontWeight: 700 }}>
-                        Kogniti AgroPrint 75 GSM Sustainable Paper
-                      </h4>
-                      <div style={{ color: '#94A3B8', fontSize: '0.8rem' }}>100% Tree-Free Indian Agricultural Residue Paper</div>
+                      {(siteMedia?.heroCardTag ?? 'Best Seller Ream').trim() !== '' && (
+                        <span className="badge badge-amber" style={{ fontSize: '0.68rem', marginBottom: '0.25rem' }}>
+                          {siteMedia?.heroCardTag ?? 'Best Seller Ream'}
+                        </span>
+                      )}
+                      {(siteMedia?.heroCardTitle ?? 'Kogniti AgroPrint 75 GSM Sustainable Paper').trim() !== '' && (
+                        <h4 style={{ color: '#FFFFFF', fontSize: '1.1rem', fontWeight: 700 }}>
+                          {siteMedia?.heroCardTitle ?? 'Kogniti AgroPrint 75 GSM Sustainable Paper'}
+                        </h4>
+                      )}
+                      {(siteMedia?.heroCardSubtitle ?? '100% Tree-Free Indian Agricultural Residue Paper').trim() !== '' && (
+                        <div style={{ color: '#94A3B8', fontSize: '0.8rem' }}>
+                          {siteMedia?.heroCardSubtitle ?? '100% Tree-Free Indian Agricultural Residue Paper'}
+                        </div>
+                      )}
                     </div>
-                    <div style={{ textAlign: 'right' }}>
-                      <div style={{ fontSize: '1.3rem', fontWeight: 800, color: '#38BDF8' }}>₹289*</div>
-                      <div style={{ fontSize: '0.75rem', color: '#94A3B8', textDecoration: 'line-through' }}>₹399*</div>
-                      <div style={{ fontSize: '0.62rem', color: '#94A3B8', marginTop: '2px' }}>*Terms Apply</div>
+                    <div style={{ textAlign: 'right', flexShrink: 0 }}>
+                      {(siteMedia?.heroCardPrice ?? '₹289*').trim() !== '' && (
+                        <div style={{ fontSize: '1.3rem', fontWeight: 800, color: '#38BDF8' }}>
+                          {siteMedia?.heroCardPrice ?? '₹289*'}
+                        </div>
+                      )}
+                      {(siteMedia?.heroCardOldPrice ?? '₹399*').trim() !== '' && (
+                        <div style={{ fontSize: '0.75rem', color: '#94A3B8', textDecoration: 'line-through' }}>
+                          {siteMedia?.heroCardOldPrice ?? '₹399*'}
+                        </div>
+                      )}
+                      {(siteMedia?.heroCardDisclaimer ?? '*Terms Apply').trim() !== '' && (
+                        <div style={{ fontSize: '0.62rem', color: '#94A3B8', marginTop: '2px' }}>
+                          {siteMedia?.heroCardDisclaimer ?? '*Terms Apply'}
+                        </div>
+                      )}
                     </div>
                   </div>
                 </div>
               </div>
 
-              {/* Floating Floating Stat Badge */}
-              <div
-                style={{
-                  position: 'absolute',
-                  top: '-15px',
-                  left: '-15px',
-                  background: 'rgba(15, 23, 42, 0.92)',
-                  border: '1px solid rgba(255, 255, 255, 0.15)',
-                  borderRadius: 'var(--radius-lg)',
-                  padding: '0.85rem 1.1rem',
-                  boxShadow: 'var(--shadow-xl)',
-                  backdropFilter: 'blur(12px)',
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '0.75rem',
-                }}
-              >
+              {/* Floating Stat Badge */}
+              {siteMedia?.heroFloatingBadgeVisible !== false && (
                 <div
                   style={{
-                    width: '38px',
-                    height: '38px',
-                    borderRadius: '50%',
-                    background: 'rgba(16, 185, 129, 0.2)',
+                    position: 'absolute',
+                    top: '-15px',
+                    left: '-15px',
+                    background: 'rgba(15, 23, 42, 0.92)',
+                    border: '1px solid rgba(255, 255, 255, 0.15)',
+                    borderRadius: 'var(--radius-lg)',
+                    padding: '0.85rem 1.1rem',
+                    boxShadow: 'var(--shadow-xl)',
+                    backdropFilter: 'blur(12px)',
                     display: 'flex',
                     alignItems: 'center',
-                    justifyContent: 'center',
-                    color: '#34D399',
+                    gap: '0.75rem',
                   }}
                 >
-                  <CheckCircle2 size={20} />
-                </div>
-                <div>
-                  <div style={{ fontSize: '0.85rem', fontWeight: 800, color: '#FFFFFF' }}>
-                    GST Compliant Invoicing
+                  <div
+                    style={{
+                      width: '38px',
+                      height: '38px',
+                      borderRadius: '50%',
+                      background: 'rgba(16, 185, 129, 0.2)',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      color: '#34D399',
+                    }}
+                  >
+                    <CheckCircle2 size={20} />
                   </div>
-                  <div style={{ fontSize: '0.72rem', color: '#94A3B8' }}>Automatic 18% Input Tax Benefit</div>
+                  <div>
+                    <div style={{ fontSize: '0.85rem', fontWeight: 800, color: '#FFFFFF' }}>
+                      {siteMedia?.heroFloatingBadgeTitle ?? 'GST Compliant Invoicing'}
+                    </div>
+                    <div style={{ fontSize: '0.72rem', color: '#94A3B8' }}>
+                      {siteMedia?.heroFloatingBadgeSubtitle ?? 'Automatic 18% Input Tax Benefit'}
+                    </div>
+                  </div>
                 </div>
-              </div>
+              )}
 
               {/* Available On Section (Exact match from reference image) */}
               <div

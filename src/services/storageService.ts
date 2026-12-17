@@ -2976,14 +2976,43 @@ class StorageService {
 
   // --- Site Media & Banners ---
   getSiteMedia(): SiteMedia {
-    return this.getItem<SiteMedia>(KEYS.SITE_MEDIA, {
+    const saved = this.getItem<SiteMedia>(KEYS.SITE_MEDIA, {
       heroBanner: '',
+      heroBannerAlt: 'Kogniti Minds Flagship Sustainable Agro-Waste Paper',
+      heroFloatingBadgeVisible: true,
+      heroFloatingBadgeTitle: 'GST Compliant Invoicing',
+      heroFloatingBadgeSubtitle: 'Automatic 18% Input Tax Benefit',
+      heroCardTag: 'Best Seller Ream',
+      heroCardTitle: 'Kogniti AgroPrint 75 GSM Sustainable Paper',
+      heroCardSubtitle: '100% Tree-Free Indian Agricultural Residue Paper',
+      heroCardPrice: '₹289*',
+      heroCardOldPrice: '₹399*',
+      heroCardDisclaimer: '*Terms Apply',
       assuranceBanner: '',
       logo: '',
       gemLogo: '',
       ondcLogo: '',
       promotionalBanner: '',
     });
+    return {
+      heroBanner: '',
+      heroBannerAlt: 'Kogniti Minds Flagship Sustainable Agro-Waste Paper',
+      heroFloatingBadgeVisible: true,
+      heroFloatingBadgeTitle: 'GST Compliant Invoicing',
+      heroFloatingBadgeSubtitle: 'Automatic 18% Input Tax Benefit',
+      heroCardTag: 'Best Seller Ream',
+      heroCardTitle: 'Kogniti AgroPrint 75 GSM Sustainable Paper',
+      heroCardSubtitle: '100% Tree-Free Indian Agricultural Residue Paper',
+      heroCardPrice: '₹289*',
+      heroCardOldPrice: '₹399*',
+      heroCardDisclaimer: '*Terms Apply',
+      assuranceBanner: '',
+      logo: '',
+      gemLogo: '',
+      ondcLogo: '',
+      promotionalBanner: '',
+      ...saved,
+    };
   }
 
   async saveSiteMedia(media: SiteMedia): Promise<void> {

@@ -499,9 +499,15 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
     const unsubOrders = dataSyncBus.subscribe('orders_updated', () => {
       onRefresh();
     });
+    const unsubSiteMedia = dataSyncBus.subscribe('site_media', (media: SiteMedia) => {
+      if (media && typeof media === 'object') {
+        setSiteMedia(storageService.getSiteMedia());
+      }
+    });
     return () => {
       unsubBiz();
       unsubOrders();
+      unsubSiteMedia();
     };
   }, [onRefresh]);
 
@@ -7392,25 +7398,383 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
                 gap: '1.5rem',
               }}
             >
-              {/* Homepage Hero Banner */}
-              <div className="card" style={{ background: '#FFFFFF', padding: '1.5rem', borderRadius: 'var(--radius-lg)' }}>
-                <h3 style={{ fontSize: '1.1rem', fontWeight: 700, marginBottom: '0.35rem' }}>
-                  1. Homepage Hero Visual Banner
-                </h3>
-                <p style={{ fontSize: '0.82rem', color: 'var(--slate-500)', marginBottom: '1.25rem' }}>
-                  Primary high-impact visual presented on the right side of the B2C Homepage Hero section.
-                </p>
-                <ImageUpload
-                  label="Hero Banner Image"
-                  helperText="Recommended 1200x800px. JPG, PNG, or WebP."
-                  aspectRatio="banner"
-                  folder="media"
-                  value={siteMedia.heroBanner || ''}
-                  onChange={(val) => {
-                    const img = typeof val === 'string' ? val : val[0] || '';
-                    setSiteMedia({ ...siteMedia, heroBanner: img });
+              {/* Homepage Hero Visual Banner & Editable Showcase Card */}
+              <div
+                className="card"
+                style={{
+                  background: '#FFFFFF',
+                  padding: '1.5rem',
+                  borderRadius: 'var(--radius-lg)',
+                  gridColumn: '1 / -1',
+                  border: '1px solid var(--slate-200)',
+                }}
+              >
+                <div className="flex flex-wrap items-start justify-between gap-4" style={{ marginBottom: '1.25rem' }}>
+                  <div>
+                    <h3 style={{ fontSize: '1.15rem', fontWeight: 800, marginBottom: '0.35rem', color: 'var(--slate-900)' }}>
+                      1. Homepage Hero Showcase Card & Visual Banner
+                    </h3>
+                    <p style={{ fontSize: '0.84rem', color: 'var(--slate-500)', margin: 0 }}>
+                      Edit the flagship card on the B2C Homepage Hero — update background image, badge pill, product title, pricing, disclaimer, and top-left GST badge in real time.
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      className="btn btn-outline btn-sm"
+                      onClick={() =>
+                        setSiteMedia({
+                          ...siteMedia,
+                          heroBannerAlt: 'Kogniti Minds Flagship Sustainable Agro-Waste Paper',
+                          heroFloatingBadgeVisible: true,
+                          heroFloatingBadgeTitle: 'GST Compliant Invoicing',
+                          heroFloatingBadgeSubtitle: 'Automatic 18% Input Tax Benefit',
+                          heroCardTag: 'Best Seller Ream',
+                          heroCardTitle: 'Kogniti AgroPrint 75 GSM Sustainable Paper',
+                          heroCardSubtitle: '100% Tree-Free Indian Agricultural Residue Paper',
+                          heroCardPrice: '₹289*',
+                          heroCardOldPrice: '₹399*',
+                          heroCardDisclaimer: '*Terms Apply',
+                        })
+                      }
+                      style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem' }}
+                    >
+                      <RotateCcw size={14} /> Reset Text Defaults
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-primary btn-sm"
+                      onClick={handleSaveMediaSection}
+                      style={{ display: 'inline-flex', alignItems: 'center', gap: '0.45rem' }}
+                    >
+                      <CheckCircle2 size={14} /> Save & Publish Hero Card Live
+                    </button>
+                  </div>
+                </div>
+
+                <div
+                  style={{
+                    display: 'grid',
+                    gridTemplateColumns: 'repeat(auto-fit, minmax(340px, 1fr))',
+                    gap: '1.5rem',
+                    alignItems: 'start',
                   }}
-                />
+                >
+                  {/* Left: Editable Form Controls */}
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+                    <ImageUpload
+                      label="Hero Showcase Background Image"
+                      helperText="Recommended 1200x800px. JPG, PNG, or WebP."
+                      aspectRatio="banner"
+                      folder="media"
+                      value={siteMedia.heroBanner || ''}
+                      onChange={(val) => {
+                        const img = typeof val === 'string' ? val : val[0] || '';
+                        setSiteMedia({ ...siteMedia, heroBanner: img });
+                      }}
+                    />
+
+                    {/* Top-Left Floating Stat Badge Controls */}
+                    <div
+                      style={{
+                        background: 'var(--slate-50)',
+                        border: '1px solid var(--slate-200)',
+                        borderRadius: 'var(--radius-md)',
+                        padding: '1rem',
+                      }}
+                    >
+                      <div className="flex items-center justify-between" style={{ marginBottom: '0.75rem' }}>
+                        <span style={{ fontSize: '0.82rem', fontWeight: 700, color: 'var(--slate-800)' }}>
+                          Top-Left Floating Highlight Badge
+                        </span>
+                        <label
+                          className="flex items-center gap-2"
+                          style={{ fontSize: '0.78rem', fontWeight: 600, color: 'var(--slate-700)', cursor: 'pointer' }}
+                        >
+                          <input
+                            type="checkbox"
+                            checked={siteMedia.heroFloatingBadgeVisible !== false}
+                            onChange={(e) =>
+                              setSiteMedia({ ...siteMedia, heroFloatingBadgeVisible: e.target.checked })
+                            }
+                          />
+                          Show Badge
+                        </label>
+                      </div>
+                      <div className="grid" style={{ gridTemplateColumns: '1fr 1fr', gap: '0.75rem' }}>
+                        <div>
+                          <label style={{ display: 'block', fontSize: '0.74rem', fontWeight: 600, color: 'var(--slate-600)', marginBottom: '0.25rem' }}>
+                            Floating Badge Title
+                          </label>
+                          <input
+                            type="text"
+                            className="form-input"
+                            placeholder="GST Compliant Invoicing"
+                            value={siteMedia.heroFloatingBadgeTitle ?? ''}
+                            onChange={(e) => setSiteMedia({ ...siteMedia, heroFloatingBadgeTitle: e.target.value })}
+                          />
+                        </div>
+                        <div>
+                          <label style={{ display: 'block', fontSize: '0.74rem', fontWeight: 600, color: 'var(--slate-600)', marginBottom: '0.25rem' }}>
+                            Floating Badge Subtitle
+                          </label>
+                          <input
+                            type="text"
+                            className="form-input"
+                            placeholder="Automatic 18% Input Tax Benefit"
+                            value={siteMedia.heroFloatingBadgeSubtitle ?? ''}
+                            onChange={(e) => setSiteMedia({ ...siteMedia, heroFloatingBadgeSubtitle: e.target.value })}
+                          />
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Bottom Card Overlay Controls */}
+                    <div
+                      style={{
+                        background: 'var(--slate-50)',
+                        border: '1px solid var(--slate-200)',
+                        borderRadius: 'var(--radius-md)',
+                        padding: '1rem',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: '0.75rem',
+                      }}
+                    >
+                      <span style={{ fontSize: '0.82rem', fontWeight: 700, color: 'var(--slate-800)' }}>
+                        Showcase Card Text & Pricing (Leave optional pills blank to hide)
+                      </span>
+
+                      <div className="grid" style={{ gridTemplateColumns: '1fr 1fr', gap: '0.75rem' }}>
+                        <div>
+                          <label style={{ display: 'block', fontSize: '0.74rem', fontWeight: 600, color: 'var(--slate-600)', marginBottom: '0.25rem' }}>
+                            Yellow Highlight Tag Pill
+                          </label>
+                          <input
+                            type="text"
+                            className="form-input"
+                            placeholder="Best Seller Ream"
+                            value={siteMedia.heroCardTag ?? ''}
+                            onChange={(e) => setSiteMedia({ ...siteMedia, heroCardTag: e.target.value })}
+                          />
+                        </div>
+                        <div>
+                          <label style={{ display: 'block', fontSize: '0.74rem', fontWeight: 600, color: 'var(--slate-600)', marginBottom: '0.25rem' }}>
+                            Image Alt Text (SEO)
+                          </label>
+                          <input
+                            type="text"
+                            className="form-input"
+                            placeholder="Kogniti Minds Flagship Sustainable Agro-Waste Paper"
+                            value={siteMedia.heroBannerAlt ?? ''}
+                            onChange={(e) => setSiteMedia({ ...siteMedia, heroBannerAlt: e.target.value })}
+                          />
+                        </div>
+                      </div>
+
+                      <div>
+                        <label style={{ display: 'block', fontSize: '0.74rem', fontWeight: 600, color: 'var(--slate-600)', marginBottom: '0.25rem' }}>
+                          Showcase Card Title
+                        </label>
+                        <input
+                          type="text"
+                          className="form-input"
+                          placeholder="Kogniti AgroPrint 75 GSM Sustainable Paper"
+                          value={siteMedia.heroCardTitle ?? ''}
+                          onChange={(e) => setSiteMedia({ ...siteMedia, heroCardTitle: e.target.value })}
+                        />
+                      </div>
+
+                      <div>
+                        <label style={{ display: 'block', fontSize: '0.74rem', fontWeight: 600, color: 'var(--slate-600)', marginBottom: '0.25rem' }}>
+                          Showcase Card Subtitle
+                        </label>
+                        <input
+                          type="text"
+                          className="form-input"
+                          placeholder="100% Tree-Free Indian Agricultural Residue Paper"
+                          value={siteMedia.heroCardSubtitle ?? ''}
+                          onChange={(e) => setSiteMedia({ ...siteMedia, heroCardSubtitle: e.target.value })}
+                        />
+                      </div>
+
+                      <div className="grid" style={{ gridTemplateColumns: '1fr 1fr 1fr', gap: '0.75rem' }}>
+                        <div>
+                          <label style={{ display: 'block', fontSize: '0.74rem', fontWeight: 600, color: 'var(--slate-600)', marginBottom: '0.25rem' }}>
+                            Selling Price
+                          </label>
+                          <input
+                            type="text"
+                            className="form-input"
+                            placeholder="₹289*"
+                            value={siteMedia.heroCardPrice ?? ''}
+                            onChange={(e) => setSiteMedia({ ...siteMedia, heroCardPrice: e.target.value })}
+                          />
+                        </div>
+                        <div>
+                          <label style={{ display: 'block', fontSize: '0.74rem', fontWeight: 600, color: 'var(--slate-600)', marginBottom: '0.25rem' }}>
+                            Original / MRP Price
+                          </label>
+                          <input
+                            type="text"
+                            className="form-input"
+                            placeholder="₹399*"
+                            value={siteMedia.heroCardOldPrice ?? ''}
+                            onChange={(e) => setSiteMedia({ ...siteMedia, heroCardOldPrice: e.target.value })}
+                          />
+                        </div>
+                        <div>
+                          <label style={{ display: 'block', fontSize: '0.74rem', fontWeight: 600, color: 'var(--slate-600)', marginBottom: '0.25rem' }}>
+                            Bottom Disclaimer
+                          </label>
+                          <input
+                            type="text"
+                            className="form-input"
+                            placeholder="*Terms Apply"
+                            value={siteMedia.heroCardDisclaimer ?? ''}
+                            onChange={(e) => setSiteMedia({ ...siteMedia, heroCardDisclaimer: e.target.value })}
+                          />
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Right: Live Homepage Card Preview */}
+                  <div
+                    style={{
+                      background: 'linear-gradient(145deg, #09122B 0%, #111F45 100%)',
+                      borderRadius: 'var(--radius-xl)',
+                      padding: '2.25rem 1.75rem 1.75rem',
+                      border: '1px solid rgba(255,255,255,0.1)',
+                    }}
+                  >
+                    <div
+                      style={{
+                        fontSize: '0.72rem',
+                        fontWeight: 700,
+                        textTransform: 'uppercase',
+                        letterSpacing: '0.08em',
+                        color: '#94A3B8',
+                        marginBottom: '1.25rem',
+                      }}
+                    >
+                      Live Storefront Hero Preview
+                    </div>
+                    <div style={{ position: 'relative' }}>
+                      <div
+                        style={{
+                          position: 'relative',
+                          borderRadius: '18px',
+                          overflow: 'hidden',
+                          border: '1px solid rgba(255, 255, 255, 0.14)',
+                          boxShadow: '0 20px 40px rgba(0,0,0,0.4)',
+                          background: '#1E293B',
+                        }}
+                      >
+                        <img
+                          src={
+                            siteMedia.heroBanner ||
+                            'https://images.unsplash.com/photo-1586075010923-2dd4570fb338?auto=format&fit=crop&w=1200&q=80'
+                          }
+                          alt={siteMedia.heroBannerAlt || 'Hero Preview'}
+                          style={{ width: '100%', height: '270px', objectFit: 'cover', display: 'block' }}
+                        />
+                        <div
+                          style={{
+                            position: 'absolute',
+                            bottom: 0,
+                            left: 0,
+                            right: 0,
+                            background: 'linear-gradient(to top, rgba(10, 15, 29, 0.96) 0%, rgba(10, 15, 29, 0) 100%)',
+                            padding: '2rem 1.25rem 1rem',
+                          }}
+                        >
+                          <div className="flex items-center justify-between" style={{ gap: '0.75rem' }}>
+                            <div>
+                              {(siteMedia.heroCardTag ?? 'Best Seller Ream').trim() !== '' && (
+                                <span className="badge badge-amber" style={{ fontSize: '0.66rem', marginBottom: '0.3rem', display: 'inline-block' }}>
+                                  {siteMedia.heroCardTag ?? 'Best Seller Ream'}
+                                </span>
+                              )}
+                              {(siteMedia.heroCardTitle ?? 'Kogniti AgroPrint 75 GSM Sustainable Paper').trim() !== '' && (
+                                <div style={{ color: '#FFFFFF', fontSize: '1rem', fontWeight: 700, lineHeight: 1.25 }}>
+                                  {siteMedia.heroCardTitle ?? 'Kogniti AgroPrint 75 GSM Sustainable Paper'}
+                                </div>
+                              )}
+                              {(siteMedia.heroCardSubtitle ?? '100% Tree-Free Indian Agricultural Residue Paper').trim() !== '' && (
+                                <div style={{ color: '#CBD5E1', fontSize: '0.76rem', marginTop: '0.15rem' }}>
+                                  {siteMedia.heroCardSubtitle ?? '100% Tree-Free Indian Agricultural Residue Paper'}
+                                </div>
+                              )}
+                            </div>
+                            <div style={{ textAlign: 'right', flexShrink: 0 }}>
+                              {(siteMedia.heroCardPrice ?? '₹289*').trim() !== '' && (
+                                <div style={{ fontSize: '1.2rem', fontWeight: 800, color: '#38BDF8' }}>
+                                  {siteMedia.heroCardPrice ?? '₹289*'}
+                                </div>
+                              )}
+                              {(siteMedia.heroCardOldPrice ?? '₹399*').trim() !== '' && (
+                                <div style={{ fontSize: '0.72rem', color: '#94A3B8', textDecoration: 'line-through' }}>
+                                  {siteMedia.heroCardOldPrice ?? '₹399*'}
+                                </div>
+                              )}
+                              {(siteMedia.heroCardDisclaimer ?? '*Terms Apply').trim() !== '' && (
+                                <div style={{ fontSize: '0.6rem', color: '#94A3B8', marginTop: '2px' }}>
+                                  {siteMedia.heroCardDisclaimer ?? '*Terms Apply'}
+                                </div>
+                              )}
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+
+                      {siteMedia.heroFloatingBadgeVisible !== false && (
+                        <div
+                          style={{
+                            position: 'absolute',
+                            top: '-14px',
+                            left: '-10px',
+                            background: 'rgba(15, 23, 42, 0.94)',
+                            border: '1px solid rgba(255, 255, 255, 0.16)',
+                            borderRadius: '14px',
+                            padding: '0.65rem 0.9rem',
+                            boxShadow: '0 10px 25px rgba(0,0,0,0.35)',
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: '0.6rem',
+                          }}
+                        >
+                          <div
+                            style={{
+                              width: '32px',
+                              height: '32px',
+                              borderRadius: '50%',
+                              background: 'rgba(16, 185, 129, 0.2)',
+                              display: 'flex',
+                              alignItems: 'center',
+                              justifyContent: 'center',
+                              color: '#34D399',
+                              flexShrink: 0,
+                            }}
+                          >
+                            <CheckCircle2 size={16} />
+                          </div>
+                          <div>
+                            <div style={{ fontSize: '0.78rem', fontWeight: 800, color: '#FFFFFF' }}>
+                              {siteMedia.heroFloatingBadgeTitle ?? 'GST Compliant Invoicing'}
+                            </div>
+                            <div style={{ fontSize: '0.68rem', color: '#94A3B8' }}>
+                              {siteMedia.heroFloatingBadgeSubtitle ?? 'Automatic 18% Input Tax Benefit'}
+                            </div>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                    <p style={{ fontSize: '0.74rem', color: '#94A3B8', marginTop: '1rem', marginBottom: 0 }}>
+                      Tip: Click <strong>Save & Publish Hero Card Live</strong> above to push updates immediately to all visitors on <strong>www.kognitiminds.com</strong>.
+                    </p>
+                  </div>
+                </div>
               </div>
 
               {/* Brand Value Assurance Banner */}

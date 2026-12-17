@@ -542,6 +542,16 @@ export interface PasswordResetOtp {
 
 export interface SiteMedia {
   heroBanner?: string;
+  heroBannerAlt?: string;
+  heroFloatingBadgeVisible?: boolean;
+  heroFloatingBadgeTitle?: string;
+  heroFloatingBadgeSubtitle?: string;
+  heroCardTag?: string;
+  heroCardTitle?: string;
+  heroCardSubtitle?: string;
+  heroCardPrice?: string;
+  heroCardOldPrice?: string;
+  heroCardDisclaimer?: string;
   assuranceBanner?: string;
   logo?: string;
   gemLogo?: string;
