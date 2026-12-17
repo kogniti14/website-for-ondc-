@@ -1111,6 +1111,7 @@ export interface SupportTicketHistoryEntry {
 export interface SupportTicket {
   id: string;
   ticketNumber: string;
+  customerId?: string;
   customerName: string;
   customerEmail: string;
   customerPhone?: string;

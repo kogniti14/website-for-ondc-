@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   User,
   Package,
@@ -12,11 +12,15 @@ import {
   CheckCircle2,
   ShieldCheck,
   Library,
+  MessageSquare,
+  Calendar,
+  RefreshCw,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useWishlist } from '../../context/WishlistContext';
-import { B2COrder, B2CAddress } from '../../types';
+import { B2COrder, B2CAddress, SupportTicket } from '../../types';
 import { MyLibraryPage } from '../ebooks/MyLibraryPage';
+import { supportTicketService } from '../../services/supportTicketService';
 
 interface CustomerDashboardPageProps {
   orders: B2COrder[];
@@ -30,7 +34,21 @@ export const CustomerDashboardPage: React.FC<CustomerDashboardPageProps> = ({
   const { b2cUser, logout } = useAuth();
   const { wishlist } = useWishlist();
 
-  const [section, setSection] = useState<'profile' | 'library' | 'addresses' | 'payments' | 'settings'>('profile');
+  const [section, setSection] = useState<'profile' | 'library' | 'tickets' | 'addresses' | 'payments' | 'settings'>('profile');
+  const [myTickets, setMyTickets] = useState<Partial<SupportTicket>[]>([]);
+  const [loadingTickets, setLoadingTickets] = useState(false);
+
+  const loadMyTickets = async () => {
+    if (!b2cUser?.email || !b2cUser?.id) return;
+    setLoadingTickets(true);
+    const list = await supportTicketService.listMyTickets(b2cUser.email, b2cUser.id);
+    setMyTickets(list);
+    setLoadingTickets(false);
+  };
+
+  useEffect(() => {
+    loadMyTickets();
+  }, [b2cUser?.email, b2cUser?.id]);
   const [addresses, setAddresses] = useState<B2CAddress[]>(b2cUser?.addresses || []);
   const [showAddAddress, setShowAddAddress] = useState(false);
   const [newStreet, setNewStreet] = useState('');
@@ -123,6 +141,13 @@ export const CustomerDashboardPage: React.FC<CustomerDashboardPageProps> = ({
               <Library size={15} /> My Library (E-Books)
             </button>
             <button
+              onClick={() => setSection('tickets')}
+              className={`btn btn-sm ${section === 'tickets' ? 'btn-primary' : 'btn-secondary'}`}
+              style={{ justifyContent: 'flex-start', padding: '0.6rem 0.85rem' }}
+            >
+              <MessageSquare size={15} /> Support Tickets ({myTickets.length})
+            </button>
+            <button
               onClick={() => setActiveTab('orders')}
               className="btn btn-secondary btn-sm"
               style={{ justifyContent: 'flex-start', padding: '0.6rem 0.85rem' }}
@@ -210,6 +235,101 @@ export const CustomerDashboardPage: React.FC<CustomerDashboardPageProps> = ({
                   Your personal profile is protected under strict Indian data privacy standards. Passwords are salted and hashed.
                 </p>
               </div>
+            </div>
+          )}
+
+          {section === 'tickets' && (
+            <div>
+              <div className="flex flex-wrap items-center justify-between gap-3" style={{ marginBottom: '1.25rem' }}>
+                <div>
+                  <h3 style={{ fontSize: '1.25rem', fontWeight: 800, margin: 0 }}>My Support Tickets</h3>
+                  <p style={{ fontSize: '0.82rem', color: 'var(--slate-500)', margin: '0.2rem 0 0' }}>
+                    Track real-time resolution status, Hold notices, and expected completion dates for your requests.
+                  </p>
+                </div>
+                <div className="flex gap-2">
+                  <button type="button" onClick={loadMyTickets} className="btn btn-outline btn-sm">
+                    <RefreshCw size={14} className={loadingTickets ? 'animate-spin' : ''} /> Refresh
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      window.history.pushState(null, '', '/support');
+                      setActiveTab('support');
+                    }}
+                    className="btn btn-primary btn-sm"
+                  >
+                    <Plus size={14} /> Raise New Ticket
+                  </button>
+                </div>
+              </div>
+
+              {loadingTickets ? (
+                <p style={{ color: 'var(--slate-500)', fontSize: '0.88rem' }}>Loading your support tickets...</p>
+              ) : myTickets.length === 0 ? (
+                <div style={{ padding: '2rem', textAlign: 'center', background: 'var(--slate-50)', borderRadius: 'var(--radius-md)', border: '1px solid var(--border-color)' }}>
+                  <MessageSquare size={32} color="#94A3B8" style={{ margin: '0 auto 0.5rem' }} />
+                  <p style={{ fontSize: '0.88rem', color: 'var(--slate-600)', marginBottom: '0.85rem' }}>
+                    You have not raised any support tickets yet.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      window.history.pushState(null, '', '/support');
+                      setActiveTab('support');
+                    }}
+                    className="btn btn-primary btn-sm"
+                  >
+                    Raise a Support Ticket
+                  </button>
+                </div>
+              ) : (
+                <div className="flex flex-col gap-3">
+                  {myTickets.map((t) => {
+                    const statusMap: Record<string, { label: string; bg: string; color: string }> = {
+                      open: { label: 'Open (Awaiting Resolution)', bg: '#FEF3C7', color: '#B45309' },
+                      in_progress: { label: 'In Progress', bg: '#E0F2FE', color: '#0369A1' },
+                      on_hold: { label: 'On Hold', bg: '#FEE2E2', color: '#B91C1C' },
+                      resolved: { label: 'Solved / Resolved', bg: '#DCFCE7', color: '#15803D' },
+                      closed: { label: 'Closed', bg: '#F1F5F9', color: '#475569' },
+                    };
+                    const meta = statusMap[t.status || 'open'] || statusMap.open;
+                    return (
+                      <div key={t.ticketNumber} style={{ padding: '1rem', borderRadius: 'var(--radius-md)', border: '1px solid var(--border-color)', background: '#FFFFFF' }}>
+                        <div className="flex flex-wrap items-center justify-between gap-2" style={{ marginBottom: '0.35rem' }}>
+                          <strong style={{ fontFamily: 'monospace', fontSize: '0.96rem', color: '#0B2348' }}>#{t.ticketNumber}</strong>
+                          <span style={{ padding: '0.2rem 0.65rem', borderRadius: '999px', fontSize: '0.72rem', fontWeight: 800, background: meta.bg, color: meta.color }}>
+                            {meta.label}
+                          </span>
+                        </div>
+                        <div style={{ fontSize: '0.84rem', fontWeight: 600, color: '#334155' }}>
+                          {t.inquiryLabel} {t.orderRef ? `• Order: ${t.orderRef}` : ''}
+                        </div>
+                        {(t.expectedResolutionDays !== null && t.expectedResolutionDays !== undefined || t.expectedResolutionDate) && (
+                          <div className="flex items-center gap-1.5" style={{ fontSize: '0.78rem', fontWeight: 700, color: '#0369A1', marginTop: '0.35rem' }}>
+                            <Calendar size={13} />
+                            <span>
+                              Expected Resolution:{' '}
+                              {t.expectedResolutionDays ? `Within ${t.expectedResolutionDays} day(s)` : ''}{' '}
+                              {t.expectedResolutionDate ? `(${t.expectedResolutionDate})` : ''}
+                            </span>
+                          </div>
+                        )}
+                        {t.status === 'on_hold' && t.holdReason && (
+                          <div style={{ fontSize: '0.78rem', color: '#B91C1C', background: '#FEE2E2', padding: '0.4rem 0.6rem', borderRadius: '6px', marginTop: '0.35rem' }}>
+                            <strong>Hold Reason:</strong> {t.holdReason}
+                          </div>
+                        )}
+                        {t.resolutionNote && (
+                          <div style={{ fontSize: '0.8rem', color: '#1E293B', background: '#F8FAFC', padding: '0.45rem 0.65rem', borderRadius: '6px', marginTop: '0.35rem', border: '1px solid #E2E8F0' }}>
+                            <strong>Support Update:</strong> {t.resolutionNote}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
             </div>
           )}
 

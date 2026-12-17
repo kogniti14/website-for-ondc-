@@ -1097,6 +1097,7 @@ const MainApp: React.FC = () => {
         {activeTab === 'support' && (
           <SupportPage
             setActiveTab={handleSetActiveTab}
+            onOpenAuth={(mode, notice) => handleOpenAuth(mode || 'login', notice)}
           />
         )}
 

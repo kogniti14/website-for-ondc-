@@ -482,6 +482,26 @@ if ($method === 'GET') {
         jsonResponse(['success' => false, 'error' => 'No support ticket found with number ' . htmlspecialchars($qTkt)], 404);
     }
 
+    if ($action === 'my_tickets') {
+        $reqEmail = strtolower(trim((string)($_GET['email'] ?? '')));
+        $reqCustomerId = trim((string)($_GET['customerId'] ?? ''));
+        if ($reqEmail === '' || $reqCustomerId === '') {
+            jsonResponse(['success' => false, 'error' => 'Account login is required to view your support tickets.'], 401);
+        }
+        $fp = null;
+        $tickets = readTicketsLocked($fp);
+        if ($fp) { @flock($fp, LOCK_UN); fclose($fp); }
+        $mine = array_values(array_filter($tickets, function ($t) use ($reqEmail, $reqCustomerId) {
+            $sameEmail = strtolower((string)($t['customerEmail'] ?? '')) === $reqEmail;
+            $sameCust = !empty($t['customerId']) && (string)$t['customerId'] === $reqCustomerId;
+            return $sameEmail || $sameCust;
+        }));
+        usort($mine, function ($a, $b) {
+            return strcmp((string)($b['createdAt'] ?? ''), (string)($a['createdAt'] ?? ''));
+        });
+        jsonResponse(['success' => true, 'tickets' => array_map('sanitizePublicTicket', $mine)]);
+    }
+
     if ($action === 'list') {
         if (!isAdminAuthorized()) {
             jsonResponse(['success' => false, 'error' => 'Unauthorized: Admin access required'], 401);
@@ -610,12 +630,21 @@ if ($postAction === 'delete') {
 }
 
 // Customer: Create New Support Ticket & Dispatch Dual Resend Emails
+// Enforce mandatory customer login before raising a ticket
+$customerId = trim((string)($body['customerId'] ?? ''));
 $customerName = trim((string)($body['customerName'] ?? $body['name'] ?? ''));
 $customerEmail = str_replace(["\r", "\n", "\0"], '', trim((string)($body['customerEmail'] ?? $body['email'] ?? '')));
 $customerPhone = trim((string)($body['customerPhone'] ?? $body['phone'] ?? ''));
 $orderRef = trim((string)($body['orderRef'] ?? $body['orderNumber'] ?? ''));
 $inquiryType = trim((string)($body['inquiryType'] ?? 'order_support'));
 $message = trim((string)($body['message'] ?? ''));
+
+if ($customerId === '' && !isAdminAuthorized()) {
+    jsonResponse([
+        'success' => false,
+        'error' => 'Account login is compulsory before raising a support ticket. Please sign in or create an account.'
+    ], 401);
+}
 
 if ($customerName === '' || !filter_var($customerEmail, FILTER_VALIDATE_EMAIL) || $message === '') {
     jsonResponse([
@@ -631,6 +660,7 @@ $inquiryLabel = mapInquiryLabel($inquiryType);
 $newTicket = [
     'id' => 'tkt_' . bin2hex(random_bytes(6)),
     'ticketNumber' => $ticketNumber,
+    'customerId' => $customerId,
     'customerName' => $customerName,
     'customerEmail' => $customerEmail,
     'customerPhone' => $customerPhone,

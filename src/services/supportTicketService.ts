@@ -31,6 +31,7 @@ class SupportTicketService {
   }
 
   async createTicket(input: {
+    customerId: string;
     customerName: string;
     customerEmail: string;
     customerPhone?: string;
@@ -95,6 +96,23 @@ class SupportTicketService {
     } catch (err: any) {
       return { success: false, error: err?.message || 'Unable to fetch ticket status.' };
     }
+  }
+
+  async listMyTickets(email: string, customerId: string): Promise<Partial<SupportTicket>[]> {
+    const cleanEmail = email.trim();
+    const cleanId = customerId.trim();
+    if (!cleanEmail || !cleanId) return [];
+    try {
+      const url = `${getProductionApiUrl('/api/support-tickets.php')}?action=my_tickets&email=${encodeURIComponent(cleanEmail)}&customerId=${encodeURIComponent(cleanId)}&_t=${Date.now()}`;
+      const res = await fetch(url, {
+        headers: { 'Cache-Control': 'no-cache', Pragma: 'no-cache' },
+      });
+      const data = await res.json();
+      if (res.ok && data?.success && Array.isArray(data.tickets)) {
+        return data.tickets;
+      }
+    } catch {}
+    return [];
   }
 
   async listTicketsForAdmin(): Promise<SupportTicket[]> {

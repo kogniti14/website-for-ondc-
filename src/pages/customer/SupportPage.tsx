@@ -17,16 +17,30 @@ import {
   Check,
   AlertCircle,
   Calendar,
+  Lock,
+  LogIn,
+  RefreshCw,
 } from 'lucide-react';
 import { getTelUrl, getWhatsAppUrl, getWhatsAppDisplayNumber } from '../../config/whatsappConfig';
 import { supportTicketService } from '../../services/supportTicketService';
 import { SupportTicket } from '../../types';
+import { useAuth } from '../../context/AuthContext';
 
 interface SupportPageProps {
   setActiveTab: (tab: string) => void;
+  onOpenAuth?: (mode?: 'login' | 'register', notice?: string) => void;
 }
 
-export const SupportPage: React.FC<SupportPageProps> = ({ setActiveTab }) => {
+export const SupportPage: React.FC<SupportPageProps> = ({ setActiveTab, onOpenAuth }) => {
+  const { b2cUser, b2bBusiness } = useAuth();
+  const isAuthenticated = Boolean(
+    (b2cUser?.id && b2cUser?.email) || (b2bBusiness?.id && b2bBusiness?.businessEmail)
+  );
+  const accountId = b2cUser?.id || b2bBusiness?.id || '';
+  const accountName = b2cUser?.name || b2bBusiness?.contactPerson || b2bBusiness?.companyName || '';
+  const accountEmail = b2cUser?.email || b2bBusiness?.businessEmail || '';
+  const accountPhone = b2cUser?.phone || b2bBusiness?.mobile || '';
+
   const getParams = () => {
     if (typeof window !== 'undefined') {
       const p = new URLSearchParams(window.location.search);
@@ -51,11 +65,74 @@ export const SupportPage: React.FC<SupportPageProps> = ({ setActiveTab }) => {
   const [createdTicket, setCreatedTicket] = useState<SupportTicket | null>(null);
   const [copiedTkt, setCopiedTkt] = useState(false);
 
-  // Live Ticket Status Tracker
+  // Live Ticket Status Tracker & Authenticated My Tickets
   const [trackQuery, setTrackQuery] = useState('');
   const [isTracking, setIsTracking] = useState(false);
   const [trackError, setTrackError] = useState('');
   const [trackedTicket, setTrackedTicket] = useState<Partial<SupportTicket> | null>(null);
+  const [myTickets, setMyTickets] = useState<Partial<SupportTicket>[]>([]);
+  const [loadingMyTickets, setLoadingMyTickets] = useState(false);
+
+  // Compulsory Login Popup + Auto Redirect Countdown
+  const [showLoginPopup, setShowLoginPopup] = useState(false);
+  const [redirectSeconds, setRedirectSeconds] = useState(2);
+
+  useEffect(() => {
+    if (isAuthenticated) {
+      if (!name && accountName) setName(accountName);
+      if (accountEmail) setEmail(accountEmail);
+      if (!phone && accountPhone) setPhone(accountPhone);
+      setShowLoginPopup(false);
+    }
+  }, [isAuthenticated, accountName, accountEmail, accountPhone]);
+
+  const loadMyTickets = async () => {
+    if (!isAuthenticated || !accountEmail || !accountId) {
+      setMyTickets([]);
+      return;
+    }
+    setLoadingMyTickets(true);
+    const list = await supportTicketService.listMyTickets(accountEmail, accountId);
+    setMyTickets(list);
+    setLoadingMyTickets(false);
+  };
+
+  useEffect(() => {
+    if (isAuthenticated) {
+      loadMyTickets();
+    } else {
+      setMyTickets([]);
+    }
+  }, [isAuthenticated, accountEmail, accountId]);
+
+  const redirectToLoginPage = () => {
+    setShowLoginPopup(false);
+    if (onOpenAuth) {
+      onOpenAuth(
+        'login',
+        'Account login is compulsory before raising a Support Ticket so you can track its status anytime.'
+      );
+    } else if (typeof window !== 'undefined') {
+      window.history.pushState(null, '', '/login');
+      setActiveTab('home');
+    }
+  };
+
+  useEffect(() => {
+    if (!showLoginPopup) return;
+    setRedirectSeconds(2);
+    const interval = setInterval(() => {
+      setRedirectSeconds((prev) => {
+        if (prev <= 1) {
+          clearInterval(interval);
+          redirectToLoginPage();
+          return 0;
+        }
+        return prev - 1;
+      });
+    }, 1000);
+    return () => clearInterval(interval);
+  }, [showLoginPopup]);
 
   const officialEmail = 'support@kognitiminds.com';
   const officialPhoneDisplay = '+91 9931648595';
@@ -68,7 +145,13 @@ export const SupportPage: React.FC<SupportPageProps> = ({ setActiveTab }) => {
   const handleSubmitInquiry = async (e: React.FormEvent) => {
     e.preventDefault();
     setSubmitError('');
-    const cleanEmail = email.trim();
+
+    if (!isAuthenticated || !accountId) {
+      setShowLoginPopup(true);
+      return;
+    }
+
+    const cleanEmail = (accountEmail || email).trim();
     if (!name.trim() || !cleanEmail || !message.trim()) {
       setSubmitError('Please enter your Full Name, valid Email Address, and Detailed Message.');
       return;
@@ -80,6 +163,7 @@ export const SupportPage: React.FC<SupportPageProps> = ({ setActiveTab }) => {
 
     setIsSubmitting(true);
     const res = await supportTicketService.createTicket({
+      customerId: accountId,
       customerName: name.trim(),
       customerEmail: cleanEmail,
       customerPhone: phone.trim(),
@@ -98,6 +182,7 @@ export const SupportPage: React.FC<SupportPageProps> = ({ setActiveTab }) => {
     setSubmitted(true);
     setTrackQuery(res.ticket.ticketNumber);
     setTrackedTicket(res.ticket);
+    setMyTickets((prev) => [res.ticket!, ...prev.filter((x) => x.ticketNumber !== res.ticket!.ticketNumber)]);
     setMessage('');
   };
 
@@ -392,9 +477,72 @@ export const SupportPage: React.FC<SupportPageProps> = ({ setActiveTab }) => {
             <h2 style={{ fontSize: '1.25rem', fontWeight: 800, color: '#0F172A', marginBottom: '0.35rem' }}>
               Send an Online Support Ticket
             </h2>
-            <p style={{ fontSize: '0.85rem', color: '#64748B', marginBottom: '1.5rem' }}>
+            <p style={{ fontSize: '0.85rem', color: '#64748B', marginBottom: '1rem' }}>
               Our support team will respond via email or phone within 2-4 business hours.
             </p>
+
+            {!isAuthenticated ? (
+              <div
+                style={{
+                  padding: '0.85rem 1rem',
+                  borderRadius: '10px',
+                  background: '#EFF6FF',
+                  border: '1.5px solid #BFDBFE',
+                  marginBottom: '1.25rem',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: '0.75rem',
+                  flexWrap: 'wrap',
+                }}
+              >
+                <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', fontSize: '0.82rem', color: '#1E3A8A' }}>
+                  <Lock size={16} color="#2563EB" style={{ flexShrink: 0 }} />
+                  <span>
+                    <strong>Login Compulsory:</strong> Sign in or create an account to raise a Support Ticket and track updates anytime.
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowLoginPopup(true)}
+                  style={{
+                    padding: '0.45rem 0.9rem',
+                    borderRadius: '8px',
+                    background: '#0284C7',
+                    color: '#FFFFFF',
+                    fontWeight: 700,
+                    fontSize: '0.78rem',
+                    border: 'none',
+                    cursor: 'pointer',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '0.35rem',
+                  }}
+                >
+                  <LogIn size={14} /> Sign In / Register
+                </button>
+              </div>
+            ) : (
+              <div
+                style={{
+                  padding: '0.65rem 0.9rem',
+                  borderRadius: '8px',
+                  background: '#ECFDF5',
+                  border: '1px solid #A7F3D0',
+                  marginBottom: '1.15rem',
+                  fontSize: '0.8rem',
+                  color: '#065F46',
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '0.5rem',
+                }}
+              >
+                <CheckCircle2 size={15} color="#059669" style={{ flexShrink: 0 }} />
+                <span>
+                  Signed in as <strong>{accountEmail}</strong> — your ticket will sync automatically to your account.
+                </span>
+              </div>
+            )}
 
             {submitted && createdTicket ? (
               <div
@@ -529,9 +677,18 @@ export const SupportPage: React.FC<SupportPageProps> = ({ setActiveTab }) => {
                       type="email"
                       required
                       value={email}
+                      readOnly={isAuthenticated && Boolean(accountEmail)}
                       onChange={(e) => setEmail(e.target.value)}
                       placeholder="e.g. rahul@example.com"
-                      style={{ width: '100%', padding: '0.65rem 0.85rem', borderRadius: '8px', border: '1px solid #CBD5E1', fontSize: '0.9rem' }}
+                      style={{
+                        width: '100%',
+                        padding: '0.65rem 0.85rem',
+                        borderRadius: '8px',
+                        border: '1px solid #CBD5E1',
+                        fontSize: '0.9rem',
+                        background: isAuthenticated && accountEmail ? '#F1F5F9' : '#FFFFFF',
+                        color: isAuthenticated && accountEmail ? '#475569' : '#0F172A',
+                      }}
                     />
                   </div>
                 </div>
@@ -618,7 +775,13 @@ export const SupportPage: React.FC<SupportPageProps> = ({ setActiveTab }) => {
                   }}
                 >
                   <Send size={16} />
-                  <span>{isSubmitting ? 'Sending Request...' : 'Submit Support Ticket'}</span>
+                  <span>
+                    {isSubmitting
+                      ? 'Sending Request...'
+                      : isAuthenticated
+                      ? 'Submit Support Ticket'
+                      : 'Sign In & Submit Support Ticket'}
+                  </span>
                 </button>
               </form>
             )}
@@ -626,6 +789,89 @@ export const SupportPage: React.FC<SupportPageProps> = ({ setActiveTab }) => {
 
           {/* Company Statutory & Ticket Status Tracker */}
           <div style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
+            {/* Logged-In Customer: My Support Tickets */}
+            {isAuthenticated && (
+              <div
+                style={{
+                  background: '#FFFFFF',
+                  borderRadius: '16px',
+                  padding: '1.5rem',
+                  border: '1.5px solid #93C5FD',
+                  boxShadow: '0 4px 14px rgba(37, 99, 235, 0.08)',
+                }}
+              >
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.75rem', gap: '0.5rem' }}>
+                  <h3 style={{ fontSize: '1rem', fontWeight: 800, color: '#0B2348', margin: 0, display: 'flex', alignItems: 'center', gap: '0.45rem' }}>
+                    <MessageSquare size={17} color="#2563EB" /> My Support Tickets ({myTickets.length})
+                  </h3>
+                  <button
+                    type="button"
+                    onClick={loadMyTickets}
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '0.3rem',
+                      fontSize: '0.75rem',
+                      fontWeight: 700,
+                      color: '#0284C7',
+                      background: '#F0F9FF',
+                      border: '1px solid #BAE6FD',
+                      borderRadius: '6px',
+                      padding: '0.28rem 0.55rem',
+                      cursor: 'pointer',
+                    }}
+                  >
+                    <RefreshCw size={12} className={loadingMyTickets ? 'animate-spin' : ''} /> Refresh
+                  </button>
+                </div>
+
+                {loadingMyTickets ? (
+                  <p style={{ fontSize: '0.82rem', color: '#64748B', margin: 0 }}>Loading your tickets...</p>
+                ) : myTickets.length === 0 ? (
+                  <p style={{ fontSize: '0.82rem', color: '#64748B', margin: 0 }}>
+                    You have not raised any support tickets yet. Any ticket submitted from this account will appear here.
+                  </p>
+                ) : (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '0.6rem', maxHeight: '260px', overflowY: 'auto' }}>
+                    {myTickets.map((t) => {
+                      const meta = getTicketStatusBadge(t.status);
+                      return (
+                        <div
+                          key={t.ticketNumber}
+                          onClick={() => {
+                            if (t.ticketNumber) {
+                              setTrackQuery(t.ticketNumber);
+                              setTrackedTicket(t);
+                            }
+                          }}
+                          style={{
+                            padding: '0.7rem 0.85rem',
+                            borderRadius: '10px',
+                            background: '#F8FAFC',
+                            border: '1px solid #E2E8F0',
+                            cursor: 'pointer',
+                            fontSize: '0.8rem',
+                          }}
+                        >
+                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.4rem', flexWrap: 'wrap' }}>
+                            <strong style={{ fontFamily: 'monospace', color: '#0B2348' }}>#{t.ticketNumber}</strong>
+                            <span style={{ padding: '0.15rem 0.5rem', borderRadius: '999px', fontSize: '0.68rem', fontWeight: 800, background: meta.bg, color: meta.color, border: `1px solid ${meta.border}` }}>
+                              {meta.label}
+                            </span>
+                          </div>
+                          <div style={{ color: '#475569', marginTop: '0.2rem' }}>{t.inquiryLabel}</div>
+                          {(t.expectedResolutionDays !== null && t.expectedResolutionDays !== undefined || t.expectedResolutionDate) && (
+                            <div style={{ color: '#0369A1', fontSize: '0.74rem', fontWeight: 700, marginTop: '0.2rem' }}>
+                              ETA: {t.expectedResolutionDays ? `Within ${t.expectedResolutionDays} day(s)` : ''} {t.expectedResolutionDate ? `(${t.expectedResolutionDate})` : ''}
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            )}
             {/* Live Support Ticket Status Tracker */}
             <div
               style={{
@@ -839,6 +1085,80 @@ export const SupportPage: React.FC<SupportPageProps> = ({ setActiveTab }) => {
           </div>
         </div>
       </div>
+
+      {/* Compulsory Login Popup & Redirect Modal */}
+      {showLoginPopup && (
+        <div
+          className="modal-overlay"
+          onClick={() => setShowLoginPopup(false)}
+          style={{ zIndex: 9995 }}
+        >
+          <div
+            className="modal-content"
+            onClick={(e) => e.stopPropagation()}
+            style={{
+              maxWidth: '460px',
+              padding: '2rem 1.75rem',
+              textAlign: 'center',
+              borderRadius: '20px',
+            }}
+          >
+            <div
+              style={{
+                width: '58px',
+                height: '58px',
+                borderRadius: '50%',
+                background: '#EFF6FF',
+                color: '#0284C7',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                margin: '0 auto 1rem',
+                border: '1px solid #BAE6FD',
+              }}
+            >
+              <Lock size={26} />
+            </div>
+            <h3 style={{ fontSize: '1.25rem', fontWeight: 800, color: '#0B2348', marginBottom: '0.5rem' }}>
+              Account Login Compulsory
+            </h3>
+            <p style={{ fontSize: '0.88rem', color: '#475569', lineHeight: 1.55, marginBottom: '1rem' }}>
+              Please sign in or create a Kogniti Minds account first to raise a Support Ticket so you can track ticket status, hold updates, and resolution timeline anytime.
+            </p>
+            <div
+              style={{
+                background: '#F0F9FF',
+                border: '1px solid #BAE6FD',
+                borderRadius: '10px',
+                padding: '0.6rem 0.85rem',
+                fontSize: '0.82rem',
+                fontWeight: 700,
+                color: '#0369A1',
+                marginBottom: '1.25rem',
+              }}
+            >
+              Redirecting to Login page in {redirectSeconds} second{redirectSeconds === 1 ? '' : 's'}...
+            </div>
+            <div style={{ display: 'flex', gap: '0.75rem', justifyContent: 'center', flexWrap: 'wrap' }}>
+              <button
+                type="button"
+                onClick={redirectToLoginPage}
+                className="btn btn-primary"
+                style={{ flex: '1 1 200px', justifyContent: 'center' }}
+              >
+                <LogIn size={16} /> Go to Login Page Now
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowLoginPopup(false)}
+                className="btn btn-outline"
+              >
+                Cancel
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

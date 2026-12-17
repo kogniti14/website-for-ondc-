@@ -138,6 +138,18 @@ supportTicketRouter.get('/', async (req, res) => {
     if (!found) return res.status(404).json({ success: false, error: `No support ticket found with number ${q}` });
     return res.json({ success: true, ticket: sanitizePublic(found) });
   }
+  if (action === 'my_tickets') {
+    const reqEmail = String(req.query.email || '').trim().toLowerCase();
+    const reqCustId = String(req.query.customerId || '').trim();
+    if (!reqEmail || !reqCustId) {
+      return res.status(401).json({ success: false, error: 'Account login is required to view your support tickets.' });
+    }
+    const mine = readTickets()
+      .filter((t) => String(t.customerEmail || '').toLowerCase() === reqEmail || (t.customerId && String(t.customerId) === reqCustId))
+      .sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)))
+      .map(sanitizePublic);
+    return res.json({ success: true, tickets: mine });
+  }
   if (action === 'list') {
     if (!isAdminReq(req)) return res.status(401).json({ success: false, error: 'Unauthorized' });
     const list = readTickets().sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
@@ -215,9 +227,16 @@ supportTicketRouter.post('/', async (req, res) => {
     return res.json({ success: true });
   }
 
+  const customerId = String(body.customerId || '').trim();
   const customerName = String(body.customerName || body.name || '').trim();
   const customerEmail = String(body.customerEmail || body.email || '').trim();
   const message = String(body.message || '').trim();
+  if (!customerId && !isAdminReq(req)) {
+    return res.status(401).json({
+      success: false,
+      error: 'Account login is compulsory before raising a support ticket. Please sign in or create an account.',
+    });
+  }
   if (!customerName || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(customerEmail) || !message) {
     return res.status(400).json({ success: false, error: 'Valid Full Name, Email Address, and Detailed Message are required.' });
   }
@@ -229,6 +248,7 @@ supportTicketRouter.post('/', async (req, res) => {
     const t = {
       id: `tkt_${crypto.randomBytes(6).toString('hex')}`,
       ticketNumber,
+      customerId,
       customerName,
       customerEmail,
       customerPhone: String(body.customerPhone || body.phone || '').trim(),
