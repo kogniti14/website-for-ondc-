@@ -7,10 +7,17 @@ import {
   Sparkles,
   ArrowRight,
   Package,
+  Compass,
 } from 'lucide-react';
 import { Product, Category } from '../../types';
 import { ProductCard } from '../../components/products/ProductCard';
 import { ondcClientService } from '../../services/ondcClientService';
+import {
+  searchEntireSite,
+  warmSiteSearchEbooks,
+  navigateToSiteSearchItem,
+  SiteSearchItem,
+} from '../../services/siteSearchService';
 
 interface SearchPageProps {
   products: Product[];
@@ -42,6 +49,17 @@ export const SearchPage: React.FC<SearchPageProps> = ({
   const [minRating, setMinRating] = useState<number>(0);
   const [onlyInStock, setOnlyInStock] = useState<boolean>(false);
   const [sortBy, setSortBy] = useState<string>('relevance');
+  const [ebooksReadyTick, setEbooksReadyTick] = useState(0);
+
+  useEffect(() => {
+    warmSiteSearchEbooks().then(() => setEbooksReadyTick((t) => t + 1));
+  }, []);
+
+  // Universal matches across Website Sections, E-Books, Categories, Certifications, Stories & Policies
+  const siteSectionMatches: SiteSearchItem[] = useMemo(() => {
+    if (!search.trim()) return [];
+    return searchEntireSite(search, 18).filter((item) => item.type !== 'product');
+  }, [search, ebooksReadyTick]);
 
   // Sync state if URL changes (e.g. browser back/forward)
   useEffect(() => {
@@ -161,7 +179,7 @@ export const SearchPage: React.FC<SearchPageProps> = ({
                 />
                 <input
                   type="text"
-                  placeholder="Search copier paper, agro notebooks, office stationery, GSM..."
+                  placeholder="Search products, e-books, track order, support, GST, policies, certifications..."
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
                   style={{
@@ -255,6 +273,63 @@ export const SearchPage: React.FC<SearchPageProps> = ({
           </div>
         </div>
 
+        {/* Matching Website Sections, E-Books, Categories & Policies */}
+        {siteSectionMatches.length > 0 && (
+          <div style={{ marginBottom: '2rem' }}>
+            <h2 style={{ fontSize: '1.1rem', fontWeight: 800, color: '#0F172A', marginBottom: '0.85rem', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+              <Compass size={18} color="#0284C7" /> Website Sections, E-Books, Categories &amp; Services ({siteSectionMatches.length})
+            </h2>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(270px, 1fr))', gap: '1rem' }}>
+              {siteSectionMatches.map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => navigateToSiteSearchItem(item)}
+                  style={{
+                    textAlign: 'left',
+                    background: '#FFFFFF',
+                    borderRadius: '14px',
+                    padding: '1rem 1.15rem',
+                    border: '1px solid #E2E8F0',
+                    boxShadow: '0 2px 8px rgba(15, 23, 42, 0.04)',
+                    cursor: 'pointer',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    justifyContent: 'space-between',
+                    gap: '0.5rem',
+                  }}
+                >
+                  <div>
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.5rem', marginBottom: '0.35rem' }}>
+                      <span
+                        style={{
+                          fontSize: '0.68rem',
+                          fontWeight: 800,
+                          textTransform: 'uppercase',
+                          padding: '0.15rem 0.5rem',
+                          borderRadius: '6px',
+                          background: item.type === 'ebook' ? '#FAF5F8' : '#EFF6FF',
+                          color: item.type === 'ebook' ? '#5B2C48' : '#0369A1',
+                        }}
+                      >
+                        {item.badgeText || item.categoryLabel}
+                      </span>
+                      {item.priceText && (
+                        <span style={{ fontWeight: 800, fontSize: '0.85rem', color: '#059669' }}>{item.priceText}</span>
+                      )}
+                    </div>
+                    <div style={{ fontWeight: 700, fontSize: '0.95rem', color: '#0F172A', marginBottom: '0.2rem' }}>{item.title}</div>
+                    <div style={{ fontSize: '0.8rem', color: '#64748B', lineHeight: 1.4 }}>{item.subtitle}</div>
+                  </div>
+                  <div style={{ fontSize: '0.78rem', fontWeight: 700, color: '#0284C7', display: 'inline-flex', alignItems: 'center', gap: '0.3rem' }}>
+                    Go to {item.categoryLabel} <ArrowRight size={13} />
+                  </div>
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+
         {/* Results Bar */}
         <div
           style={{
@@ -299,7 +374,7 @@ export const SearchPage: React.FC<SearchPageProps> = ({
         </div>
 
         {/* Products Grid */}
-        {sortedProducts.length === 0 ? (
+        {sortedProducts.length === 0 && siteSectionMatches.length === 0 ? (
           <div
             style={{
               background: '#FFFFFF',
@@ -335,7 +410,7 @@ export const SearchPage: React.FC<SearchPageProps> = ({
               View All Products
             </button>
           </div>
-        ) : (
+        ) : sortedProducts.length > 0 ? (
           <div
             style={{
               display: 'grid',
@@ -352,7 +427,7 @@ export const SearchPage: React.FC<SearchPageProps> = ({
               />
             ))}
           </div>
-        )}
+        ) : null}
       </div>
     </div>
   );

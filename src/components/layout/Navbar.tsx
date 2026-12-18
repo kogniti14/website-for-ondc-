@@ -22,6 +22,7 @@ import {
   BookMarked,
   Library,
   Home,
+  ArrowRight,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useCart } from '../../context/CartContext';
@@ -30,6 +31,12 @@ import { storageService } from '../../services/storageService';
 import { dataSyncBus } from '../../services/dataSyncBus';
 import { SiteMedia } from '../../types';
 import { ondcClientService } from '../../services/ondcClientService';
+import {
+  searchEntireSite,
+  warmSiteSearchEbooks,
+  navigateToSiteSearchItem,
+  SiteSearchItem,
+} from '../../services/siteSearchService';
 
 interface NavbarProps {
   activeTab: string;
@@ -52,10 +59,14 @@ export const Navbar: React.FC<NavbarProps> = ({
   const { b2cCount, getB2CCalculations } = useCart();
   const { wishlist } = useWishlist();
   const [search, setSearch] = useState('');
+  const [searchDropdownOpen, setSearchDropdownOpen] = useState(false);
+  const [searchResults, setSearchResults] = useState<SiteSearchItem[]>([]);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [userDropdownOpen, setUserDropdownOpen] = useState(false);
   const [siteMedia, setSiteMedia] = useState<SiteMedia>(() => storageService.getSiteMedia());
   const dropdownRef = useRef<HTMLDivElement>(null);
+  const desktopSearchRef = useRef<HTMLFormElement>(null);
+  const mobileSearchRef = useRef<HTMLFormElement>(null);
 
   useEffect(() => {
     const unsub = dataSyncBus.subscribe('site_media', (m) => {
@@ -65,18 +76,191 @@ export const Navbar: React.FC<NavbarProps> = ({
   }, []);
 
   useEffect(() => {
+    const q = search.trim();
+    if (!q) {
+      setSearchResults([]);
+      return;
+    }
+    setSearchResults(searchEntireSite(q, 12));
+  }, [search]);
+
+  useEffect(() => {
     const handleClickOutside = (event: MouseEvent) => {
-      if (dropdownRef.current && !dropdownRef.current.contains(event.target as Node)) {
+      const target = event.target as Node;
+      if (dropdownRef.current && !dropdownRef.current.contains(target)) {
         setUserDropdownOpen(false);
       }
+      const inDesktopSearch = desktopSearchRef.current?.contains(target);
+      const inMobileSearch = mobileSearchRef.current?.contains(target);
+      if (!inDesktopSearch && !inMobileSearch) {
+        setSearchDropdownOpen(false);
+      }
     };
-    if (userDropdownOpen) {
-      document.addEventListener('mousedown', handleClickOutside);
-    }
+    document.addEventListener('mousedown', handleClickOutside);
     return () => {
       document.removeEventListener('mousedown', handleClickOutside);
     };
-  }, [userDropdownOpen]);
+  }, []);
+
+  const handleSelectUniversalResult = (item: SiteSearchItem) => {
+    setSearchDropdownOpen(false);
+    setMobileMenuOpen(false);
+    navigateToSiteSearchItem(item);
+  };
+
+  const handleSearchInputChange = (val: string) => {
+    setSearch(val);
+    setSearchDropdownOpen(val.trim().length > 0);
+    warmSiteSearchEbooks().then(() => {
+      if (val.trim()) setSearchResults(searchEntireSite(val, 12));
+    });
+    if (activeTab === 'search' && onSearchQuery) {
+      onSearchQuery(val);
+    }
+  };
+
+  const renderSearchSuggestionsDropdown = () => {
+    if (!searchDropdownOpen || !search.trim()) return null;
+    return (
+      <div
+        role="listbox"
+        aria-label="Website search results"
+        style={{
+          position: 'absolute',
+          top: 'calc(100% + 6px)',
+          left: 0,
+          right: 0,
+          background: '#FFFFFF',
+          border: '1px solid #E2E8F0',
+          borderRadius: '14px',
+          boxShadow: '0 18px 40px -10px rgba(15, 23, 42, 0.22)',
+          zIndex: 400,
+          maxHeight: '420px',
+          overflowY: 'auto',
+        }}
+      >
+        {searchResults.length === 0 ? (
+          <div style={{ padding: '1rem 1.15rem', fontSize: '0.84rem', color: '#64748B' }}>
+            No direct matches for &ldquo;{search}&rdquo;. Press <strong>Search</strong> to open full catalog search.
+          </div>
+        ) : (
+          <div style={{ padding: '0.4rem 0' }}>
+            {searchResults.map((item) => {
+              const badgeColor =
+                item.type === 'ebook'
+                  ? { bg: '#FAF5F8', fg: '#5B2C48' }
+                  : item.type === 'product'
+                  ? { bg: '#EFF6FF', fg: '#1D4ED8' }
+                  : item.type === 'category'
+                  ? { bg: '#ECFDF5', fg: '#047857' }
+                  : item.type === 'policy'
+                  ? { bg: '#FEF3C7', fg: '#92400E' }
+                  : { bg: '#F1F5F9', fg: '#334155' };
+
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onMouseDown={(e) => {
+                    e.preventDefault();
+                    handleSelectUniversalResult(item);
+                  }}
+                  style={{
+                    width: '100%',
+                    textAlign: 'left',
+                    background: 'transparent',
+                    border: 'none',
+                    borderBottom: '1px solid #F1F5F9',
+                    padding: '0.65rem 1rem',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: '0.75rem',
+                    cursor: 'pointer',
+                  }}
+                >
+                  <div style={{ minWidth: 0, flex: 1 }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', flexWrap: 'wrap' }}>
+                      <span
+                        style={{
+                          fontSize: '0.64rem',
+                          fontWeight: 800,
+                          textTransform: 'uppercase',
+                          padding: '0.12rem 0.42rem',
+                          borderRadius: '4px',
+                          background: badgeColor.bg,
+                          color: badgeColor.fg,
+                          flexShrink: 0,
+                        }}
+                      >
+                        {item.badgeText || item.categoryLabel}
+                      </span>
+                      <span
+                        style={{
+                          fontWeight: 700,
+                          fontSize: '0.86rem',
+                          color: '#0F172A',
+                          overflow: 'hidden',
+                          textOverflow: 'ellipsis',
+                          whiteSpace: 'nowrap',
+                        }}
+                      >
+                        {item.title}
+                      </span>
+                    </div>
+                    <div
+                      style={{
+                        fontSize: '0.75rem',
+                        color: '#64748B',
+                        marginTop: '0.15rem',
+                        overflow: 'hidden',
+                        textOverflow: 'ellipsis',
+                        whiteSpace: 'nowrap',
+                      }}
+                    >
+                      {item.subtitle}
+                    </div>
+                  </div>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', flexShrink: 0 }}>
+                    {item.priceText && (
+                      <span style={{ fontWeight: 800, fontSize: '0.82rem', color: '#059669' }}>
+                        {item.priceText}
+                      </span>
+                    )}
+                    <ArrowRight size={14} color="#94A3B8" />
+                  </div>
+                </button>
+              );
+            })}
+            <button
+              type="button"
+              onMouseDown={(e) => {
+                e.preventDefault();
+                setSearchDropdownOpen(false);
+                handleSearchSubmit(e as unknown as React.FormEvent);
+              }}
+              style={{
+                width: '100%',
+                background: '#F8FAFC',
+                border: 'none',
+                padding: '0.65rem 1rem',
+                fontSize: '0.8rem',
+                fontWeight: 700,
+                color: '#0284C7',
+                cursor: 'pointer',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: '0.35rem',
+              }}
+            >
+              <Search size={13} /> See all results for &ldquo;{search}&rdquo;
+            </button>
+          </div>
+        )}
+      </div>
+    );
+  };
 
   const calculations = getB2CCalculations();
 
@@ -110,6 +294,7 @@ export const Navbar: React.FC<NavbarProps> = ({
   const handleSearchSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     const query = search.trim();
+    setSearchDropdownOpen(false);
     if (query) {
       ondcClientService.searchProducts(query);
     }
@@ -230,9 +415,11 @@ export const Navbar: React.FC<NavbarProps> = ({
 
           {/* Search Bar */}
           <form
+            ref={desktopSearchRef}
             onSubmit={handleSearchSubmit}
             className="km-header-search-form hide-on-mobile"
             role="search"
+            style={{ position: 'relative' }}
           >
             <div className="km-header-search-wrapper">
               <Search
@@ -246,14 +433,18 @@ export const Navbar: React.FC<NavbarProps> = ({
               />
               <input
                 type="text"
-                placeholder="Search sustainable paper, printing paper, notebooks, stationery & more..."
+                placeholder="Search products, e-books, track order, support, GST, policies..."
                 value={search}
-                onChange={(e) => {
-                  setSearch(e.target.value);
-                  if (onSearchQuery) onSearchQuery(e.target.value);
+                onFocus={() => {
+                  warmSiteSearchEbooks();
+                  if (search.trim()) setSearchDropdownOpen(true);
                 }}
+                onKeyDown={(e) => {
+                  if (e.key === 'Escape') setSearchDropdownOpen(false);
+                }}
+                onChange={(e) => handleSearchInputChange(e.target.value)}
                 className="km-header-search-input"
-                aria-label="Search products"
+                aria-label="Search entire website"
               />
               <button
                 type="submit"
@@ -263,6 +454,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                 Search
               </button>
             </div>
+            {renderSearchSuggestionsDropdown()}
           </form>
 
           {/* Action Group: Wishlist, Cart, Account, Hamburger */}
@@ -544,8 +736,14 @@ export const Navbar: React.FC<NavbarProps> = ({
         </div>
       </div>
 
-      {/* Dedicated Mobile Search Strip (Visible <= 768px for 1-Tap Product & E-Book Search) */}
-      <form onSubmit={handleSearchSubmit} className="km-mobile-search-strip" role="search">
+      {/* Dedicated Mobile Search Strip (Visible <= 768px for 1-Tap Universal Website Search) */}
+      <form
+        ref={mobileSearchRef}
+        onSubmit={handleSearchSubmit}
+        className="km-mobile-search-strip"
+        role="search"
+        style={{ position: 'relative' }}
+      >
         <div className="km-header-search-wrapper">
           <Search
             size={15}
@@ -558,19 +756,24 @@ export const Navbar: React.FC<NavbarProps> = ({
           />
           <input
             type="text"
-            placeholder="Search sustainable paper, notebooks, e-books..."
+            placeholder="Search products, e-books, track order, support..."
             value={search}
-            onChange={(e) => {
-              setSearch(e.target.value);
-              if (onSearchQuery) onSearchQuery(e.target.value);
+            onFocus={() => {
+              warmSiteSearchEbooks();
+              if (search.trim()) setSearchDropdownOpen(true);
             }}
+            onKeyDown={(e) => {
+              if (e.key === 'Escape') setSearchDropdownOpen(false);
+            }}
+            onChange={(e) => handleSearchInputChange(e.target.value)}
             className="km-header-search-input"
-            aria-label="Search products on mobile"
+            aria-label="Search website on mobile"
           />
           <button type="submit" className="km-header-search-btn" aria-label="Search">
             Search
           </button>
         </div>
+        {renderSearchSuggestionsDropdown()}
       </form>
 
       {/* Tier 3: Secondary Navigation Bar (Exact 11 Items in Order) */}
