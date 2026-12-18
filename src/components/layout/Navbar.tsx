@@ -910,23 +910,7 @@ export const Navbar: React.FC<NavbarProps> = ({
               <span>Offline Store ERP</span>
             </button>
 
-            {/* 7b. Offline Store ERP (Mobile) */}
-          <button
-            onClick={() => handleNavClick('offline-stores', '/offline-stores')}
-            className={`km-mobile-nav-item ${
-              activeTab === 'offline-stores' || activeTab === 'store-dashboard' ? 'active' : ''
-            }`}
-            style={{ background: '#F0F9FF', borderColor: '#7DD3FC', color: '#0B2348' }}
-          >
-            <span className="flex items-center gap-2 font-bold">
-              <Store size={16} /> Offline Store ERP
-            </span>
-            <span style={{ background: '#0B2348', color: '#FFFFFF', fontSize: '0.62rem', fontWeight: 800, padding: '0.12rem 0.45rem', borderRadius: '999px' }}>
-              NEW
-            </span>
-          </button>
-
-          {/* 8. Track Orders */}
+            {/* 8. Track Orders */}
             <button
               type="button"
               id="nav-track"
