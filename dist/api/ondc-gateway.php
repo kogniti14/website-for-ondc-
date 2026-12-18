@@ -2174,6 +2174,50 @@ switch ($requestAction) {
             ], false);
         }
 
+        // Automatically push confirmed ONDC physical order to Shipmozo Logistics
+        $smzLib = __DIR__ . '/shipmozo-lib.php';
+        if (file_exists($smzLib)) {
+            require_once $smzLib;
+            $smzSettings = kmShipmozoGetSettings();
+            if (!empty($smzSettings['enabled']) && !empty($smzSettings['autoPushOnConfirm'])) {
+                $endLoc = $callbackPayload['message']['order']['fulfillments'][0]['end']['location']['address'] ?? [];
+                $endContact = $callbackPayload['message']['order']['fulfillments'][0]['end']['contact'] ?? [];
+                $bAddr = $billing['address'] ?? [];
+                $smzItems = [];
+                foreach ($items as $it) {
+                    $qty = max(1, (int)($it['quantity']['count'] ?? 1));
+                    $smzItems[] = [
+                        'productId' => $it['id'] ?? '',
+                        'productName' => $it['descriptor']['name'] ?? ($it['id'] ?? 'ONDC Product'),
+                        'sku' => $it['id'] ?? 'ONDC-SKU',
+                        'quantity' => $qty,
+                        'unitPrice' => (float)($it['price']['value'] ?? 289),
+                    ];
+                }
+                @kmShipmozoPushOrder([
+                    'id' => $orderId,
+                    'orderNumber' => $orderId,
+                    'orderType' => 'ondc',
+                    'customerName' => $billing['name'] ?? 'ONDC Buyer',
+                    'customerEmail' => $endContact['email'] ?? ($billing['email'] ?? ''),
+                    'customerPhone' => $endContact['phone'] ?? ($billing['phone'] ?? ''),
+                    'paymentMethod' => strtolower((string)($paymentObj['type'] ?? '')) === 'on-fulfillment' ? 'cod' : 'razorpay',
+                    'paymentStatus' => $payStLower,
+                    'total' => (float)($quote['price']['value'] ?? 0),
+                    'items' => $smzItems,
+                    'shippingAddress' => [
+                        'fullName' => $billing['name'] ?? 'ONDC Buyer',
+                        'phone' => $endContact['phone'] ?? ($billing['phone'] ?? ''),
+                        'email' => $endContact['email'] ?? ($billing['email'] ?? ''),
+                        'street' => trim(($endLoc['building'] ?? '') . ' ' . ($endLoc['street'] ?? ($bAddr['street'] ?? ($endLoc['locality'] ?? 'ONDC Delivery')))),
+                        'city' => $endLoc['city'] ?? ($bAddr['city'] ?? 'New Delhi'),
+                        'state' => $endLoc['state'] ?? ($bAddr['state'] ?? 'Delhi'),
+                        'pincode' => $endLoc['area_code'] ?? ($bAddr['area_code'] ?? '110001'),
+                    ],
+                ]);
+            }
+        }
+
         if (!$sessionData || !is_array($sessionData)) {
             $sessionData = [];
         }

@@ -701,7 +701,7 @@ export const OrdersPage: React.FC<OrdersPageProps> = ({ orders, setActiveTab }) 
                   Shipment Tracker: {selectedOrderForTracking.orderNumber}
                 </h3>
                 <div style={{ fontSize: '0.8rem', color: 'var(--slate-500)', marginTop: '0.2rem' }}>
-                  Carrier: {selectedOrderForTracking.courierPartner || 'Delhivery Express'} | AWB: {selectedOrderForTracking.trackingNumber}
+                  Carrier: {selectedOrderForTracking.courierPartner || 'Shipmozo Fulfillment'} | Ref: {selectedOrderForTracking.shipmozoAwb || selectedOrderForTracking.shipmozoOrderId || selectedOrderForTracking.trackingNumber}
                 </div>
               </div>
               <button onClick={() => setSelectedOrderForTracking(null)} style={{ cursor: 'pointer' }}>

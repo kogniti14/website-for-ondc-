@@ -293,8 +293,8 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({
         orderStatus: 'confirmed',
         confirmedAt: new Date().toISOString(),
         confirmedBy: 'Razorpay Web Gateway',
-        trackingNumber: `DEL-B2B-${Math.floor(100000000 + Math.random() * 900000000)}`,
-        courierPartner: 'Delhivery B2B Express Freight',
+        trackingNumber: 'Assigning via Shipmozo...',
+        courierPartner: 'Shipmozo Fulfillment',
         createdAt: new Date().toISOString(),
         statusTimeline: [
           {
@@ -413,8 +413,8 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({
       orderStatus: 'confirmed',
       confirmedAt: new Date().toISOString(),
       confirmedBy: 'Automated Instant B2C Checkout Confirmation (No Admin Approval Required)',
-      trackingNumber: `DEL-IN-${Math.floor(100000000 + Math.random() * 900000000)}`,
-      courierPartner: 'Delhivery',
+      trackingNumber: 'Assigning via Shipmozo...',
+      courierPartner: 'Shipmozo Fulfillment',
       createdAt: new Date().toISOString(),
       statusTimeline: [
         {

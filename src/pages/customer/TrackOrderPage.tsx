@@ -10,10 +10,12 @@ import {
   AlertCircle,
   ArrowRight,
   ShieldCheck,
+  RefreshCw,
 } from 'lucide-react';
 import { B2COrder, B2BOrder } from '../../types';
 import { useAuth } from '../../context/AuthContext';
 import { ondcClientService } from '../../services/ondcClientService';
+import { shipmozoService, ShipmozoTrackResult } from '../../services/shipmozoService';
 
 interface TrackOrderPageProps {
   b2cOrders: B2COrder[];
@@ -39,6 +41,7 @@ export const TrackOrderPage: React.FC<TrackOrderPageProps> = ({
   const [orderQuery, setOrderQuery] = useState(getOrderIdFromUrl);
   const [searchedId, setSearchedId] = useState(getOrderIdFromUrl);
   const [liveTrackingInfo, setLiveTrackingInfo] = useState<{ url: string; status: string } | null>(null);
+  const [shipmozoTrack, setShipmozoTrack] = useState<ShipmozoTrackResult | null>(null);
   const [isTracking, setIsTracking] = useState(false);
 
   // Authoritative order lookup
@@ -57,20 +60,41 @@ export const TrackOrderPage: React.FC<TrackOrderPageProps> = ({
     return null;
   }, [searchedId, b2cOrders, b2bOrders]);
 
-  useEffect(() => {
-    if (matchedOrder && 'ondcContext' in matchedOrder && (matchedOrder as any).ondcContext?.transactionId) {
-      setIsTracking(true);
-      ondcClientService
-        .trackShipment(matchedOrder.orderNumber, (matchedOrder as any).ondcContext.transactionId)
-        .then((res) => {
-          if (res.success && res.data) {
-            setLiveTrackingInfo(res.data);
-          }
-        })
-        .catch(() => {})
-        .finally(() => setIsTracking(false));
+  const refreshLiveShipmozo = async (targetRef: string, awb?: string) => {
+    if (!targetRef && !awb) return;
+    setIsTracking(true);
+    try {
+      const tr = await shipmozoService.trackOrder(targetRef, awb);
+      if (tr && (tr.shipmozoOrderId || tr.awbNumber || (tr.scans && tr.scans.length > 0))) {
+        setShipmozoTrack(tr);
+      }
+    } catch {
+    } finally {
+      setIsTracking(false);
     }
-  }, [matchedOrder?.id]);
+  };
+
+  useEffect(() => {
+    setShipmozoTrack(null);
+    setLiveTrackingInfo(null);
+    if (matchedOrder) {
+      const refId = matchedOrder.orderNumber || matchedOrder.id;
+      const awb = (matchedOrder as any).shipmozoAwb || matchedOrder.trackingNumber;
+      refreshLiveShipmozo(refId, awb && !awb.startsWith('Assigning') && !awb.startsWith('Awaiting') ? awb : undefined);
+      if ('ondcContext' in matchedOrder && (matchedOrder as any).ondcContext?.transactionId) {
+        ondcClientService
+          .trackShipment(matchedOrder.orderNumber, (matchedOrder as any).ondcContext.transactionId)
+          .then((res) => {
+            if (res.success && res.data) {
+              setLiveTrackingInfo(res.data);
+            }
+          })
+          .catch(() => {});
+      }
+    } else if (searchedId.trim()) {
+      refreshLiveShipmozo(searchedId.trim());
+    }
+  }, [matchedOrder?.id, searchedId]);
 
   const handleSearchOrder = (e: React.FormEvent) => {
     e.preventDefault();
@@ -204,35 +228,65 @@ export const TrackOrderPage: React.FC<TrackOrderPageProps> = ({
                 <strong style={{ fontSize: '1.25rem', color: '#0F172A' }}>#{matchedOrder.orderNumber || matchedOrder.id}</strong>
               </div>
               <div>
-                <span style={{ fontSize: '0.8rem', color: '#64748B', display: 'block' }}>Carrier Partner</span>
+                <span style={{ fontSize: '0.8rem', color: '#64748B', display: 'block' }}>Carrier Partner &amp; AWB</span>
                 <strong style={{ fontSize: '1rem', color: '#0F172A' }}>
-                  {(matchedOrder as any).shippingDetails?.courier || 'Blue Dart Express / Delhivery'}
+                  {shipmozoTrack?.courierPartner || matchedOrder.courierPartner || (matchedOrder as any).shippingDetails?.courier || 'Shipmozo Fulfillment'}
                 </strong>
+                {(shipmozoTrack?.awbNumber || shipmozoTrack?.shipmozoOrderId || matchedOrder.shipmozoAwb || matchedOrder.shipmozoOrderId || matchedOrder.trackingNumber) && (
+                  <div style={{ fontSize: '0.78rem', color: '#0369A1', fontFamily: 'monospace', fontWeight: 700, marginTop: '0.15rem' }}>
+                    {shipmozoTrack?.awbNumber || matchedOrder.shipmozoAwb
+                      ? `AWB: ${shipmozoTrack?.awbNumber || matchedOrder.shipmozoAwb}`
+                      : `Shipmozo ID: ${shipmozoTrack?.shipmozoOrderId || matchedOrder.shipmozoOrderId || matchedOrder.trackingNumber}`}
+                  </div>
+                )}
               </div>
-              <div>
-                <span style={{ fontSize: '0.8rem', color: '#64748B', display: 'block' }}>Current Fulfillment Status</span>
-                <span
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem' }}>
+                <div>
+                  <span style={{ fontSize: '0.8rem', color: '#64748B', display: 'block' }}>Current Fulfillment Status</span>
+                  <span
+                    style={{
+                      padding: '0.25rem 0.75rem',
+                      borderRadius: '20px',
+                      fontSize: '0.85rem',
+                      fontWeight: 800,
+                      background:
+                        matchedOrder.orderStatus === 'delivered'
+                          ? '#DCFCE7'
+                          : matchedOrder.orderStatus === 'cancelled'
+                          ? '#FEE2E2'
+                          : '#E0F2FE',
+                      color:
+                        matchedOrder.orderStatus === 'delivered'
+                          ? '#15803D'
+                          : matchedOrder.orderStatus === 'cancelled'
+                          ? '#DC2626'
+                          : '#0284C7',
+                    }}
+                  >
+                    {(shipmozoTrack?.currentStatus || matchedOrder.shipmozoStatus || matchedOrder.orderStatus).toUpperCase()}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => refreshLiveShipmozo(matchedOrder.orderNumber || matchedOrder.id, shipmozoTrack?.awbNumber || (matchedOrder as any).shipmozoAwb)}
+                  disabled={isTracking}
                   style={{
-                    padding: '0.25rem 0.75rem',
-                    borderRadius: '20px',
-                    fontSize: '0.85rem',
-                    fontWeight: 800,
-                    background:
-                      matchedOrder.orderStatus === 'delivered'
-                        ? '#DCFCE7'
-                        : matchedOrder.orderStatus === 'cancelled'
-                        ? '#FEE2E2'
-                        : '#E0F2FE',
-                    color:
-                      matchedOrder.orderStatus === 'delivered'
-                        ? '#15803D'
-                        : matchedOrder.orderStatus === 'cancelled'
-                        ? '#DC2626'
-                        : '#0284C7',
+                    padding: '0.45rem 0.75rem',
+                    borderRadius: '8px',
+                    border: '1px solid #CBD5E1',
+                    background: '#F8FAFC',
+                    color: '#0F172A',
+                    fontSize: '0.78rem',
+                    fontWeight: 700,
+                    cursor: 'pointer',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '0.35rem',
                   }}
                 >
-                  {matchedOrder.orderStatus.toUpperCase()}
-                </span>
+                  <RefreshCw size={13} className={isTracking ? 'animate-spin' : ''} />
+                  {isTracking ? 'Refreshing...' : 'Live Refresh'}
+                </button>
               </div>
             </div>
 
@@ -281,6 +335,40 @@ export const TrackOrderPage: React.FC<TrackOrderPageProps> = ({
                 </div>
               ))}
             </div>
+
+            {/* Live Shipmozo Courier Scans Telemetry */}
+            {shipmozoTrack && (
+              <div style={{ padding: '1rem 1.25rem', background: '#F0F9FF', borderRadius: '12px', border: '1px solid #BAE6FD', marginBottom: '1.5rem' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.5rem', marginBottom: shipmozoTrack.scans && shipmozoTrack.scans.length > 0 ? '0.85rem' : 0 }}>
+                  <div style={{ fontSize: '0.88rem', color: '#0369A1', fontWeight: 700, display: 'flex', alignItems: 'center', gap: '0.45rem' }}>
+                    <Truck size={16} />
+                    Live Shipmozo Dispatch Sync ({shipmozoTrack.shipmozoOrderId || matchedOrder.orderNumber})
+                  </div>
+                  {shipmozoTrack.expectedDeliveryDate && (
+                    <span style={{ fontSize: '0.78rem', fontWeight: 700, color: '#065F46', background: '#DCFCE7', padding: '0.2rem 0.55rem', borderRadius: '6px' }}>
+                      Est. Delivery: {shipmozoTrack.expectedDeliveryDate}
+                    </span>
+                  )}
+                </div>
+                {shipmozoTrack.scans && shipmozoTrack.scans.length > 0 ? (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
+                    {shipmozoTrack.scans.map((sc, sIdx) => (
+                      <div key={sIdx} style={{ fontSize: '0.82rem', background: '#FFFFFF', padding: '0.55rem 0.75rem', borderRadius: '8px', border: '1px solid #E0F2FE', display: 'flex', justifyContent: 'space-between', gap: '0.75rem', flexWrap: 'wrap' }}>
+                        <div>
+                          <strong style={{ color: '#0F172A' }}>{sc.status || sc.activity}</strong>
+                          {sc.location && <span style={{ color: '#64748B' }}> — {sc.location}</span>}
+                        </div>
+                        <span style={{ color: '#64748B', fontSize: '0.76rem' }}>{sc.date}</span>
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <div style={{ fontSize: '0.8rem', color: '#0369A1' }}>
+                    Synced with Shipmozo Warehouse. Live courier transit scans appear here as soon as the carrier picks up the parcel.
+                  </div>
+                )}
+              </div>
+            )}
 
             {/* Live Courier External Link if available */}
             {liveTrackingInfo?.url && (
@@ -373,6 +461,45 @@ export const TrackOrderPage: React.FC<TrackOrderPageProps> = ({
                 Contact Logistics Support
               </button>
             </div>
+          </div>
+        ) : shipmozoTrack && (shipmozoTrack.shipmozoOrderId || shipmozoTrack.awbNumber) ? (
+          <div style={{ background: '#FFFFFF', borderRadius: '20px', padding: '2rem', boxShadow: '0 4px 20px rgba(0,0,0,0.06)', border: '1px solid #E2E8F0' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: '1rem', marginBottom: '1.25rem', borderBottom: '1px solid #E2E8F0', paddingBottom: '1rem' }}>
+              <div>
+                <span style={{ fontSize: '0.8rem', color: '#64748B', display: 'block' }}>Shipmozo Tracking Lookup</span>
+                <strong style={{ fontSize: '1.2rem', color: '#0F172A' }}>
+                  {shipmozoTrack.orderId || shipmozoTrack.awbNumber || shipmozoTrack.shipmozoOrderId}
+                </strong>
+                <div style={{ fontSize: '0.8rem', color: '#0369A1', fontFamily: 'monospace', marginTop: '0.2rem' }}>
+                  Shipmozo ID: {shipmozoTrack.shipmozoOrderId || '-'} {shipmozoTrack.awbNumber ? `• AWB: ${shipmozoTrack.awbNumber}` : ''}
+                </div>
+              </div>
+              <div style={{ textAlign: 'right' }}>
+                <span className="badge badge-blue" style={{ fontWeight: 800 }}>
+                  {(shipmozoTrack.currentStatus || 'NEW_ORDER').toUpperCase()}
+                </span>
+                <div style={{ fontSize: '0.8rem', color: '#475569', marginTop: '0.25rem' }}>
+                  Carrier: {shipmozoTrack.courierPartner || 'Shipmozo Fulfillment'}
+                </div>
+              </div>
+            </div>
+            {shipmozoTrack.scans && shipmozoTrack.scans.length > 0 ? (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
+                {shipmozoTrack.scans.map((sc, sIdx) => (
+                  <div key={sIdx} style={{ padding: '0.65rem 0.9rem', background: '#F8FAFC', borderRadius: '8px', border: '1px solid #E2E8F0', display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.5rem' }}>
+                    <div>
+                      <strong>{sc.status || sc.activity}</strong>
+                      {sc.location && <span style={{ color: '#64748B' }}> — {sc.location}</span>}
+                    </div>
+                    <span style={{ fontSize: '0.8rem', color: '#64748B' }}>{sc.date}</span>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <div style={{ fontSize: '0.88rem', color: '#475569' }}>
+                Order is synced with Shipmozo ({shipmozoTrack.shipmozoOrderId}). Courier scan events will populate here upon pickup.
+              </div>
+            )}
           </div>
         ) : (
           <div

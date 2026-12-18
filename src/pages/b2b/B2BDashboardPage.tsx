@@ -227,8 +227,8 @@ export const B2BDashboardPage: React.FC<B2BDashboardPageProps> = ({
       paymentTerms: 'Net 30',
       paymentStatus: 'credit_approved',
       orderStatus: 'placed',
-      trackingNumber: `BLUEDART-${Math.floor(100000 + Math.random() * 900000)}`,
-      courierPartner: 'Blue Dart Freight',
+      trackingNumber: 'Awaiting Confirmation',
+      courierPartner: 'Shipmozo Fulfillment',
       createdAt: new Date().toISOString(),
       statusTimeline: [
         {

@@ -59,6 +59,7 @@ import { db, isFirebaseConfigured } from './firebase';
 import { ref, set, remove, get } from 'firebase/database';
 import { getProductionApiUrl, getAdminAuthHeaders, getAdminQueryParam, isLocalhost } from './apiConfig';
 import { orderAlertService } from './orderAlertService';
+import { shipmozoService } from './shipmozoService';
 
 const KEYS = {
   PRODUCTS: 'km_products_v2',
@@ -1359,6 +1360,26 @@ class StorageService {
           })
           .catch(() => {});
       }
+      if (typeof window !== 'undefined' && order.orderStatus === 'confirmed') {
+        shipmozoService
+          .pushOrder(order, { orderType: 'b2c' })
+          .then((res) => {
+            if (res.success && res.shipment?.shipmozoOrderId) {
+              const latest = this.getB2COrders();
+              const idx = latest.findIndex((o) => o.id === order.id);
+              if (idx >= 0) {
+                latest[idx].shipmozoOrderId = res.shipment.shipmozoOrderId;
+                latest[idx].shipmozoStatus = res.shipment.shipmozoStatus;
+                latest[idx].courierPartner = res.shipment.courierPartner || latest[idx].courierPartner;
+                latest[idx].trackingNumber = res.shipment.awbNumber || res.shipment.shipmozoOrderId;
+                if (res.shipment.awbNumber) latest[idx].shipmozoAwb = res.shipment.awbNumber;
+                this.setItem(KEYS.B2C_ORDERS, latest);
+                dataSyncBus.emit('b2c_orders', latest);
+              }
+            }
+          })
+          .catch(() => {});
+      }
     }
     this.setItem(KEYS.B2C_ORDERS, orders);
     this.syncServer('b2c_orders', order)
@@ -1401,6 +1422,30 @@ class StorageService {
       await this.syncServer('b2c_orders', order);
       await this.syncServerCollection('b2c_orders', orders);
       this.fetchLiveStorefrontMetrics().catch(() => {});
+      if (typeof window !== 'undefined') {
+        if (['confirmed', 'processing', 'packed', 'shipped', 'out_for_delivery'].includes(status)) {
+          shipmozoService
+            .pushOrder(order, { orderType: 'b2c', assignCourier: status === 'shipped' })
+            .then((res) => {
+              if (res.success && res.shipment?.shipmozoOrderId) {
+                const curr = this.getB2COrders();
+                const idx = curr.findIndex((o) => o.id === order.id);
+                if (idx >= 0) {
+                  curr[idx].shipmozoOrderId = res.shipment.shipmozoOrderId;
+                  curr[idx].shipmozoStatus = res.shipment.shipmozoStatus;
+                  curr[idx].courierPartner = res.shipment.courierPartner || curr[idx].courierPartner;
+                  curr[idx].trackingNumber = res.shipment.awbNumber || res.shipment.shipmozoOrderId;
+                  if (res.shipment.awbNumber) curr[idx].shipmozoAwb = res.shipment.awbNumber;
+                  this.setItem(KEYS.B2C_ORDERS, curr);
+                  dataSyncBus.emit('b2c_orders', curr);
+                }
+              }
+            })
+            .catch(() => {});
+        } else if (status === 'cancelled' || status === 'rejected') {
+          shipmozoService.cancelOrder(order.shipmozoOrderId || order.orderNumber || order.id).catch(() => {});
+        }
+      }
       dataSyncBus.emit('b2c_orders', orders);
       dataSyncBus.emit('orders_updated');
     }
@@ -1425,6 +1470,16 @@ class StorageService {
     this.setItem(KEYS.B2C_ORDERS, orders);
     await this.syncServer('b2c_orders', order);
     await this.syncServerCollection('b2c_orders', orders);
+    if (typeof window !== 'undefined') {
+      const smzRes = await shipmozoService.pushOrder(order, { orderType: 'b2c' }).catch(() => null);
+      if (smzRes?.success && smzRes.shipment?.shipmozoOrderId) {
+        order.shipmozoOrderId = smzRes.shipment.shipmozoOrderId;
+        order.shipmozoStatus = smzRes.shipment.shipmozoStatus;
+        order.courierPartner = smzRes.shipment.courierPartner || order.courierPartner;
+        order.trackingNumber = smzRes.shipment.awbNumber || smzRes.shipment.shipmozoOrderId;
+        this.setItem(KEYS.B2C_ORDERS, orders);
+      }
+    }
     dataSyncBus.emit('b2c_orders', orders);
     dataSyncBus.emit('orders_updated');
     return order;
@@ -1455,6 +1510,9 @@ class StorageService {
     this.setItem(KEYS.B2C_ORDERS, orders);
     await this.syncServer('b2c_orders', order);
     await this.syncServerCollection('b2c_orders', orders);
+    if (typeof window !== 'undefined') {
+      shipmozoService.cancelOrder(order.shipmozoOrderId || order.orderNumber || order.id).catch(() => {});
+    }
     dataSyncBus.emit('b2c_orders', orders);
     dataSyncBus.emit('orders_updated');
     return order;
@@ -1535,6 +1593,26 @@ class StorageService {
           })
           .catch(() => {});
       }
+      if (typeof window !== 'undefined' && order.orderStatus === 'confirmed') {
+        shipmozoService
+          .pushOrder(order, { orderType: 'b2b' })
+          .then((res) => {
+            if (res.success && res.shipment?.shipmozoOrderId) {
+              const latest = this.getB2BOrders();
+              const idx = latest.findIndex((o) => o.id === order.id);
+              if (idx >= 0) {
+                latest[idx].shipmozoOrderId = res.shipment.shipmozoOrderId;
+                latest[idx].shipmozoStatus = res.shipment.shipmozoStatus;
+                latest[idx].courierPartner = res.shipment.courierPartner || latest[idx].courierPartner;
+                latest[idx].trackingNumber = res.shipment.awbNumber || res.shipment.shipmozoOrderId;
+                if (res.shipment.awbNumber) latest[idx].shipmozoAwb = res.shipment.awbNumber;
+                this.setItem(KEYS.B2B_ORDERS, latest);
+                dataSyncBus.emit('b2b_orders', latest);
+              }
+            }
+          })
+          .catch(() => {});
+      }
     }
     this.setItem(KEYS.B2B_ORDERS, orders);
     this.syncServer('b2b_orders', order)
@@ -1577,6 +1655,30 @@ class StorageService {
       await this.syncServer('b2b_orders', order);
       await this.syncServerCollection('b2b_orders', orders);
       this.fetchLiveStorefrontMetrics().catch(() => {});
+      if (typeof window !== 'undefined') {
+        if (['confirmed', 'processing', 'packed', 'shipped', 'out_for_delivery'].includes(status)) {
+          shipmozoService
+            .pushOrder(order, { orderType: 'b2b', assignCourier: status === 'shipped' })
+            .then((res) => {
+              if (res.success && res.shipment?.shipmozoOrderId) {
+                const curr = this.getB2BOrders();
+                const idx = curr.findIndex((o) => o.id === order.id);
+                if (idx >= 0) {
+                  curr[idx].shipmozoOrderId = res.shipment.shipmozoOrderId;
+                  curr[idx].shipmozoStatus = res.shipment.shipmozoStatus;
+                  curr[idx].courierPartner = res.shipment.courierPartner || curr[idx].courierPartner;
+                  curr[idx].trackingNumber = res.shipment.awbNumber || res.shipment.shipmozoOrderId;
+                  if (res.shipment.awbNumber) curr[idx].shipmozoAwb = res.shipment.awbNumber;
+                  this.setItem(KEYS.B2B_ORDERS, curr);
+                  dataSyncBus.emit('b2b_orders', curr);
+                }
+              }
+            })
+            .catch(() => {});
+        } else if (status === 'cancelled' || status === 'rejected') {
+          shipmozoService.cancelOrder(order.shipmozoOrderId || order.orderNumber || order.id).catch(() => {});
+        }
+      }
       dataSyncBus.emit('b2b_orders', orders);
       dataSyncBus.emit('orders_updated');
     }
@@ -1601,6 +1703,16 @@ class StorageService {
     this.setItem(KEYS.B2B_ORDERS, orders);
     await this.syncServer('b2b_orders', order);
     await this.syncServerCollection('b2b_orders', orders);
+    if (typeof window !== 'undefined') {
+      const smzRes = await shipmozoService.pushOrder(order, { orderType: 'b2b' }).catch(() => null);
+      if (smzRes?.success && smzRes.shipment?.shipmozoOrderId) {
+        order.shipmozoOrderId = smzRes.shipment.shipmozoOrderId;
+        order.shipmozoStatus = smzRes.shipment.shipmozoStatus;
+        order.courierPartner = smzRes.shipment.courierPartner || order.courierPartner;
+        order.trackingNumber = smzRes.shipment.awbNumber || smzRes.shipment.shipmozoOrderId;
+        this.setItem(KEYS.B2B_ORDERS, orders);
+      }
+    }
     dataSyncBus.emit('b2b_orders', orders);
     dataSyncBus.emit('orders_updated');
     return order;
@@ -1633,6 +1745,9 @@ class StorageService {
     this.setItem(KEYS.B2B_ORDERS, orders);
     await this.syncServer('b2b_orders', order);
     await this.syncServerCollection('b2b_orders', orders);
+    if (typeof window !== 'undefined') {
+      shipmozoService.cancelOrder(order.shipmozoOrderId || order.orderNumber || order.id).catch(() => {});
+    }
     dataSyncBus.emit('b2b_orders', orders);
     dataSyncBus.emit('orders_updated');
     return order;

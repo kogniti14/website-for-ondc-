@@ -73,6 +73,8 @@ import { CompanyMasterManagement } from '../../components/admin/CompanyMasterMan
 import { EbookManagement } from '../../components/admin/EbookManagement';
 import { SupportTicketManagement } from '../../components/admin/SupportTicketManagement';
 import { OrderAlertSettingsPanel } from '../../components/admin/OrderAlertSettingsPanel';
+import { ShipmozoSettingsPanel } from '../../components/admin/ShipmozoSettingsPanel';
+import { shipmozoService } from '../../services/shipmozoService';
 import { supportTicketService } from '../../services/supportTicketService';
 import { certificationService } from '../../services/certificationService';
 import { testimonialService } from '../../services/testimonialService';
@@ -114,7 +116,7 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
   const { currentAdminUser, isSuperAdmin, logout } = useAuth();
 
   const [activeTab, setActiveTab] = useState<
-    'overview' | 'products' | 'ebooks' | 'support_tickets' | 'order_alerts' | 'categories' | 'b2c_orders' | 'b2b_orders' | 'verification' | 'rfqs' | 'coupons' | 'approvals' | 'credentials' | 'media' | 'razorpay' | 'gallery' | 'gallery_categories' | 'certifications' | 'cert_categories' | 'policies' | 'ondc' | 'testimonials' | 'company_master' | 'cancellations' | 'maintenance'
+    'overview' | 'products' | 'ebooks' | 'support_tickets' | 'order_alerts' | 'shipmozo' | 'categories' | 'b2c_orders' | 'b2b_orders' | 'verification' | 'rfqs' | 'coupons' | 'approvals' | 'credentials' | 'media' | 'razorpay' | 'gallery' | 'gallery_categories' | 'certifications' | 'cert_categories' | 'policies' | 'ondc' | 'testimonials' | 'company_master' | 'cancellations' | 'maintenance'
   >(() => {
     if (typeof window !== 'undefined') {
       const p = window.location.pathname.toLowerCase();
@@ -122,6 +124,7 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
       if (p.startsWith('/admin/ebooks')) return 'ebooks';
       if (p.startsWith('/admin/support')) return 'support_tickets';
       if (p.startsWith('/admin/alerts')) return 'order_alerts';
+      if (p.startsWith('/admin/shipmozo')) return 'shipmozo';
       if (p.startsWith('/admin/maintenance')) return 'maintenance';
       if (p.startsWith('/admin/company-master') || p.startsWith('/admin/company_master')) return 'company_master';
       if (p.startsWith('/admin/cancellations')) return 'cancellations';
@@ -3322,6 +3325,43 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
               </span>
             </button>
             <button
+              onClick={() => setActiveTab('shipmozo')}
+              data-tab="shipmozo"
+              data-active={activeTab === 'shipmozo'}
+              className="admin-nav-item"
+              style={{
+                padding: '0.5rem 0.2rem',
+                color: activeTab === 'shipmozo' ? '#0284C7' : 'var(--slate-600)',
+                borderBottom: activeTab === 'shipmozo' ? '2px solid #0284C7' : '2px solid transparent',
+                display: 'flex',
+                alignItems: 'center',
+                gap: '0.4rem',
+                fontSize: '0.9rem',
+                fontWeight: activeTab === 'shipmozo' ? 700 : 600,
+                background: 'transparent',
+                border: 'none',
+                borderBottomStyle: 'solid',
+                borderBottomWidth: '2px',
+                borderBottomColor: activeTab === 'shipmozo' ? '#0284C7' : 'transparent',
+                cursor: 'pointer',
+              }}
+            >
+              <Truck size={16} /> Shipmozo Logistics
+              <span
+                style={{
+                  backgroundColor: '#E0F2FE',
+                  color: '#0369A1',
+                  fontSize: '0.62rem',
+                  fontWeight: 800,
+                  padding: '0.1rem 0.4rem',
+                  borderRadius: '4px',
+                  textTransform: 'uppercase',
+                }}
+              >
+                Live API
+              </span>
+            </button>
+            <button
               onClick={() => setActiveTab('maintenance')}
               data-tab="maintenance"
               data-active={activeTab === 'maintenance'}
@@ -3400,6 +3440,13 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
         {/* Real-Time Order & E-Book Sale Alerts (Email + WhatsApp) */}
         {activeTab === 'order_alerts' && (
           <OrderAlertSettingsPanel
+            currentAdminName={currentAdminUser?.name || currentAdminUser?.userId || 'Admin'}
+          />
+        )}
+
+        {/* Shipmozo Logistics & Tracking Center */}
+        {activeTab === 'shipmozo' && (
+          <ShipmozoSettingsPanel
             currentAdminName={currentAdminUser?.name || currentAdminUser?.userId || 'Admin'}
           />
         )}
@@ -9902,6 +9949,44 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
                     style={{ background: '#059669', borderColor: '#059669', display: 'flex', alignItems: 'center', gap: '0.4rem' }}
                   >
                     <CheckCircle2 size={16} /> Confirm Order
+                  </button>
+                )}
+
+                {selectedOrderForInspection.order.orderStatus !== 'rejected' && selectedOrderForInspection.order.orderStatus !== 'cancelled' && (
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      const ord = selectedOrderForInspection.order;
+                      const res = ord.shipmozoOrderId && !ord.shipmozoAwb
+                        ? await shipmozoService.assignCourier({
+                            shipmozoOrderId: ord.shipmozoOrderId,
+                            orderNumber: ord.orderNumber,
+                            orderId: ord.id,
+                            order: ord,
+                          })
+                        : await shipmozoService.pushOrder(ord, {
+                            orderType: selectedOrderForInspection.type,
+                            assignCourier: Boolean(ord.shipmozoOrderId),
+                          });
+                      if (res.success) {
+                        onRefresh();
+                        setOrderSuccessMsg(
+                          `Shipmozo synced (${res.shipment?.shipmozoOrderId || ord.shipmozoOrderId}${res.shipment?.awbNumber ? ` • AWB: ${res.shipment.awbNumber}` : ''}).`
+                        );
+                        setTimeout(() => setOrderSuccessMsg(null), 5000);
+                      } else {
+                        alert(res.error || 'Unable to sync with Shipmozo');
+                      }
+                    }}
+                    className="btn btn-secondary"
+                    style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', borderColor: '#0284C7', color: '#0369A1' }}
+                  >
+                    <Truck size={16} />
+                    {selectedOrderForInspection.order.shipmozoOrderId
+                      ? selectedOrderForInspection.order.shipmozoAwb
+                        ? `AWB: ${selectedOrderForInspection.order.shipmozoAwb}`
+                        : `Assign Courier (${selectedOrderForInspection.order.shipmozoOrderId})`
+                      : 'Push to Shipmozo'}
                   </button>
                 )}
 

@@ -255,8 +255,9 @@ function payRecordVerifiedTransaction($txn) {
 
 function payMarkOrderPaidIfExists($orderNumber, $paymentId, $method = 'Razorpay') {
     if (!$orderNumber) return;
+    $paidOrdersToPush = [];
     foreach (['b2c_orders', 'b2b_orders'] as $col) {
-        payWithCollectionLock($col, function() use ($col, $orderNumber, $paymentId, $method) {
+        payWithCollectionLock($col, function() use ($col, $orderNumber, $paymentId, $method, &$paidOrdersToPush) {
             $orders = payReadCollection($col);
             $changed = false;
             foreach ($orders as $idx => $ord) {
@@ -270,6 +271,9 @@ function payMarkOrderPaidIfExists($orderNumber, $paymentId, $method = 'Razorpay'
                         $orders[$idx]['updatedAt'] = gmdate('c');
                         $changed = true;
                     }
+                    if (($orders[$idx]['orderStatus'] ?? '') === 'confirmed' && empty($orders[$idx]['shipmozoOrderId'])) {
+                        $paidOrdersToPush[] = ['type' => ($col === 'b2b_orders' ? 'b2b' : 'b2c'), 'order' => $orders[$idx]];
+                    }
                     break;
                 }
             }
@@ -277,6 +281,19 @@ function payMarkOrderPaidIfExists($orderNumber, $paymentId, $method = 'Razorpay'
                 payWriteCollection($col, $orders);
             }
         });
+    }
+    if (!empty($paidOrdersToPush)) {
+        $smzLib = __DIR__ . '/shipmozo-lib.php';
+        if (file_exists($smzLib)) {
+            require_once $smzLib;
+            $smzSettings = kmShipmozoGetSettings();
+            if (!empty($smzSettings['enabled']) && !empty($smzSettings['autoPushOnConfirm'])) {
+                foreach ($paidOrdersToPush as $entry) {
+                    $payload = array_merge($entry['order'], ['orderType' => $entry['type']]);
+                    @kmShipmozoPushOrder($payload);
+                }
+            }
+        }
     }
 }
 

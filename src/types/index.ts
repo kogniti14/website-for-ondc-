@@ -256,7 +256,12 @@ export interface B2COrder {
   rejectedAt?: string;
   rejectedBy?: string;
   trackingNumber?: string;
-  courierPartner?: 'Delhivery' | 'Blue Dart' | 'Shiprocket' | 'DTDC';
+  courierPartner?: 'Delhivery' | 'Blue Dart' | 'Shiprocket' | 'DTDC' | string;
+  shipmozoOrderId?: string;
+  shipmozoAwb?: string;
+  shipmozoStatus?: string;
+  shipmozoWarehouseId?: number;
+  shipmozoLastTrackedAt?: string;
   deliveredAt?: string;
   updatedAt?: string;
   createdAt: string;
@@ -361,6 +366,11 @@ export interface B2BOrder {
   rejectedBy?: string;
   trackingNumber?: string;
   courierPartner?: string;
+  shipmozoOrderId?: string;
+  shipmozoAwb?: string;
+  shipmozoStatus?: string;
+  shipmozoWarehouseId?: number;
+  shipmozoLastTrackedAt?: string;
   deliveredAt?: string;
   updatedAt?: string;
   createdAt: string;
