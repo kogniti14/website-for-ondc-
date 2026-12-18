@@ -45,6 +45,9 @@ export const AppRoutes = {
     return `/ebook/${idOrSlug}`;
   },
   myLibrary: () => '/my-library',
+  offlineStores: () => '/offline-stores',
+  storeRegister: () => '/store-register',
+  storeDashboard: (storeId?: string) => (storeId ? `/store-dashboard/${encodeURIComponent(storeId)}` : '/store-dashboard'),
   successStories: () => '/success-stories',
   story: (story: { id: string; slug?: string } | string) => {
     const idOrSlug = typeof story === 'string' ? story : story.slug || story.id;
@@ -248,6 +251,16 @@ export function parseCurrentRoute(
   }
   if (pathname === '/my-library' || pathname === '/account/my-library') {
     result.activeTab = 'my-library';
+    return result;
+  }
+
+  // 5c. Offline Store Management & Business ERP Routes
+  if (pathname === '/offline-stores' || pathname === '/store-register') {
+    result.activeTab = 'offline-stores';
+    return result;
+  }
+  if (pathname.startsWith('/store-dashboard')) {
+    result.activeTab = 'store-dashboard';
     return result;
   }
 

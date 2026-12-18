@@ -19,6 +19,7 @@ import { orderAlertRouter } from './server/routes/orderAlertRouter.js';
 import { shipmozoRouter } from './server/routes/shipmozoRouter.js';
 import { gstinVerifyRouter } from './server/routes/gstinVerifyRouter.js';
 import { storefrontMetricsRouter } from './server/routes/storefrontMetricsRouter.js';
+import { erpRouter } from './server/routes/erpRouter.js';
 import { persistentStore } from './server/storage/persistentStore.js';
 import logger from './server/logger.js';
 
@@ -262,6 +263,8 @@ app.use('/api/gstin-verify', gstinVerifyRouter);
 app.use('/api/gstin-verify.php', gstinVerifyRouter);
 app.use('/api/storefront-metrics', storefrontMetricsRouter);
 app.use('/api/storefront-metrics.php', storefrontMetricsRouter);
+app.use('/api/erp', erpRouter);
+app.use('/api/erp.php', erpRouter);
 app.post('/api/razorpay-webhook', (req, res, next) => {
   req.query.action = 'webhook';
   next();

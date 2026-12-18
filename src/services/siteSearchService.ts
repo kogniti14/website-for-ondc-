@@ -189,6 +189,16 @@ const STATIC_SITE_SECTIONS: SiteSearchItem[] = [
     badgeText: 'Stories',
   },
   {
+    id: 'sec_offline_store_erp',
+    title: 'Offline Store Management & Business ERP',
+    subtitle: 'Register your offline retail/wholesale store, manage inventory, GST invoices, quotes, expenses & up to 5 team users',
+    categoryLabel: 'Business ERP',
+    type: 'section',
+    path: AppRoutes.offlineStores(),
+    keywords: 'offline store erp vyapar zoho tally gst invoice inventory stock customers team management shop retail wholesale',
+    badgeText: 'Store ERP',
+  },
+  {
     id: 'sec_internships',
     title: 'Internships & AICTE Career Programs',
     subtitle: 'Explore official AICTE-aligned internships & opportunities with Kogniti Minds',

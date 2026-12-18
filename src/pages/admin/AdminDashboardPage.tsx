@@ -48,6 +48,7 @@ import {
   RotateCcw,
   BookMarked,
   Wrench,
+  Store,
 } from 'lucide-react';
 import { Product, B2COrder, B2BOrder, B2BBusiness, B2BQuotation, Coupon, AdminUser, AdminPermissions, Category, B2CUser, SiteMedia, HeroShowcaseItem, B2BOrderItemSummary, OrderItemSummary, B2BQuotationItem, B2BPaymentRecord, B2CAddress, B2BDocumentType, B2BDocumentAttachment, MaintenanceSettings } from '../../types';
 import { storageService } from '../../services/storageService';
@@ -71,6 +72,7 @@ import { CancellationManagement } from '../../components/admin/CancellationManag
 import { TestimonialManagement } from '../../components/admin/TestimonialManagement';
 import { CompanyMasterManagement } from '../../components/admin/CompanyMasterManagement';
 import { EbookManagement } from '../../components/admin/EbookManagement';
+import { ErpManagement } from '../../components/admin/ErpManagement';
 import { SupportTicketManagement } from '../../components/admin/SupportTicketManagement';
 import { OrderAlertSettingsPanel } from '../../components/admin/OrderAlertSettingsPanel';
 import { ShipmozoSettingsPanel } from '../../components/admin/ShipmozoSettingsPanel';
@@ -116,12 +118,13 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
   const { currentAdminUser, isSuperAdmin, logout } = useAuth();
 
   const [activeTab, setActiveTab] = useState<
-    'overview' | 'products' | 'ebooks' | 'support_tickets' | 'order_alerts' | 'shipmozo' | 'categories' | 'b2c_orders' | 'b2b_orders' | 'verification' | 'rfqs' | 'coupons' | 'approvals' | 'credentials' | 'media' | 'razorpay' | 'gallery' | 'gallery_categories' | 'certifications' | 'cert_categories' | 'policies' | 'ondc' | 'testimonials' | 'company_master' | 'cancellations' | 'maintenance'
+    'overview' | 'products' | 'ebooks' | 'offline_stores' | 'support_tickets' | 'order_alerts' | 'shipmozo' | 'categories' | 'b2c_orders' | 'b2b_orders' | 'verification' | 'rfqs' | 'coupons' | 'approvals' | 'credentials' | 'media' | 'razorpay' | 'gallery' | 'gallery_categories' | 'certifications' | 'cert_categories' | 'policies' | 'ondc' | 'testimonials' | 'company_master' | 'cancellations' | 'maintenance'
   >(() => {
     if (typeof window !== 'undefined') {
       const p = window.location.pathname.toLowerCase();
       if (p.startsWith('/admin/ondc')) return 'ondc';
       if (p.startsWith('/admin/ebooks')) return 'ebooks';
+      if (p.startsWith('/admin/stores')) return 'offline_stores';
       if (p.startsWith('/admin/support')) return 'support_tickets';
       if (p.startsWith('/admin/alerts')) return 'order_alerts';
       if (p.startsWith('/admin/shipmozo')) return 'shipmozo';
@@ -2751,6 +2754,43 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
               </span>
             </button>
             <button
+              onClick={() => setActiveTab('offline_stores')}
+              data-tab="offline_stores"
+              data-active={activeTab === 'offline_stores'}
+              className="admin-nav-item"
+              style={{
+                padding: '0.5rem 0.2rem',
+                color: activeTab === 'offline_stores' ? '#0B2348' : 'var(--slate-600)',
+                borderBottom: activeTab === 'offline_stores' ? '2px solid #0B2348' : '2px solid transparent',
+                display: 'flex',
+                alignItems: 'center',
+                gap: '0.4rem',
+                fontSize: '0.9rem',
+                fontWeight: activeTab === 'offline_stores' ? 800 : 600,
+                background: 'transparent',
+                border: 'none',
+                borderBottomStyle: 'solid',
+                borderBottomWidth: '2px',
+                borderBottomColor: activeTab === 'offline_stores' ? '#0B2348' : 'transparent',
+                cursor: 'pointer',
+              }}
+            >
+              <Store size={16} style={{ color: '#0B2348' }} /> Offline Store ERP
+              <span
+                style={{
+                  backgroundColor: '#E0F2FE',
+                  color: '#0369A1',
+                  fontSize: '0.62rem',
+                  fontWeight: 800,
+                  padding: '0.1rem 0.4rem',
+                  borderRadius: '4px',
+                  textTransform: 'uppercase',
+                }}
+              >
+                Multi-Tenant
+              </span>
+            </button>
+            <button
               onClick={() => setActiveTab('categories')}
               data-tab="categories"
               data-active={activeTab === 'categories'}
@@ -3510,6 +3550,9 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
 
         {/* E-Books & Digital Publications Tab */}
         {activeTab === 'ebooks' && <EbookManagement />}
+
+        {/* Multi-Store Offline Store Management & Business ERP Control Panel */}
+        {activeTab === 'offline_stores' && <ErpManagement />}
 
         {/* Customer Support Tickets & Complaints Desk */}
         {activeTab === 'support_tickets' && (

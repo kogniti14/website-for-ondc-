@@ -15,6 +15,7 @@ import {
   MessageSquare,
   Calendar,
   RefreshCw,
+  Store,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useWishlist } from '../../context/WishlistContext';
@@ -146,6 +147,13 @@ export const CustomerDashboardPage: React.FC<CustomerDashboardPageProps> = ({
               style={{ justifyContent: 'flex-start', padding: '0.6rem 0.85rem' }}
             >
               <MessageSquare size={15} /> Support Tickets ({myTickets.length})
+            </button>
+            <button
+              onClick={() => setActiveTab('offline-stores')}
+              className="btn btn-secondary btn-sm"
+              style={{ justifyContent: 'flex-start', padding: '0.6rem 0.85rem', color: '#5B2C48' }}
+            >
+              <Store size={15} /> Offline Store ERP
             </button>
             <button
               onClick={() => setActiveTab('orders')}

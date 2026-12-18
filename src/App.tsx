@@ -56,6 +56,8 @@ import { LegalPolicyPage } from './pages/legal/LegalPolicyPage';
 import { EbooksStorePage } from './pages/ebooks/EbooksStorePage';
 import { EbookDetailPage } from './pages/ebooks/EbookDetailPage';
 import { MyLibraryPage } from './pages/ebooks/MyLibraryPage';
+import { OfflineStorePortalPage } from './pages/erp/OfflineStorePortalPage';
+import { StoreOwnerDashboardPage } from './pages/erp/StoreOwnerDashboardPage';
 import { SearchPage } from './pages/customer/SearchPage';
 import { ProductDetailPage } from './pages/customer/ProductDetailPage';
 import { CancellationPage } from './pages/customer/CancellationPage';
@@ -105,6 +107,7 @@ const MainApp: React.FC = () => {
   const [selectedCertificate, setSelectedCertificate] = useState<CompanyCertification | null>(null);
   const [selectedEbookSlugOrId, setSelectedEbookSlugOrId] = useState<string | null>(null);
   const [selectedEbookCategorySlug, setSelectedEbookCategorySlug] = useState<string | null>(null);
+  const [selectedErpStoreId, setSelectedErpStoreId] = useState<string | null>(null);
 
   // App Data (reactive)
   const [products, setProducts] = useState<Product[]>(() => storageService.getProducts());
@@ -239,6 +242,8 @@ const MainApp: React.FC = () => {
       case 'ebooks': return selectedEbookCategorySlug ? AppRoutes.ebookCategory(selectedEbookCategorySlug) : AppRoutes.ebooks();
       case 'ebook-detail': return selectedEbookSlugOrId ? AppRoutes.ebookDetail(selectedEbookSlugOrId) : AppRoutes.ebooks();
       case 'my-library': return AppRoutes.myLibrary();
+      case 'offline-stores': return AppRoutes.offlineStores();
+      case 'store-dashboard': return AppRoutes.storeDashboard(selectedErpStoreId || undefined);
       case 'stories':
       case 'success-stories': return AppRoutes.successStories();
       case 'certifications':
@@ -366,6 +371,10 @@ const MainApp: React.FC = () => {
       }
       if (parsed.ebookCategorySlug !== undefined) {
         setSelectedEbookCategorySlug(parsed.ebookCategorySlug);
+      }
+      if (parsed.pathname.startsWith('/store-dashboard/')) {
+        const sid = decodeURIComponent(parsed.pathname.replace(/^\/store-dashboard\//, '').replace(/\/$/, ''));
+        if (sid) setSelectedErpStoreId(sid);
       }
 
       // Close policy modal if route is full legal page
@@ -972,6 +981,27 @@ const MainApp: React.FC = () => {
           <MyLibraryPage
             onBrowseStore={() => handleSetActiveTab('ebooks')}
             onOpenAuth={() => handleOpenAuth('login')}
+          />
+        )}
+
+        {activeTab === 'offline-stores' && (
+          <OfflineStorePortalPage
+            onOpenStoreDashboard={(storeId) => {
+              setSelectedErpStoreId(storeId);
+              const target = AppRoutes.storeDashboard(storeId);
+              if (typeof window !== 'undefined' && window.location.pathname !== target) {
+                window.history.pushState(null, '', target);
+              }
+              setActiveTab('store-dashboard');
+            }}
+            onRequireLogin={() => handleOpenAuth('login', 'Sign in or create an account to register & manage your Offline Store ERP.')}
+          />
+        )}
+
+        {activeTab === 'store-dashboard' && (
+          <StoreOwnerDashboardPage
+            initialStoreId={selectedErpStoreId}
+            onBackToPortal={() => handleSetActiveTab('offline-stores')}
           />
         )}
 
