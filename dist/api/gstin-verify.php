@@ -187,9 +187,13 @@ function gstVerifyDetailed($rawGstin) {
         'sourceLabel' => 'GSTN Structural & Mod-36 Checksum Verified',
         'legalName' => '',
         'tradeName' => '',
+        'authorisedSignatory' => '',
         'status' => 'Format & Checksum Validated',
         'taxpayerType' => 'Regular / Registered Entity',
         'registrationDate' => '',
+        'cancellationDate' => '',
+        'centerJurisdiction' => '',
+        'stateJurisdiction' => '',
         'address' => '',
         'cin' => '',
         'businessNature' => [],
@@ -203,22 +207,28 @@ function gstVerifyDetailed($rawGstin) {
         '09AALCK4750F1ZC' => [
             'legalName' => 'KOGNITI MINDS PRIVATE LIMITED',
             'tradeName' => 'Kogniti Minds Private Limited',
+            'authorisedSignatory' => 'Board of Directors / Authorized Signatory (Kogniti Minds Pvt. Ltd.)',
             'status' => 'Active',
             'taxpayerType' => 'Regular',
             'constitution' => 'Private Limited Company',
             'cin' => 'U46496UP2024PTC213997',
             'registrationDate' => '2024-12-18',
+            'centerJurisdiction' => 'CGST Commissionerate, Noida (UP)',
+            'stateJurisdiction' => 'Uttar Pradesh Commercial Tax — Gautam Buddha Nagar',
             'address' => 'Panchsheel Green 2, Greater Noida West, Sector 16B, Gautam Buddha Nagar, Uttar Pradesh - 201306, India',
             'businessNature' => ['Manufacturer', 'Wholesale Business', 'Retail / E-Commerce'],
         ],
         '10AALCK4750F1ZT' => [
             'legalName' => 'KOGNITI MINDS PRIVATE LIMITED',
             'tradeName' => 'Kogniti Minds Private Limited (Bihar Branch)',
+            'authorisedSignatory' => 'Board of Directors / Authorized Signatory (Kogniti Minds Pvt. Ltd.)',
             'status' => 'Active',
             'taxpayerType' => 'Regular',
             'constitution' => 'Private Limited Company',
             'cin' => 'U46496UP2024PTC213997',
-            'address' => 'Bihar Regional Distribution & Commercial Unit, Bihar, India',
+            'centerJurisdiction' => 'CGST Commissionerate, Patna (Bihar)',
+            'stateJurisdiction' => 'Bihar Commercial Tax — Bhojpur Circle',
+            'address' => '4th Floor, VBSS New Building, Bihiya Chaurasta, Bhojpur, Bihar - 802154, India',
             'businessNature' => ['Wholesale Business', 'Distribution'],
         ],
     ];
@@ -232,6 +242,7 @@ function gstVerifyDetailed($rawGstin) {
                 $knownCompany[$gstin] = array_merge($knownCompany[$gstin] ?? [], [
                     'legalName' => (string)($cm['legal_name'] ?? 'KOGNITI MINDS PRIVATE LIMITED'),
                     'tradeName' => (string)($cm['trade_name'] ?? $cm['legal_name'] ?? 'Kogniti Minds Private Limited'),
+                    'authorisedSignatory' => (string)($cm['authorized_signatory'] ?? $cm['signatory_name'] ?? $knownCompany[$gstin]['authorisedSignatory'] ?? 'Authorized Signatory'),
                     'status' => 'Active',
                     'taxpayerType' => 'Regular',
                     'cin' => (string)($cm['cin'] ?? 'U46496UP2024PTC213997'),
@@ -275,7 +286,8 @@ function gstVerifyDetailed($rawGstin) {
                     $kycSt = strtolower((string)($biz['verificationStatus'] ?? 'verified'));
                     return array_merge($baseInfo, [
                         'legalName' => (string)($biz['companyName'] ?? 'Verified Registered Business'),
-                        'tradeName' => (string)($biz['companyName'] ?? ''),
+                        'tradeName' => (string)($biz['tradeName'] ?? $biz['companyName'] ?? ''),
+                        'authorisedSignatory' => (string)($biz['contactPerson'] ?? $biz['ownerName'] ?? 'Registered Business Contact'),
                         'status' => ($kycSt === 'rejected') ? 'Rejected in KYC' : 'Active (Verified B2B Entity)',
                         'taxpayerType' => 'Regular B2B Registered',
                         'address' => implode(', ', $addrParts),
@@ -288,6 +300,41 @@ function gstVerifyDetailed($rawGstin) {
             }
         }
     }
+
+    $normalizeExternalGstn = function($d, $source, $sourceLabel) use ($baseInfo) {
+        $addr = $d['pradr']['addr'] ?? [];
+        $fullAddr = is_string($d['address'] ?? null)
+            ? $d['address']
+            : implode(', ', array_filter([
+                $addr['bno'] ?? '', $addr['flno'] ?? '', $addr['bnm'] ?? '',
+                $addr['st'] ?? '', $addr['loc'] ?? '', $addr['dst'] ?? '',
+                $addr['stcd'] ?? '', $addr['pncd'] ?? '',
+            ]));
+        $signatories = '';
+        if (!empty($d['mbr']) && is_array($d['mbr'])) {
+            $signatories = implode(', ', array_filter(array_map('trim', $d['mbr'])));
+        } elseif (!empty($d['authorisedSignatory'])) {
+            $signatories = is_array($d['authorisedSignatory']) ? implode(', ', $d['authorisedSignatory']) : (string)$d['authorisedSignatory'];
+        } elseif (!empty($d['directors']) && is_array($d['directors'])) {
+            $signatories = implode(', ', $d['directors']);
+        }
+        return array_merge($baseInfo, [
+            'legalName' => (string)($d['lgnm'] ?? $d['legalName'] ?? ''),
+            'tradeName' => (string)($d['tradeNam'] ?? $d['tradeName'] ?? $d['lgnm'] ?? ''),
+            'authorisedSignatory' => $signatories,
+            'status' => (string)($d['sts'] ?? $d['status'] ?? 'Active'),
+            'taxpayerType' => (string)($d['dty'] ?? $d['taxpayerType'] ?? 'Regular'),
+            'constitution' => (string)($d['ctb'] ?? $baseInfo['constitution']),
+            'registrationDate' => (string)($d['rgdt'] ?? ''),
+            'cancellationDate' => (string)($d['cxdt'] ?? ''),
+            'centerJurisdiction' => (string)($d['ctj'] ?? ''),
+            'stateJurisdiction' => (string)($d['stj'] ?? ''),
+            'address' => $fullAddr,
+            'businessNature' => is_array($d['nba'] ?? null) ? $d['nba'] : [],
+            'source' => $source,
+            'sourceLabel' => $sourceLabel,
+        ]);
+    };
 
     // 3. Optional External Live Government / GSP Lookups (API Setu MeitY -> GSTINCheck -> AppyFlow)
     if (function_exists('curl_init')) {
@@ -309,26 +356,7 @@ function gstVerifyDetailed($rawGstin) {
             if ($code === 200 && $resp) {
                 $d = json_decode($resp, true);
                 if (is_array($d) && (!empty($d['lgnm']) || !empty($d['legalName']))) {
-                    $addr = $d['pradr']['addr'] ?? [];
-                    $fullAddr = is_string($d['address'] ?? null)
-                        ? $d['address']
-                        : implode(', ', array_filter([
-                            $addr['bno'] ?? '', $addr['flno'] ?? '', $addr['bnm'] ?? '',
-                            $addr['st'] ?? '', $addr['loc'] ?? '', $addr['dst'] ?? '',
-                            $addr['stcd'] ?? '', $addr['pncd'] ?? '',
-                        ]));
-                    return array_merge($baseInfo, [
-                        'legalName' => (string)($d['lgnm'] ?? $d['legalName'] ?? ''),
-                        'tradeName' => (string)($d['tradeNam'] ?? $d['tradeName'] ?? $d['lgnm'] ?? ''),
-                        'status' => (string)($d['sts'] ?? $d['status'] ?? 'Active'),
-                        'taxpayerType' => (string)($d['dty'] ?? $d['taxpayerType'] ?? 'Regular'),
-                        'constitution' => (string)($d['ctb'] ?? $baseInfo['constitution']),
-                        'registrationDate' => (string)($d['rgdt'] ?? ''),
-                        'address' => $fullAddr,
-                        'businessNature' => is_array($d['nba'] ?? null) ? $d['nba'] : [],
-                        'source' => 'live_govt_apisetu',
-                        'sourceLabel' => 'Verified Live via API Setu (MeitY, Govt of India)',
-                    ]);
+                    return $normalizeExternalGstn($d, 'live_govt_apisetu', 'Verified Live via API Setu (MeitY, Govt of India)');
                 }
             }
         }
@@ -345,25 +373,7 @@ function gstVerifyDetailed($rawGstin) {
             if ($code === 200 && $resp) {
                 $parsed = json_decode($resp, true);
                 if (is_array($parsed) && empty($parsed['error']) && !empty($parsed['data'])) {
-                    $d = $parsed['data'];
-                    $addr = $d['pradr']['addr'] ?? [];
-                    $fullAddr = implode(', ', array_filter([
-                        $addr['bno'] ?? '', $addr['flno'] ?? '', $addr['bnm'] ?? '',
-                        $addr['st'] ?? '', $addr['loc'] ?? '', $addr['dst'] ?? '',
-                        $addr['stcd'] ?? '', $addr['pncd'] ?? '',
-                    ]));
-                    return array_merge($baseInfo, [
-                        'legalName' => (string)($d['lgnm'] ?? ''),
-                        'tradeName' => (string)($d['tradeNam'] ?? $d['lgnm'] ?? ''),
-                        'status' => (string)($d['sts'] ?? 'Active'),
-                        'taxpayerType' => (string)($d['dty'] ?? 'Regular'),
-                        'constitution' => (string)($d['ctb'] ?? $baseInfo['constitution']),
-                        'registrationDate' => (string)($d['rgdt'] ?? ''),
-                        'address' => $fullAddr,
-                        'businessNature' => is_array($d['nba'] ?? null) ? $d['nba'] : [],
-                        'source' => 'live_gstn_gsp_api',
-                        'sourceLabel' => 'Live GSTN Taxpayer Registry Verified (GSP)',
-                    ]);
+                    return $normalizeExternalGstn($parsed['data'], 'live_gstn_gsp_api', 'Live GSTN Taxpayer Registry Verified (GSP)');
                 }
             }
         }
@@ -384,24 +394,7 @@ function gstVerifyDetailed($rawGstin) {
                 $parsed = json_decode($resp, true);
                 $d = $parsed['taxpayerInfo'] ?? null;
                 if (is_array($d) && empty($parsed['error']) && !empty($d['lgnm'])) {
-                    $addr = $d['pradr']['addr'] ?? [];
-                    $fullAddr = implode(', ', array_filter([
-                        $addr['bno'] ?? '', $addr['flno'] ?? '', $addr['bnm'] ?? '',
-                        $addr['st'] ?? '', $addr['loc'] ?? '', $addr['dst'] ?? '',
-                        $addr['stcd'] ?? '', $addr['pncd'] ?? '',
-                    ]));
-                    return array_merge($baseInfo, [
-                        'legalName' => (string)($d['lgnm'] ?? ''),
-                        'tradeName' => (string)($d['tradeNam'] ?? $d['lgnm'] ?? ''),
-                        'status' => (string)($d['sts'] ?? 'Active'),
-                        'taxpayerType' => (string)($d['dty'] ?? 'Regular'),
-                        'constitution' => (string)($d['ctb'] ?? $baseInfo['constitution']),
-                        'registrationDate' => (string)($d['rgdt'] ?? ''),
-                        'address' => $fullAddr,
-                        'businessNature' => is_array($d['nba'] ?? null) ? $d['nba'] : [],
-                        'source' => 'live_gstn_gsp_api',
-                        'sourceLabel' => 'Live GSTN Taxpayer Registry Verified (GSP)',
-                    ]);
+                    return $normalizeExternalGstn($d, 'live_gstn_gsp_api', 'Live GSTN Taxpayer Registry Verified (GSP)');
                 }
             }
         }

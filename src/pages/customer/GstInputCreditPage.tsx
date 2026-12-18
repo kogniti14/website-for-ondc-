@@ -537,6 +537,30 @@ export const GstInputCreditPage: React.FC<GstInputCreditPageProps> = ({
                       <div style={{ fontWeight: 800, fontFamily: 'monospace', fontSize: '0.95rem', color: '#0F172A' }}>{gstVerifyResult.gstin}</div>
                     </div>
                     <div style={{ background: '#FFFFFF', padding: '0.75rem 0.9rem', borderRadius: '10px', border: '1px solid #DCFCE7' }}>
+                      <div style={{ fontSize: '0.7rem', color: '#64748B', fontWeight: 700, textTransform: 'uppercase' }}>Legal Name of Business</div>
+                      <div style={{ fontWeight: 700, fontSize: '0.88rem', color: '#0F172A' }}>
+                        {gstVerifyResult.legalName || 'Connect Live GSTN API / Verify on Govt Portal'}
+                      </div>
+                    </div>
+                    <div style={{ background: '#FFFFFF', padding: '0.75rem 0.9rem', borderRadius: '10px', border: '1px solid #DCFCE7' }}>
+                      <div style={{ fontSize: '0.7rem', color: '#64748B', fontWeight: 700, textTransform: 'uppercase' }}>Trade / Brand Name</div>
+                      <div style={{ fontWeight: 700, fontSize: '0.88rem', color: '#0F172A' }}>
+                        {gstVerifyResult.tradeName || gstVerifyResult.legalName || 'Available via Live GSTN / API Setu'}
+                      </div>
+                    </div>
+                    <div style={{ background: '#FFFFFF', padding: '0.75rem 0.9rem', borderRadius: '10px', border: '1px solid #DCFCE7' }}>
+                      <div style={{ fontSize: '0.7rem', color: '#64748B', fontWeight: 700, textTransform: 'uppercase' }}>Authorised Signatory / Promoters</div>
+                      <div style={{ fontWeight: 700, fontSize: '0.86rem', color: '#0F172A' }}>
+                        {gstVerifyResult.authorisedSignatory || 'Requires Live GSTN / API Setu Lookup'}
+                      </div>
+                    </div>
+                    <div style={{ background: '#FFFFFF', padding: '0.75rem 0.9rem', borderRadius: '10px', border: '1px solid #DCFCE7' }}>
+                      <div style={{ fontSize: '0.7rem', color: '#64748B', fontWeight: 700, textTransform: 'uppercase' }}>GSTIN / UIN Status</div>
+                      <div style={{ fontWeight: 800, fontSize: '0.88rem', color: (gstVerifyResult.status || '').toLowerCase().includes('cancel') || (gstVerifyResult.status || '').toLowerCase().includes('suspend') ? '#DC2626' : '#15803D' }}>
+                        {gstVerifyResult.status}
+                      </div>
+                    </div>
+                    <div style={{ background: '#FFFFFF', padding: '0.75rem 0.9rem', borderRadius: '10px', border: '1px solid #DCFCE7' }}>
                       <div style={{ fontSize: '0.7rem', color: '#64748B', fontWeight: 700, textTransform: 'uppercase' }}>State &amp; Code</div>
                       <div style={{ fontWeight: 700, fontSize: '0.9rem', color: '#0F172A' }}>{gstVerifyResult.stateName} ({gstVerifyResult.stateCode})</div>
                     </div>
@@ -548,12 +572,6 @@ export const GstInputCreditPage: React.FC<GstInputCreditPageProps> = ({
                       <div style={{ fontSize: '0.7rem', color: '#64748B', fontWeight: 700, textTransform: 'uppercase' }}>Constitution / Type</div>
                       <div style={{ fontWeight: 700, fontSize: '0.88rem', color: '#0F172A' }}>{gstVerifyResult.constitution}</div>
                     </div>
-                    {gstVerifyResult.tradeName && (
-                      <div style={{ background: '#FFFFFF', padding: '0.75rem 0.9rem', borderRadius: '10px', border: '1px solid #DCFCE7' }}>
-                        <div style={{ fontSize: '0.7rem', color: '#64748B', fontWeight: 700, textTransform: 'uppercase' }}>Trade / Brand Name</div>
-                        <div style={{ fontWeight: 700, fontSize: '0.88rem', color: '#0F172A' }}>{gstVerifyResult.tradeName}</div>
-                      </div>
-                    )}
                     <div style={{ background: '#FFFFFF', padding: '0.75rem 0.9rem', borderRadius: '10px', border: '1px solid #DCFCE7' }}>
                       <div style={{ fontSize: '0.7rem', color: '#64748B', fontWeight: 700, textTransform: 'uppercase' }}>Supply Tax Mode</div>
                       <div style={{ fontWeight: 700, fontSize: '0.86rem', color: '#0369A1' }}>{gstVerifyResult.taxTreatmentVsKogniti}</div>
@@ -570,13 +588,24 @@ export const GstInputCreditPage: React.FC<GstInputCreditPageProps> = ({
                         <div style={{ fontWeight: 700, fontSize: '0.88rem', color: '#0F172A' }}>{gstVerifyResult.registrationDate}</div>
                       </div>
                     )}
+                    {gstVerifyResult.centerJurisdiction && (
+                      <div style={{ background: '#FFFFFF', padding: '0.75rem 0.9rem', borderRadius: '10px', border: '1px solid #DCFCE7' }}>
+                        <div style={{ fontSize: '0.7rem', color: '#64748B', fontWeight: 700, textTransform: 'uppercase' }}>Centre Jurisdiction</div>
+                        <div style={{ fontWeight: 700, fontSize: '0.84rem', color: '#0F172A' }}>{gstVerifyResult.centerJurisdiction}</div>
+                      </div>
+                    )}
+                    {gstVerifyResult.stateJurisdiction && (
+                      <div style={{ background: '#FFFFFF', padding: '0.75rem 0.9rem', borderRadius: '10px', border: '1px solid #DCFCE7' }}>
+                        <div style={{ fontSize: '0.7rem', color: '#64748B', fontWeight: 700, textTransform: 'uppercase' }}>State Jurisdiction</div>
+                        <div style={{ fontWeight: 700, fontSize: '0.84rem', color: '#0F172A' }}>{gstVerifyResult.stateJurisdiction}</div>
+                      </div>
+                    )}
                   </div>
 
-                  {gstVerifyResult.address && (
-                    <div style={{ marginTop: '0.85rem', background: '#FFFFFF', padding: '0.75rem 0.9rem', borderRadius: '10px', border: '1px solid #DCFCE7', fontSize: '0.84rem', color: '#334155' }}>
-                      <strong>Registered Principal Address:</strong> {gstVerifyResult.address}
-                    </div>
-                  )}
+                  <div style={{ marginTop: '0.85rem', background: '#FFFFFF', padding: '0.75rem 0.9rem', borderRadius: '10px', border: '1px solid #DCFCE7', fontSize: '0.84rem', color: '#334155' }}>
+                    <strong>Principal Place of Business (Address):</strong>{' '}
+                    {gstVerifyResult.address || 'Not available locally — connect API Setu / GSP key in Admin Company Master or verify on Official Govt GST Portal.'}
+                  </div>
 
                   {Array.isArray(gstVerifyResult.businessNature) && gstVerifyResult.businessNature.length > 0 && (
                     <div style={{ marginTop: '0.65rem', display: 'flex', gap: '0.4rem', flexWrap: 'wrap', alignItems: 'center' }}>

@@ -16,9 +16,13 @@ export interface GstinVerificationResult {
   sourceLabel?: string;
   legalName?: string;
   tradeName?: string;
+  authorisedSignatory?: string;
   status?: string;
   taxpayerType?: string;
   registrationDate?: string;
+  cancellationDate?: string;
+  centerJurisdiction?: string;
+  stateJurisdiction?: string;
   address?: string;
   cin?: string;
   businessNature?: string[];
