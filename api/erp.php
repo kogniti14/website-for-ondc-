@@ -733,7 +733,7 @@ function erpBuildPdf($lines) {
 // ---------------------------------------------------------------------------
 
 $method = $_SERVER['REQUEST_METHOD'];
-$rawAction = trim((string)($_GET['action'] ?? ''), '/');
+$rawAction = trim((string)($_GET['action'] ?? $_GET['route'] ?? ''), '/');
 if (!$rawAction && !empty($_SERVER['PATH_INFO'])) $rawAction = trim((string)$_SERVER['PATH_INFO'], '/');
 $body = json_decode(file_get_contents('php://input') ?: '{}', true);
 if (!is_array($body)) $body = [];

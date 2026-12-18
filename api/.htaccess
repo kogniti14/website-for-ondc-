@@ -4,7 +4,7 @@ Options -Indexes -MultiViews
 <IfModule mod_headers.c>
   Header always set Access-Control-Allow-Origin "*"
   Header always set Access-Control-Allow-Methods "GET, POST, PUT, DELETE, OPTIONS"
-  Header always set Access-Control-Allow-Headers "Content-Type, Authorization, Digest, Date, X-Requested-With, Accept, X-Admin-Role, Origin, Cache-Control, Pragma"
+  Header always set Access-Control-Allow-Headers "Content-Type, Authorization, Digest, Date, X-Requested-With, Accept, X-Admin-Role, X-Erp-User-Email, X-Erp-User-Id, X-Store-Id, Origin, Cache-Control, Pragma"
 </IfModule>
 
 <IfModule mod_rewrite.c>
@@ -17,9 +17,11 @@ Options -Indexes -MultiViews
   # Block direct HTTP access to protected seed files and private e-book files
   RewriteRule ^seeds(/|$) - [F,L]
 
-  # E-Book & Payment endpoints
+  # E-Book, ERP & Payment endpoints
   RewriteRule ^ebooks/?$ ebooks.php [QSA,L]
   RewriteRule ^ebooks/([a-zA-Z0-9_-]+)/?$ ebooks.php?action=$1 [QSA,L]
+  RewriteRule ^erp/?$ erp.php [QSA,L]
+  RewriteRule ^erp/(.+)$ erp.php?action=$1 [QSA,L]
   RewriteRule ^razorpay-webhook/?$ ebooks.php?action=webhook [QSA,L]
   RewriteRule ^payment/([a-zA-Z0-9_-]+)/?$ payment.php?action=$1 [QSA,L]
 
