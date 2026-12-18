@@ -160,13 +160,13 @@ const STATIC_SITE_SECTIONS: SiteSearchItem[] = [
   },
   {
     id: 'sec_gst',
-    title: 'GST Input Tax Credit & Billing Benefits',
-    subtitle: 'Learn how 18% GST Section 31 Tax Invoices & ITC claims work for B2B buyers',
+    title: 'GSTIN Verifier & Input Tax Credit Portal',
+    subtitle: 'Verify any seller or business GSTIN details, State, PAN, Constitution & ITC eligibility',
     categoryLabel: 'Tax & Compliance',
     type: 'section',
     path: AppRoutes.gstInputCredit(),
-    keywords: 'gst input tax credit gstin itc hsn tax invoice billing business',
-    badgeText: 'GST / ITC',
+    keywords: 'gst gstin verify verification seller business check number input tax credit itc hsn tax invoice billing',
+    badgeText: 'GST Verify',
   },
   {
     id: 'sec_certifications',

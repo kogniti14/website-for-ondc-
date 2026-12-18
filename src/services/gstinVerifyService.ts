@@ -1,0 +1,50 @@
+import { getProductionApiUrl } from './apiConfig';
+
+export interface GstinVerificationResult {
+  success: boolean;
+  valid: boolean;
+  checksumValid?: boolean;
+  gstin?: string;
+  stateCode?: string;
+  stateName?: string;
+  pan?: string;
+  constitution?: string;
+  entitySerial?: string;
+  taxTreatmentVsKogniti?: string;
+  itcEligible?: boolean;
+  source?: string;
+  sourceLabel?: string;
+  legalName?: string;
+  tradeName?: string;
+  status?: string;
+  taxpayerType?: string;
+  registrationDate?: string;
+  address?: string;
+  cin?: string;
+  businessNature?: string[];
+  verifiedOrdersCount?: number;
+  verifiedKognitiPartner?: boolean;
+  gspConfigured?: boolean;
+  error?: string;
+}
+
+class GstinVerifyService {
+  async verifyGstin(gstin: string): Promise<GstinVerificationResult> {
+    const clean = gstin.replace(/\s+/g, '').toUpperCase();
+    try {
+      const url = getProductionApiUrl('/api/gstin-verify.php');
+      const res = await fetch(`${url}?action=verify&gstin=${encodeURIComponent(clean)}&_t=${Date.now()}`);
+      if (res.ok) {
+        return await res.json();
+      }
+    } catch {}
+    return {
+      success: false,
+      valid: false,
+      gstin: clean,
+      error: 'Unable to reach GSTIN verification service right now. Please try again.',
+    };
+  }
+}
+
+export const gstinVerifyService = new GstinVerifyService();
