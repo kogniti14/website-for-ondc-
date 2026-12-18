@@ -26,7 +26,6 @@ import { ProformaInvoiceModal } from '../b2b/ProformaInvoiceModal';
 import { B2BInvoiceModal } from '../b2b/B2BInvoiceModal';
 import { CreditDebitNoteModal } from '../common/CreditDebitNoteModal';
 import { commercialEmailService } from '../../services/commercialEmailService';
-import { gstinVerifyService } from '../../services/gstinVerifyService';
 
 interface CompanyMasterManagementProps {
   onSaveSuccess?: () => void;
@@ -48,61 +47,6 @@ export const CompanyMasterManagement: React.FC<CompanyMasterManagementProps> = (
   const [activeEmailTab, setActiveEmailTab] = useState<
     'quotation' | 'proforma_invoice' | 'tax_invoice' | 'credit_note' | 'debit_note'
   >('tax_invoice');
-
-  // Live GSTN / GSP Verification API Config State
-  const [gspConfigured, setGspConfigured] = useState(false);
-  const [apisetuClientId, setApisetuClientId] = useState('');
-  const [apisetuApiKey, setApisetuApiKey] = useState('');
-  const [gstinCheckApiKey, setGstinCheckApiKey] = useState('');
-  const [appyflowKey, setAppyflowKey] = useState('');
-  const [gspMasks, setGspMasks] = useState<{ apisetu?: string; gstincheck?: string; appyflow?: string }>({});
-  const [gspSaving, setGspSaving] = useState(false);
-  const [gspBanner, setGspBanner] = useState<string | null>(null);
-
-  useEffect(() => {
-    gstinVerifyService.getAdminSettings().then((res) => {
-      if (res?.success) {
-        setGspConfigured(Boolean(res.gspConfigured));
-        setApisetuClientId(res.apisetuClientId || '');
-        setGspMasks({
-          apisetu: res.apisetuApiKeyMasked || '',
-          gstincheck: res.gstinCheckApiKeyMasked || '',
-          appyflow: res.appyflowKeyMasked || '',
-        });
-      }
-    });
-  }, []);
-
-  const handleSaveGspSettings = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setGspSaving(true);
-    setGspBanner(null);
-    const res = await gstinVerifyService.saveAdminSettings({
-      apisetuClientId: apisetuClientId.trim(),
-      apisetuApiKey: apisetuApiKey.trim() || undefined,
-      gstinCheckApiKey: gstinCheckApiKey.trim() || undefined,
-      appyflowKey: appyflowKey.trim() || undefined,
-    });
-    setGspSaving(false);
-    if (res.success) {
-      setGspConfigured(Boolean(res.gspConfigured));
-      setApisetuApiKey('');
-      setGstinCheckApiKey('');
-      setAppyflowKey('');
-      setGspBanner(res.message || 'Live GSTN API configuration saved securely.');
-      gstinVerifyService.getAdminSettings().then((s) => {
-        if (s?.success) {
-          setGspMasks({
-            apisetu: s.apisetuApiKeyMasked || '',
-            gstincheck: s.gstinCheckApiKeyMasked || '',
-            appyflow: s.appyflowKeyMasked || '',
-          });
-        }
-      });
-    } else {
-      setGspBanner(res.error || 'Failed to save settings.');
-    }
-  };
 
   // Listen to company master changes
   useEffect(() => {
@@ -778,114 +722,6 @@ export const CompanyMasterManagement: React.FC<CompanyMasterManagementProps> = (
                   <Save size={18} /> Commit Company Master Data Changes
                 </button>
               </div>
-            </div>
-          </form>
-
-          {/* Live Government GSTN / GSP Taxpayer API Configuration */}
-          <form
-            onSubmit={handleSaveGspSettings}
-            style={{
-              background: '#FFFFFF',
-              border: '1px solid #CBD5E1',
-              borderRadius: '12px',
-              padding: '1.5rem',
-              marginTop: '1.5rem',
-              boxShadow: '0 1px 3px rgba(0,0,0,0.05)',
-            }}
-          >
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.65rem', flexWrap: 'wrap', gap: '0.5rem' }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem' }}>
-                <ShieldCheck size={18} color="#0284C7" />
-                <h3 style={{ margin: 0, fontSize: '1.02rem', fontWeight: 800, color: '#0F172A' }}>
-                  Live External GSTN / GSP Taxpayer API Setup
-                </h3>
-              </div>
-              <span
-                style={{
-                  fontSize: '0.7rem',
-                  fontWeight: 800,
-                  padding: '0.2rem 0.6rem',
-                  borderRadius: '999px',
-                  background: gspConfigured ? '#DCFCE7' : '#FEF3C7',
-                  color: gspConfigured ? '#166534' : '#92400E',
-                }}
-              >
-                {gspConfigured ? '✓ Live External GSTN Active' : 'Structural + Internal Registry Active'}
-              </span>
-            </div>
-            <p style={{ fontSize: '0.8rem', color: '#64748B', marginBottom: '1rem', lineHeight: 1.45 }}>
-              Connect <strong>API Setu (MeitY Govt of India)</strong>, <strong>GSTINCheck</strong>, or <strong>AppyFlow</strong> to automatically fetch live Legal Name, Trade Name, Principal Address &amp; GST Filing Status for any third-party external GSTIN entered on `/gst-input-credit`.
-            </p>
-
-            {gspBanner && (
-              <div style={{ padding: '0.6rem 0.85rem', borderRadius: '8px', background: '#ECFDF5', color: '#065F46', fontSize: '0.8rem', fontWeight: 600, marginBottom: '0.85rem' }}>
-                {gspBanner}
-              </div>
-            )}
-
-            <div style={{ display: 'grid', gap: '0.75rem' }}>
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.65rem' }}>
-                <div>
-                  <label style={{ fontSize: '0.74rem', fontWeight: 700, display: 'block', marginBottom: '0.2rem' }}>
-                    API Setu Client ID
-                  </label>
-                  <input
-                    type="text"
-                    className="form-input"
-                    value={apisetuClientId}
-                    onChange={(e) => setApisetuClientId(e.target.value)}
-                    placeholder="apisetu.gov.in Client ID"
-                  />
-                </div>
-                <div>
-                  <label style={{ fontSize: '0.74rem', fontWeight: 700, display: 'block', marginBottom: '0.2rem' }}>
-                    API Setu API Key {gspMasks.apisetu ? `(${gspMasks.apisetu})` : ''}
-                  </label>
-                  <input
-                    type="password"
-                    className="form-input"
-                    value={apisetuApiKey}
-                    onChange={(e) => setApisetuApiKey(e.target.value)}
-                    placeholder="Leave blank to keep existing"
-                  />
-                </div>
-              </div>
-
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.65rem' }}>
-                <div>
-                  <label style={{ fontSize: '0.74rem', fontWeight: 700, display: 'block', marginBottom: '0.2rem' }}>
-                    GSTINCheck API Key {gspMasks.gstincheck ? `(${gspMasks.gstincheck})` : ''}
-                  </label>
-                  <input
-                    type="password"
-                    className="form-input"
-                    value={gstinCheckApiKey}
-                    onChange={(e) => setGstinCheckApiKey(e.target.value)}
-                    placeholder="gstincheck.co.in API Key"
-                  />
-                </div>
-                <div>
-                  <label style={{ fontSize: '0.74rem', fontWeight: 700, display: 'block', marginBottom: '0.2rem' }}>
-                    AppyFlow Key Secret {gspMasks.appyflow ? `(${gspMasks.appyflow})` : ''}
-                  </label>
-                  <input
-                    type="password"
-                    className="form-input"
-                    value={appyflowKey}
-                    onChange={(e) => setAppyflowKey(e.target.value)}
-                    placeholder="appyflow.in key_secret"
-                  />
-                </div>
-              </div>
-
-              <button
-                type="submit"
-                disabled={gspSaving}
-                className="btn btn-secondary"
-                style={{ fontWeight: 700, fontSize: '0.84rem', justifyContent: 'center' }}
-              >
-                <Save size={15} /> {gspSaving ? 'Saving GSTN API Keys...' : 'Save Live GSTN / GSP Keys on Server'}
-              </button>
             </div>
           </form>
         </div>

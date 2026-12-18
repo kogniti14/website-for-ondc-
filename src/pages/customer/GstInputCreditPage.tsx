@@ -16,14 +16,10 @@ import {
   Phone,
   Mail,
   Lock,
-  Copy,
-  Check,
-  RefreshCw,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { storageService } from '../../services/storageService';
 import { companyMasterService } from '../../services/companyMasterService';
-import { gstinVerifyService, GstinVerificationResult } from '../../services/gstinVerifyService';
 import { B2COrder, B2BOrder } from '../../types';
 import { getTelUrl, getWhatsAppUrl, getWhatsAppDisplayNumber } from '../../config/whatsappConfig';
 
@@ -70,38 +66,6 @@ export const GstInputCreditPage: React.FC<GstInputCreditPageProps> = ({
   // Authenticated Orders
   const [userB2BOrders, setUserB2BOrders] = useState<B2BOrder[]>([]);
   const [userB2COrders, setUserB2COrders] = useState<B2COrder[]>([]);
-
-  // Live Seller / Business GSTIN Verifier State
-  const [gstVerifyInput, setGstVerifyInput] = useState('');
-  const [gstVerifyLoading, setGstVerifyLoading] = useState(false);
-  const [gstVerifyResult, setGstVerifyResult] = useState<GstinVerificationResult | null>(null);
-  const [copiedGstin, setCopiedGstin] = useState(false);
-
-  const handleVerifyGstinSubmit = async (e?: React.FormEvent, overrideGstin?: string) => {
-    if (e) e.preventDefault();
-    const target = (overrideGstin ?? gstVerifyInput).replace(/\s+/g, '').toUpperCase();
-    if (overrideGstin) setGstVerifyInput(target);
-    if (!target) {
-      setGstVerifyResult({
-        success: false,
-        valid: false,
-        error: 'Please enter a valid 15-character GSTIN number to verify.',
-      });
-      return;
-    }
-    setGstVerifyLoading(true);
-    const res = await gstinVerifyService.verifyGstin(target);
-    setGstVerifyResult(res);
-    setGstVerifyLoading(false);
-  };
-
-  const handleCopyVerifiedGstin = (val: string) => {
-    try {
-      navigator.clipboard.writeText(val);
-      setCopiedGstin(true);
-      setTimeout(() => setCopiedGstin(false), 2000);
-    } catch {}
-  };
 
   useEffect(() => {
     const unsub = companyMasterService.subscribe((m) => setCompanyMaster(m));
@@ -262,6 +226,8 @@ export const GstInputCreditPage: React.FC<GstInputCreditPageProps> = ({
               letterSpacing: '-0.02em',
               lineHeight: 1.2,
               marginBottom: '1rem',
+              color: '#FFFFFF',
+              textShadow: '0 2px 12px rgba(15, 23, 42, 0.45)',
             }}
           >
             GST Input Tax Credit (ITC) for Businesses
@@ -393,250 +359,6 @@ export const GstInputCreditPage: React.FC<GstInputCreditPageProps> = ({
       </div>
 
       <div className="container" style={{ maxWidth: '1100px', marginTop: '3rem' }}>
-        {/* 2B. Live Seller & Business GSTIN Verification Portal */}
-        <div
-          id="gstin-verifier-portal"
-          style={{
-            background: '#FFFFFF',
-            borderRadius: '18px',
-            padding: '2rem',
-            boxShadow: '0 8px 28px rgba(15, 23, 42, 0.06)',
-            border: '1.5px solid #BFDBFE',
-            marginBottom: '2.75rem',
-          }}
-        >
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: '1rem', marginBottom: '1.25rem' }}>
-            <div>
-              <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem', fontSize: '0.72rem', fontWeight: 800, color: '#0369A1', background: '#E0F2FE', padding: '0.25rem 0.65rem', borderRadius: '999px', textTransform: 'uppercase', marginBottom: '0.5rem' }}>
-                <ShieldCheck size={14} /> Instant Seller &amp; Business GST Verification
-              </div>
-              <h2 style={{ fontSize: '1.4rem', fontWeight: 800, color: '#0F172A', margin: 0 }}>
-                Verify Any Business or Seller GSTIN Number
-              </h2>
-              <p style={{ margin: '0.35rem 0 0', fontSize: '0.88rem', color: '#475569', lineHeight: 1.5 }}>
-                Enter any 15-character Indian GSTIN to verify GSTN Mod-36 checksum validity, State &amp; Code, extracted PAN, Constitution Type, Tax Jurisdiction (CGST+SGST vs IGST), and official registered entity details.
-              </p>
-            </div>
-          </div>
-
-          <form onSubmit={(e) => handleVerifyGstinSubmit(e)} style={{ display: 'flex', gap: '0.75rem', flexWrap: 'wrap', marginBottom: '1rem' }}>
-            <div style={{ position: 'relative', flex: '1 1 280px' }}>
-              <Search size={18} style={{ position: 'absolute', left: '14px', top: '50%', transform: 'translateY(-50%)', color: '#64748B' }} />
-              <input
-                type="text"
-                maxLength={15}
-                value={gstVerifyInput}
-                onChange={(e) => setGstVerifyInput(e.target.value.toUpperCase().replace(/[^0-9A-Z]/g, ''))}
-                placeholder="Enter 15-digit GSTIN (e.g. 09AALCK4750F1ZC)"
-                style={{
-                  width: '100%',
-                  padding: '0.8rem 1rem 0.8rem 2.75rem',
-                  borderRadius: '10px',
-                  border: '1.5px solid #93C5FD',
-                  fontSize: '0.98rem',
-                  fontFamily: 'monospace',
-                  fontWeight: 700,
-                  letterSpacing: '0.06em',
-                  textTransform: 'uppercase',
-                  outline: 'none',
-                  background: '#F8FAFC',
-                }}
-              />
-            </div>
-            <button
-              type="submit"
-              disabled={gstVerifyLoading}
-              className="btn btn-primary"
-              style={{
-                borderRadius: '10px',
-                padding: '0.8rem 1.65rem',
-                fontWeight: 700,
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '0.45rem',
-                background: 'linear-gradient(135deg, #0284C7 0%, #1D4ED8 100%)',
-                border: 'none',
-              }}
-            >
-              <RefreshCw size={16} className={gstVerifyLoading ? 'animate-spin' : ''} />
-              {gstVerifyLoading ? 'Verifying GSTIN...' : 'Verify GSTIN Details'}
-            </button>
-          </form>
-
-          {/* Quick-Verify Seller Sample Pills */}
-          <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap', marginBottom: gstVerifyResult ? '1.35rem' : 0 }}>
-            <span style={{ fontSize: '0.78rem', color: '#64748B', fontWeight: 600 }}>Quick Verify Official Seller:</span>
-            <button
-              type="button"
-              onClick={() => handleVerifyGstinSubmit(undefined, '09AALCK4750F1ZC')}
-              style={{ fontSize: '0.76rem', fontWeight: 700, padding: '0.25rem 0.65rem', borderRadius: '6px', border: '1px solid #CBD5E1', background: '#F8FAFC', color: '#0F172A', cursor: 'pointer', fontFamily: 'monospace' }}
-            >
-              09AALCK4750F1ZC (Kogniti Minds UP)
-            </button>
-            <button
-              type="button"
-              onClick={() => handleVerifyGstinSubmit(undefined, '10AALCK4750F1ZT')}
-              style={{ fontSize: '0.76rem', fontWeight: 700, padding: '0.25rem 0.65rem', borderRadius: '6px', border: '1px solid #CBD5E1', background: '#F8FAFC', color: '#0F172A', cursor: 'pointer', fontFamily: 'monospace' }}
-            >
-              10AALCK4750F1ZT (Kogniti Minds Bihar)
-            </button>
-          </div>
-
-          {gstVerifyResult && (
-            <div
-              style={{
-                borderRadius: '14px',
-                padding: '1.35rem',
-                background: gstVerifyResult.valid ? '#F0FDF4' : '#FEF2F2',
-                border: `1.5px solid ${gstVerifyResult.valid ? '#86EFAC' : '#FECACA'}`,
-              }}
-            >
-              {!gstVerifyResult.valid ? (
-                <div style={{ display: 'flex', alignItems: 'flex-start', gap: '0.75rem', color: '#991B1B' }}>
-                  <AlertTriangle size={22} style={{ flexShrink: 0, marginTop: '2px' }} />
-                  <div>
-                    <div style={{ fontWeight: 800, fontSize: '1rem' }}>GSTIN Verification Failed</div>
-                    <div style={{ fontSize: '0.86rem', marginTop: '0.25rem' }}>{gstVerifyResult.error}</div>
-                  </div>
-                </div>
-              ) : (
-                <div>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.75rem', paddingBottom: '1rem', borderBottom: '1px solid #BBF7D0', marginBottom: '1rem' }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', flexWrap: 'wrap' }}>
-                      <CheckCircle2 size={22} color="#15803D" />
-                      <div>
-                        <div style={{ fontWeight: 800, fontSize: '1.08rem', color: '#065F46' }}>
-                          {gstVerifyResult.legalName || 'GSTIN Validated & Checksum Verified'}
-                        </div>
-                        <div style={{ fontSize: '0.76rem', color: '#047857', fontWeight: 600 }}>
-                          {gstVerifyResult.sourceLabel}
-                        </div>
-                      </div>
-                    </div>
-
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
-                      <span style={{ background: '#166534', color: '#FFFFFF', fontSize: '0.72rem', fontWeight: 800, padding: '0.25rem 0.65rem', borderRadius: '999px' }}>
-                        {gstVerifyResult.status || 'Active / Valid'}
-                      </span>
-                      {gstVerifyResult.gstin && (
-                        <button
-                          type="button"
-                          onClick={() => handleCopyVerifiedGstin(gstVerifyResult.gstin!)}
-                          style={{ display: 'inline-flex', alignItems: 'center', gap: '0.3rem', padding: '0.28rem 0.65rem', borderRadius: '6px', border: '1px solid #86EFAC', background: '#FFFFFF', color: '#065F46', fontSize: '0.75rem', fontWeight: 700, cursor: 'pointer' }}
-                        >
-                          {copiedGstin ? <Check size={13} /> : <Copy size={13} />}
-                          {copiedGstin ? 'Copied' : 'Copy GSTIN'}
-                        </button>
-                      )}
-                    </div>
-                  </div>
-
-                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', gap: '0.85rem' }}>
-                    <div style={{ background: '#FFFFFF', padding: '0.75rem 0.9rem', borderRadius: '10px', border: '1px solid #DCFCE7' }}>
-                      <div style={{ fontSize: '0.7rem', color: '#64748B', fontWeight: 700, textTransform: 'uppercase' }}>GSTIN Number</div>
-                      <div style={{ fontWeight: 800, fontFamily: 'monospace', fontSize: '0.95rem', color: '#0F172A' }}>{gstVerifyResult.gstin}</div>
-                    </div>
-                    <div style={{ background: '#FFFFFF', padding: '0.75rem 0.9rem', borderRadius: '10px', border: '1px solid #DCFCE7' }}>
-                      <div style={{ fontSize: '0.7rem', color: '#64748B', fontWeight: 700, textTransform: 'uppercase' }}>Legal Name of Business</div>
-                      <div style={{ fontWeight: 700, fontSize: '0.88rem', color: '#0F172A' }}>
-                        {gstVerifyResult.legalName || 'Connect Live GSTN API / Verify on Govt Portal'}
-                      </div>
-                    </div>
-                    <div style={{ background: '#FFFFFF', padding: '0.75rem 0.9rem', borderRadius: '10px', border: '1px solid #DCFCE7' }}>
-                      <div style={{ fontSize: '0.7rem', color: '#64748B', fontWeight: 700, textTransform: 'uppercase' }}>Trade / Brand Name</div>
-                      <div style={{ fontWeight: 700, fontSize: '0.88rem', color: '#0F172A' }}>
-                        {gstVerifyResult.tradeName || gstVerifyResult.legalName || 'Available via Live GSTN / API Setu'}
-                      </div>
-                    </div>
-                    <div style={{ background: '#FFFFFF', padding: '0.75rem 0.9rem', borderRadius: '10px', border: '1px solid #DCFCE7' }}>
-                      <div style={{ fontSize: '0.7rem', color: '#64748B', fontWeight: 700, textTransform: 'uppercase' }}>Authorised Signatory / Promoters</div>
-                      <div style={{ fontWeight: 700, fontSize: '0.86rem', color: '#0F172A' }}>
-                        {gstVerifyResult.authorisedSignatory || 'Requires Live GSTN / API Setu Lookup'}
-                      </div>
-                    </div>
-                    <div style={{ background: '#FFFFFF', padding: '0.75rem 0.9rem', borderRadius: '10px', border: '1px solid #DCFCE7' }}>
-                      <div style={{ fontSize: '0.7rem', color: '#64748B', fontWeight: 700, textTransform: 'uppercase' }}>GSTIN / UIN Status</div>
-                      <div style={{ fontWeight: 800, fontSize: '0.88rem', color: (gstVerifyResult.status || '').toLowerCase().includes('cancel') || (gstVerifyResult.status || '').toLowerCase().includes('suspend') ? '#DC2626' : '#15803D' }}>
-                        {gstVerifyResult.status}
-                      </div>
-                    </div>
-                    <div style={{ background: '#FFFFFF', padding: '0.75rem 0.9rem', borderRadius: '10px', border: '1px solid #DCFCE7' }}>
-                      <div style={{ fontSize: '0.7rem', color: '#64748B', fontWeight: 700, textTransform: 'uppercase' }}>State &amp; Code</div>
-                      <div style={{ fontWeight: 700, fontSize: '0.9rem', color: '#0F172A' }}>{gstVerifyResult.stateName} ({gstVerifyResult.stateCode})</div>
-                    </div>
-                    <div style={{ background: '#FFFFFF', padding: '0.75rem 0.9rem', borderRadius: '10px', border: '1px solid #DCFCE7' }}>
-                      <div style={{ fontSize: '0.7rem', color: '#64748B', fontWeight: 700, textTransform: 'uppercase' }}>PAN Number</div>
-                      <div style={{ fontWeight: 800, fontFamily: 'monospace', fontSize: '0.95rem', color: '#0F172A' }}>{gstVerifyResult.pan}</div>
-                    </div>
-                    <div style={{ background: '#FFFFFF', padding: '0.75rem 0.9rem', borderRadius: '10px', border: '1px solid #DCFCE7' }}>
-                      <div style={{ fontSize: '0.7rem', color: '#64748B', fontWeight: 700, textTransform: 'uppercase' }}>Constitution / Type</div>
-                      <div style={{ fontWeight: 700, fontSize: '0.88rem', color: '#0F172A' }}>{gstVerifyResult.constitution}</div>
-                    </div>
-                    <div style={{ background: '#FFFFFF', padding: '0.75rem 0.9rem', borderRadius: '10px', border: '1px solid #DCFCE7' }}>
-                      <div style={{ fontSize: '0.7rem', color: '#64748B', fontWeight: 700, textTransform: 'uppercase' }}>Supply Tax Mode</div>
-                      <div style={{ fontWeight: 700, fontSize: '0.86rem', color: '#0369A1' }}>{gstVerifyResult.taxTreatmentVsKogniti}</div>
-                    </div>
-                    {gstVerifyResult.cin && (
-                      <div style={{ background: '#FFFFFF', padding: '0.75rem 0.9rem', borderRadius: '10px', border: '1px solid #DCFCE7' }}>
-                        <div style={{ fontSize: '0.7rem', color: '#64748B', fontWeight: 700, textTransform: 'uppercase' }}>Corporate CIN</div>
-                        <div style={{ fontWeight: 700, fontFamily: 'monospace', fontSize: '0.86rem', color: '#0F172A' }}>{gstVerifyResult.cin}</div>
-                      </div>
-                    )}
-                    {gstVerifyResult.registrationDate && (
-                      <div style={{ background: '#FFFFFF', padding: '0.75rem 0.9rem', borderRadius: '10px', border: '1px solid #DCFCE7' }}>
-                        <div style={{ fontSize: '0.7rem', color: '#64748B', fontWeight: 700, textTransform: 'uppercase' }}>Registration Date</div>
-                        <div style={{ fontWeight: 700, fontSize: '0.88rem', color: '#0F172A' }}>{gstVerifyResult.registrationDate}</div>
-                      </div>
-                    )}
-                    {gstVerifyResult.centerJurisdiction && (
-                      <div style={{ background: '#FFFFFF', padding: '0.75rem 0.9rem', borderRadius: '10px', border: '1px solid #DCFCE7' }}>
-                        <div style={{ fontSize: '0.7rem', color: '#64748B', fontWeight: 700, textTransform: 'uppercase' }}>Centre Jurisdiction</div>
-                        <div style={{ fontWeight: 700, fontSize: '0.84rem', color: '#0F172A' }}>{gstVerifyResult.centerJurisdiction}</div>
-                      </div>
-                    )}
-                    {gstVerifyResult.stateJurisdiction && (
-                      <div style={{ background: '#FFFFFF', padding: '0.75rem 0.9rem', borderRadius: '10px', border: '1px solid #DCFCE7' }}>
-                        <div style={{ fontSize: '0.7rem', color: '#64748B', fontWeight: 700, textTransform: 'uppercase' }}>State Jurisdiction</div>
-                        <div style={{ fontWeight: 700, fontSize: '0.84rem', color: '#0F172A' }}>{gstVerifyResult.stateJurisdiction}</div>
-                      </div>
-                    )}
-                  </div>
-
-                  <div style={{ marginTop: '0.85rem', background: '#FFFFFF', padding: '0.75rem 0.9rem', borderRadius: '10px', border: '1px solid #DCFCE7', fontSize: '0.84rem', color: '#334155' }}>
-                    <strong>Principal Place of Business (Address):</strong>{' '}
-                    {gstVerifyResult.address || 'Not available locally — connect API Setu / GSP key in Admin Company Master or verify on Official Govt GST Portal.'}
-                  </div>
-
-                  {Array.isArray(gstVerifyResult.businessNature) && gstVerifyResult.businessNature.length > 0 && (
-                    <div style={{ marginTop: '0.65rem', display: 'flex', gap: '0.4rem', flexWrap: 'wrap', alignItems: 'center' }}>
-                      <span style={{ fontSize: '0.76rem', fontWeight: 700, color: '#065F46' }}>Nature of Business:</span>
-                      {gstVerifyResult.businessNature.map((n, i) => (
-                        <span key={i} style={{ fontSize: '0.72rem', fontWeight: 700, background: '#DCFCE7', color: '#166534', padding: '0.15rem 0.5rem', borderRadius: '6px' }}>{n}</span>
-                      ))}
-                    </div>
-                  )}
-
-                  <div style={{ marginTop: '1rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.75rem' }}>
-                    <span style={{ fontSize: '0.78rem', color: '#047857' }}>
-                      {gstVerifyResult.source === 'gstn_structural_verified' && !gstVerifyResult.gspConfigured
-                        ? 'Structure, State Code, PAN & Mod-36 check digit verified. You can also cross-check filing returns on the Official GST Portal.'
-                        : 'Eligible for B2B Section 16 Input Tax Credit with valid Tax Invoice & GSTR-2B reflection.'}
-                    </span>
-                    <a
-                      href="https://services.gst.gov.in/services/searchtp"
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem', fontSize: '0.78rem', fontWeight: 700, color: '#0369A1', textDecoration: 'underline' }}
-                    >
-                      Verify on Official Govt GST Portal <ExternalLink size={13} />
-                    </a>
-                  </div>
-                </div>
-              )}
-            </div>
-          )}
-        </div>
-
         {/* 3. Two Column Section: Interactive GST Calculator & ITC Checklist */}
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 280px), 1fr))', gap: '2rem', marginBottom: '3rem' }}>
           {/* Card A: Interactive GST & ITC Savings Calculator */}

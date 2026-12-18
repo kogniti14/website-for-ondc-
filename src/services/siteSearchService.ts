@@ -160,13 +160,13 @@ const STATIC_SITE_SECTIONS: SiteSearchItem[] = [
   },
   {
     id: 'sec_gst',
-    title: 'GSTIN Verifier & Input Tax Credit Portal',
-    subtitle: 'Verify any seller or business GSTIN details, State, PAN, Constitution & ITC eligibility',
+    title: 'GST Input Credit & Billing Benefits',
+    subtitle: 'Claim 100% B2B GST Input Tax Credit (ITC), check HSN slabs & download tax invoices',
     categoryLabel: 'Tax & Compliance',
     type: 'section',
     path: AppRoutes.gstInputCredit(),
-    keywords: 'gst gstin verify verification seller business check number input tax credit itc hsn tax invoice billing',
-    badgeText: 'GST Verify',
+    keywords: 'gst itc input tax credit hsn tax invoice billing claim b2b',
+    badgeText: 'GST / ITC',
   },
   {
     id: 'sec_certifications',
