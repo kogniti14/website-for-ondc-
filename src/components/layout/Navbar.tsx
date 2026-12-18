@@ -9,7 +9,6 @@ import {
   ChevronDown,
   LogOut,
   Package,
-  Sparkles,
   ShieldCheck,
   Building2,
   Truck,
@@ -614,20 +613,7 @@ export const Navbar: React.FC<NavbarProps> = ({
               <span>Shop Now</span>
             </button>
 
-            {/* 4. Deals */}
-            <button
-              type="button"
-              id="nav-deals"
-              onClick={() => handleNavClick('deals', '/deals')}
-              className={`km-nav-item km-nav-item-deals ${activeTab === 'deals' ? 'active' : ''}`}
-              title="Exclusive Deals & Offers"
-            >
-              <Sparkles size={14} />
-              <span>Deals</span>
-              <span className="km-badge-deals">Offers</span>
-            </button>
-
-            {/* 4b. E-Books | Digital Publications */}
+            {/* 4. E-Books | Digital Publications */}
             <button
               type="button"
               id="nav-ebooks"
@@ -816,18 +802,7 @@ export const Navbar: React.FC<NavbarProps> = ({
             </span>
           </button>
 
-          {/* 4. Deals */}
-          <button
-            onClick={() => handleNavClick('deals', '/deals')}
-            className={`km-mobile-nav-item ${activeTab === 'deals' ? 'active' : ''}`}
-          >
-            <span className="flex items-center gap-2 text-amber-600 font-semibold">
-              <Sparkles size={16} /> Deals
-            </span>
-            <span className="km-badge-deals">Offers</span>
-          </button>
-
-          {/* 4b. E-Books | Digital Publications */}
+          {/* 4. E-Books | Digital Publications */}
           <button
             onClick={() => handleNavClick('ebooks', '/ebooks')}
             className={`km-mobile-nav-item ${
