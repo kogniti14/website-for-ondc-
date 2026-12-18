@@ -153,11 +153,9 @@ export const B2BRFQPage: React.FC<B2BRFQPageProps> = ({
               </button>
               <button
                 onClick={() => setSubmittedRfq(null)}
-                className="btn btn-outline"
+                className="btn btn-outline-darkbg"
                 style={{
                   borderRadius: 'var(--radius-full)',
-                  color: '#FFFFFF',
-                  borderColor: 'rgba(255, 255, 255, 0.3)',
                 }}
               >
                 Submit Another Inquiry
@@ -608,8 +606,8 @@ export const B2BRFQPage: React.FC<B2BRFQPageProps> = ({
                 <button
                   type="button"
                   onClick={() => setShowB2BAuthPopup(false)}
-                  className="btn btn-outline"
-                  style={{ width: '100%', color: '#94A3B8', borderColor: 'rgba(255, 255, 255, 0.2)' }}
+                  className="btn btn-outline-darkbg"
+                  style={{ width: '100%' }}
                 >
                   Cancel
                 </button>

@@ -723,15 +723,17 @@ export const B2BDashboardPage: React.FC<B2BDashboardPageProps> = ({
                           <div className="flex items-center gap-2">
                             <button
                               onClick={() => setSelectedFormalQuotation(q)}
-                              className="btn btn-outline-b2b btn-sm"
+                              className="btn btn-sm"
                               style={{
                                 display: 'flex',
                                 alignItems: 'center',
                                 gap: '0.35rem',
                                 fontSize: '0.75rem',
-                                borderColor: 'rgba(56, 189, 248, 0.4)',
-                                color: '#38BDF8',
-                                padding: '0.25rem 0.6rem',
+                                background: 'rgba(14, 165, 233, 0.16)',
+                                border: '1px solid rgba(56, 189, 248, 0.5)',
+                                color: '#7DD3FC',
+                                fontWeight: 700,
+                                padding: '0.25rem 0.65rem',
                               }}
                               title="View & Print Official Corporate Quotation (PDF)"
                             >
@@ -968,8 +970,8 @@ export const B2BDashboardPage: React.FC<B2BDashboardPageProps> = ({
                                     setRevisionModalQuote(q);
                                     setTargetCounterPrice(String(q.targetUnitPrice || ''));
                                   }}
-                                  className="btn btn-outline-b2b btn-sm"
-                                  style={{ borderColor: 'rgba(168, 85, 247, 0.5)', color: '#C084FC', display: 'flex', alignItems: 'center', gap: '0.4rem', fontWeight: 700 }}
+                                  className="btn btn-sm"
+                                  style={{ background: 'rgba(168, 85, 247, 0.18)', border: '1px solid rgba(192, 132, 252, 0.55)', color: '#E9D5FF', display: 'flex', alignItems: 'center', gap: '0.4rem', fontWeight: 700 }}
                                 >
                                   <RefreshCw size={14} /> Request Counter-Revision
                                 </button>
@@ -1028,8 +1030,8 @@ export const B2BDashboardPage: React.FC<B2BDashboardPageProps> = ({
                                 </div>
                                 <button
                                   onClick={() => setActiveTab('orders')}
-                                  className="btn btn-outline-b2b btn-sm"
-                                  style={{ fontSize: '0.75rem', padding: '0.3rem 0.6rem', color: '#34D399', borderColor: '#34D399' }}
+                                  className="btn btn-sm"
+                                  style={{ fontSize: '0.75rem', padding: '0.35rem 0.7rem', background: 'rgba(16, 185, 129, 0.18)', color: '#6EE7B7', border: '1px solid rgba(52, 211, 153, 0.5)', fontWeight: 700 }}
                                 >
                                   View Order & Tax Invoice →
                                 </button>
@@ -1116,8 +1118,8 @@ export const B2BDashboardPage: React.FC<B2BDashboardPageProps> = ({
                                     setRevisionModalQuote(q);
                                     setTargetCounterPrice(String(q.targetUnitPrice || ''));
                                   }}
-                                  className="btn btn-outline-b2b btn-sm"
-                                  style={{ borderColor: 'rgba(168, 85, 247, 0.5)', color: '#C084FC', display: 'flex', alignItems: 'center', gap: '0.35rem' }}
+                                  className="btn btn-sm"
+                                  style={{ background: 'rgba(168, 85, 247, 0.18)', border: '1px solid rgba(192, 132, 252, 0.55)', color: '#E9D5FF', display: 'flex', alignItems: 'center', gap: '0.35rem', fontWeight: 700 }}
                                 >
                                   <RefreshCw size={14} /> Request Revision
                                 </button>
@@ -1433,10 +1435,11 @@ export const B2BDashboardPage: React.FC<B2BDashboardPageProps> = ({
                             ) : (
                               <button
                                 onClick={() => setSelectedB2bInvoice(ord)}
-                                className="btn btn-outline-b2b btn-sm"
+                                className="btn btn-sm"
                                 style={{
-                                  color: '#38BDF8',
-                                  borderColor: 'rgba(56, 189, 248, 0.4)',
+                                  background: 'rgba(14, 165, 233, 0.16)',
+                                  color: '#7DD3FC',
+                                  border: '1px solid rgba(56, 189, 248, 0.5)',
                                   display: 'flex',
                                   alignItems: 'center',
                                   gap: '0.4rem',
@@ -1875,7 +1878,7 @@ export const B2BDashboardPage: React.FC<B2BDashboardPageProps> = ({
                     setRevisionNotes('');
                     setTargetCounterPrice('');
                   }}
-                  className="btn btn-outline-b2b btn-sm"
+                  className="btn btn-outline-darkbg btn-sm"
                 >
                   Cancel
                 </button>

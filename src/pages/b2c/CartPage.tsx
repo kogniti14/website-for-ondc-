@@ -106,8 +106,8 @@ export const CartPage: React.FC<CartPageProps> = ({
         <div>
           <button
             onClick={() => setActiveTab('products')}
-            className="flex items-center gap-1 text-slate-500 hover:text-slate-900"
-            style={{ fontSize: '0.82rem', marginBottom: '0.5rem', fontWeight: 600 }}
+            className="btn btn-outline btn-sm"
+            style={{ fontSize: '0.82rem', marginBottom: '0.6rem', fontWeight: 700, padding: '0.35rem 0.75rem' }}
           >
             <ArrowLeft size={14} /> Back to Catalog
           </button>
@@ -120,8 +120,8 @@ export const CartPage: React.FC<CartPageProps> = ({
         {b2cCart.length > 0 && (
           <button
             onClick={clearB2CCart}
-            className="text-rose-600 hover:text-rose-700"
-            style={{ fontSize: '0.82rem', fontWeight: 600, display: 'flex', alignItems: 'center', gap: '0.3rem' }}
+            className="btn btn-sm"
+            style={{ background: '#FFF1F2', color: '#BE123C', border: '1px solid #FECDD3', fontSize: '0.82rem', fontWeight: 700 }}
           >
             <Trash2 size={14} /> Clear Cart
           </button>

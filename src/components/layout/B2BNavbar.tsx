@@ -399,8 +399,8 @@ export const B2BNavbar: React.FC<B2BNavbarProps> = ({
                     window.history.pushState(null, '', '/business-login');
                     openB2BAuthModal('login');
                   }}
-                  className="btn btn-outline btn-sm"
-                  style={{ color: '#FCD34D', borderColor: 'rgba(252, 211, 77, 0.4)', borderRadius: 'var(--radius-full)', padding: '0.4rem 0.8rem' }}
+                  className="btn btn-sm"
+                  style={{ background: 'rgba(245, 158, 11, 0.16)', color: '#FDE68A', border: '1.5px solid rgba(252, 211, 77, 0.6)', borderRadius: 'var(--radius-full)', padding: '0.4rem 0.85rem', fontWeight: 700 }}
                 >
                   <UserCheck size={14} /> <span><span className="hide-on-mobile">Business </span>Login</span>
                 </button>
@@ -713,8 +713,8 @@ export const B2BNavbar: React.FC<B2BNavbarProps> = ({
                 logout();
                 setMobileMenuOpen(false);
               }}
-              className="btn btn-outline"
-              style={{ color: '#F87171', borderColor: 'rgba(248, 113, 113, 0.3)', justifyContent: 'flex-start' }}
+              className="btn"
+              style={{ background: 'rgba(239, 68, 68, 0.16)', color: '#FCA5A5', border: '1px solid rgba(248, 113, 113, 0.5)', justifyContent: 'flex-start' }}
             >
               <LogOut size={16} /> Sign Out ({b2bBusiness.companyName})
             </button>
@@ -726,8 +726,8 @@ export const B2BNavbar: React.FC<B2BNavbarProps> = ({
                   openB2BAuthModal('login');
                   setMobileMenuOpen(false);
                 }}
-                className="btn btn-outline btn-sm"
-                style={{ flex: 1, color: '#FCD34D', borderColor: 'rgba(252, 211, 77, 0.4)', justifyContent: 'center' }}
+                className="btn btn-sm"
+                style={{ flex: 1, background: 'rgba(245, 158, 11, 0.16)', color: '#FDE68A', border: '1.5px solid rgba(252, 211, 77, 0.6)', justifyContent: 'center', fontWeight: 700 }}
               >
                 <UserCheck size={15} /> Business Login
               </button>

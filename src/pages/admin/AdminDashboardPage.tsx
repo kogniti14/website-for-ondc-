@@ -2628,8 +2628,7 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
 
             <button
               onClick={onExitAdmin}
-              className="btn btn-outline-b2b btn-sm"
-              style={{ color: '#FFFFFF', borderColor: 'rgba(255, 255, 255, 0.3)' }}
+              className="btn btn-outline-darkbg btn-sm"
             >
               Exit to Store
             </button>

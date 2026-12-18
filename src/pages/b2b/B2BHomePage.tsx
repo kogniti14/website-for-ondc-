@@ -146,12 +146,9 @@ export const B2BHomePage: React.FC<B2BHomePageProps> = ({
                   </button>
                   <button
                     onClick={openB2BAuthModal}
-                    className="btn btn-outline"
+                    className="btn btn-outline-darkbg"
                     style={{
                       borderRadius: 'var(--radius-full)',
-                      color: '#FFFFFF',
-                      borderColor: 'rgba(255, 255, 255, 0.3)',
-                      background: 'transparent',
                       padding: '0.85rem 1.75rem',
                     }}
                   >
@@ -480,11 +477,8 @@ export const B2BHomePage: React.FC<B2BHomePageProps> = ({
 
             <button
               onClick={() => setB2bTab('catalog')}
-              className="btn btn-outline-b2b hide-on-mobile"
+              className="btn btn-outline-darkbg hide-on-mobile"
               style={{
-                color: '#FFFFFF',
-                borderColor: 'rgba(255, 255, 255, 0.25)',
-                background: 'rgba(255, 255, 255, 0.05)',
                 borderRadius: 'var(--radius-full)',
               }}
             >
@@ -746,12 +740,10 @@ export const B2BHomePage: React.FC<B2BHomePageProps> = ({
 
               <button
                 onClick={() => setB2bTab('certifications')}
-                className="btn btn-outline"
+                className="btn btn-outline-darkbg"
                 style={{
                   borderRadius: '9999px',
                   fontWeight: 700,
-                  borderColor: 'rgba(255, 255, 255, 0.2)',
-                  color: '#FFFFFF',
                 }}
               >
                 View All Certifications <ArrowRight size={16} />
@@ -943,12 +935,10 @@ export const B2BHomePage: React.FC<B2BHomePageProps> = ({
 
               <button
                 onClick={() => setB2bTab('stories')}
-                className="btn btn-outline"
+                className="btn btn-outline-darkbg"
                 style={{
                   borderRadius: '9999px',
                   fontWeight: 700,
-                  borderColor: 'rgba(255, 255, 255, 0.2)',
-                  color: '#FFFFFF',
                 }}
               >
                 View All Case Studies <ArrowRight size={16} />

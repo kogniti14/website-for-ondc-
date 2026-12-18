@@ -1011,12 +1011,9 @@ export const HomePage: React.FC<HomePageProps> = ({
                 </button>
                 <button
                   onClick={openB2BAuthModal}
-                  className="btn btn-outline"
+                  className="btn btn-outline-darkbg"
                   style={{
                     borderRadius: 'var(--radius-full)',
-                    color: '#FFFFFF',
-                    borderColor: 'rgba(255, 255, 255, 0.3)',
-                    background: 'transparent',
                     padding: '0.85rem 1.75rem',
                   }}
                 >

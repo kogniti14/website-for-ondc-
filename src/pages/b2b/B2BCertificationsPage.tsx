@@ -517,12 +517,13 @@ export const B2BCertificationsPage: React.FC<B2BCertificationsPageProps> = ({
                     >
                       <button
                         onClick={() => onOpenCertificate(cert)}
-                        className="btn btn-outline btn-sm"
+                        className="btn btn-sm"
                         style={{
                           fontSize: '0.8rem',
                           fontWeight: 700,
-                          color: '#34D399',
-                          borderColor: 'rgba(52, 211, 153, 0.3)',
+                          background: 'rgba(16, 185, 129, 0.16)',
+                          color: '#6EE7B7',
+                          border: '1px solid rgba(52, 211, 153, 0.5)',
                           flex: '1',
                           justifyContent: 'center',
                         }}

@@ -1111,8 +1111,8 @@ export const B2BAuthModal: React.FC<B2BAuthModalProps> = ({ onClose, onSuccess, 
                   setError(null);
                   setForgotOtpSent(false);
                 }}
-                className="btn btn-sm btn-outline-b2b"
-                style={{ padding: '0.3rem 0.6rem', display: 'flex', alignItems: 'center', gap: '0.25rem', color: '#FFF' }}
+                className="btn btn-sm btn-outline-darkbg"
+                style={{ padding: '0.35rem 0.7rem', display: 'flex', alignItems: 'center', gap: '0.25rem' }}
               >
                 <ArrowLeft size={14} /> Back to B2B Sign In
               </button>
@@ -1197,7 +1197,7 @@ export const B2BAuthModal: React.FC<B2BAuthModalProps> = ({ onClose, onSuccess, 
                     type="button"
                     onClick={handleSendB2BFirebaseReset}
                     disabled={loading}
-                    className="btn btn-sm btn-outline-b2b"
+                    className="btn btn-sm btn-outline-darkbg"
                     style={{
                       width: '100%',
                       marginTop: '0.5rem',
@@ -1205,8 +1205,6 @@ export const B2BAuthModal: React.FC<B2BAuthModalProps> = ({ onClose, onSuccess, 
                       alignItems: 'center',
                       justifyContent: 'center',
                       gap: '0.4rem',
-                      color: '#FFFFFF',
-                      borderColor: 'rgba(255, 255, 255, 0.25)',
                     }}
                   >
                     <KeyRound size={14} /> Send Official Firebase Reset Link
@@ -1619,15 +1617,17 @@ export const B2BAuthModal: React.FC<B2BAuthModalProps> = ({ onClose, onSuccess, 
                                 <button
                                   type="button"
                                   onClick={() => setPreviewDoc(doc)}
-                                  className="btn btn-sm btn-outline-b2b"
+                                  className="btn btn-sm"
                                   style={{
                                     fontSize: '0.72rem',
-                                    padding: '0.3rem 0.55rem',
+                                    padding: '0.32rem 0.6rem',
                                     display: 'flex',
                                     alignItems: 'center',
                                     gap: '0.3rem',
-                                    color: '#38BDF8',
-                                    borderColor: 'rgba(56, 189, 248, 0.3)',
+                                    background: 'rgba(14, 165, 233, 0.18)',
+                                    color: '#7DD3FC',
+                                    border: '1px solid rgba(56, 189, 248, 0.5)',
+                                    fontWeight: 700,
                                   }}
                                 >
                                   <Eye size={13} /> View
@@ -1637,14 +1637,13 @@ export const B2BAuthModal: React.FC<B2BAuthModalProps> = ({ onClose, onSuccess, 
                                   download={doc.originalFilename}
                                   target="_blank"
                                   rel="noopener noreferrer"
-                                  className="btn btn-sm btn-outline-b2b"
+                                  className="btn btn-sm btn-outline-darkbg"
                                   style={{
                                     fontSize: '0.72rem',
-                                    padding: '0.3rem 0.55rem',
+                                    padding: '0.32rem 0.6rem',
                                     display: 'flex',
                                     alignItems: 'center',
                                     gap: '0.3rem',
-                                    color: '#FFFFFF',
                                   }}
                                 >
                                   <Download size={13} /> Download
@@ -1841,8 +1840,8 @@ export const B2BAuthModal: React.FC<B2BAuthModalProps> = ({ onClose, onSuccess, 
                 <button
                   type="button"
                   onClick={() => setRegOtpSent(false)}
-                  className="btn btn-outline-b2b btn-sm"
-                  style={{ width: '100%', marginTop: '0.65rem', color: '#FFF' }}
+                  className="btn btn-outline-darkbg btn-sm"
+                  style={{ width: '100%', marginTop: '0.65rem' }}
                 >
                   ← Edit Entity Details
                 </button>
@@ -1948,8 +1947,8 @@ export const B2BAuthModal: React.FC<B2BAuthModalProps> = ({ onClose, onSuccess, 
                   download={previewDoc.originalFilename}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="btn btn-sm btn-outline-b2b"
-                  style={{ color: '#FFF', display: 'flex', alignItems: 'center', gap: '0.35rem', fontSize: '0.75rem' }}
+                  className="btn btn-sm btn-outline-darkbg"
+                  style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', fontSize: '0.75rem' }}
                 >
                   <Download size={13} /> Download
                 </a>

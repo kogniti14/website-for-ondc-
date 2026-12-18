@@ -279,15 +279,12 @@ export const GstInputCreditPage: React.FC<GstInputCreditPageProps> = ({
             </button>
             <button
               onClick={() => setActiveTab('rfq')}
-              className="btn btn-secondary"
+              className="btn btn-outline-darkbg"
               style={{
                 borderRadius: '9999px',
                 padding: '0.75rem 1.75rem',
                 fontSize: '0.95rem',
                 fontWeight: 700,
-                background: 'rgba(255, 255, 255, 0.1)',
-                color: '#FFFFFF',
-                border: '1px solid rgba(255, 255, 255, 0.25)',
               }}
             >
               Request Institutional Quote (RFQ)

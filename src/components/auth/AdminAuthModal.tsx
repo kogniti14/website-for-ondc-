@@ -688,8 +688,8 @@ export const AdminAuthModal: React.FC<AdminAuthModalProps> = ({
                     setMode('login');
                     setErrorMsg(null);
                   }}
-                  className="btn btn-sm btn-outline-b2b"
-                  style={{ padding: '0.3rem 0.6rem', display: 'flex', alignItems: 'center', gap: '0.25rem', color: '#FFF' }}
+                  className="btn btn-sm btn-outline-darkbg"
+                  style={{ padding: '0.35rem 0.7rem', display: 'flex', alignItems: 'center', gap: '0.25rem' }}
                 >
                   <ArrowLeft size={14} /> Back to Admin Sign In
                 </button>
@@ -784,15 +784,13 @@ export const AdminAuthModal: React.FC<AdminAuthModalProps> = ({
                       type="button"
                       onClick={handleSendAdminFirebaseReset}
                       disabled={loading}
-                      className="btn btn-sm btn-outline-b2b"
+                      className="btn btn-sm btn-outline-darkbg"
                       style={{
                         width: '100%',
                         display: 'flex',
                         alignItems: 'center',
                         justifyContent: 'center',
                         gap: '0.4rem',
-                        color: '#FFFFFF',
-                        borderColor: 'rgba(255, 255, 255, 0.25)',
                       }}
                     >
                       <KeyRound size={14} /> Send Official Firebase Reset Link

@@ -227,8 +227,8 @@ export const B2BSuccessStoriesPage: React.FC<B2BSuccessStoriesPageProps> = ({
                 setSelectedCategory('All');
                 setSearchQuery('');
               }}
-              className="btn btn-outline btn-sm"
-              style={{ color: '#FBBF24', borderColor: '#FBBF24', borderRadius: '9999px' }}
+              className="btn btn-sm"
+              style={{ background: 'rgba(245, 158, 11, 0.18)', color: '#FDE68A', border: '1px solid #F59E0B', borderRadius: '9999px', fontWeight: 700 }}
             >
               Reset Filters
             </button>
