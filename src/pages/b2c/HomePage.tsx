@@ -13,6 +13,8 @@ import {
   Headphones,
   FileText,
   Building2,
+  ChevronLeft,
+  ChevronRight,
 } from 'lucide-react';
 import { Product, Category, GalleryStory, CompanyCertification, SiteMedia } from '../../types';
 import { storageService } from '../../services/storageService';
@@ -34,6 +36,8 @@ interface HomePageProps {
 }
 
 export const HomePage: React.FC<HomePageProps> = ({
+  products = [],
+  onOpenProduct,
   setActiveTab,
   openB2BAuthModal,
   onNavigateToShop,
@@ -41,6 +45,42 @@ export const HomePage: React.FC<HomePageProps> = ({
   const [deliveredUnits, setDeliveredUnits] = useState<number>(() => storageService.getDeliveredUnitsCount());
   const [storeRating, setStoreRating] = useState<number>(() => storageService.getConsumerB2BRating().rating);
   const [siteMedia, setSiteMedia] = useState<SiteMedia>(() => storageService.getSiteMedia());
+  const [showcaseIndex, setShowcaseIndex] = useState<number>(0);
+  const [isShowcaseHovered, setIsShowcaseHovered] = useState<boolean>(false);
+
+  const showcaseItems = React.useMemo(
+    () => storageService.getHeroShowcaseItems(siteMedia, products),
+    [siteMedia, products]
+  );
+
+  const safeShowcaseIndex = showcaseItems.length > 0 ? showcaseIndex % showcaseItems.length : 0;
+  const activeShowcase = showcaseItems[safeShowcaseIndex];
+  const showcaseIntervalMs = Math.max(3000, Number(siteMedia?.heroShowcaseIntervalMs) || 5000);
+
+  useEffect(() => {
+    if (showcaseItems.length <= 1 || isShowcaseHovered) return;
+    const timer = setInterval(() => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      setShowcaseIndex((prev) => (prev + 1) % showcaseItems.length);
+    }, showcaseIntervalMs);
+    return () => clearInterval(timer);
+  }, [showcaseItems.length, showcaseIntervalMs, isShowcaseHovered]);
+
+  const handleOpenShowcaseProduct = () => {
+    if (!activeShowcase) return;
+    const matched =
+      (activeShowcase.productId && products.find((p) => p.id === activeShowcase.productId)) ||
+      products.find((p) => p.name.toLowerCase() === (activeShowcase.title || '').toLowerCase());
+    if (matched && onOpenProduct) {
+      onOpenProduct(matched);
+      return;
+    }
+    if (onNavigateToShop) {
+      onNavigateToShop();
+    } else {
+      setActiveTab('products');
+    }
+  };
 
   useEffect(() => {
     const updateMetricsLocal = () => {
@@ -296,76 +336,271 @@ export const HomePage: React.FC<HomePageProps> = ({
               </div>
             </div>
 
-            {/* Hero Right Visual Banner */}
-            <div style={{ position: 'relative' }}>
+            {/* Hero Right Visual Banner (5-Second Multi-Product Showcase Carousel) */}
+            <div
+              style={{ position: 'relative' }}
+              onMouseEnter={() => setIsShowcaseHovered(true)}
+              onMouseLeave={() => setIsShowcaseHovered(false)}
+            >
               <div
+                onClick={handleOpenShowcaseProduct}
+                role="button"
+                tabIndex={0}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    handleOpenShowcaseProduct();
+                  }
+                }}
+                aria-label={`View featured product: ${activeShowcase?.title || 'Kogniti Minds Product'}`}
                 style={{
                   position: 'relative',
                   borderRadius: 'var(--radius-xl)',
                   overflow: 'hidden',
                   boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.5)',
-                  border: '1px solid rgba(255, 255, 255, 0.15)',
-                  background: 'rgba(15, 23, 42, 0.6)',
+                  border: '1px solid rgba(255, 255, 255, 0.16)',
+                  background: 'rgba(15, 23, 42, 0.8)',
+                  cursor: 'pointer',
                 }}
               >
                 <img
-                  key={siteMedia?.heroBanner || 'default_hero_banner'}
+                  key={activeShowcase?.id || activeShowcase?.image || 'default_hero_banner'}
                   src={
+                    activeShowcase?.image ||
                     siteMedia?.heroBanner ||
                     'https://images.unsplash.com/photo-1586075010923-2dd4570fb338?auto=format&fit=crop&w=1200&q=80'
                   }
-                  alt={siteMedia?.heroBannerAlt || 'Kogniti Minds Flagship Sustainable Agro-Waste Paper'}
-                  className="km-hero-showcase-img"
-                  style={{ width: '100%', height: '340px', objectFit: 'cover' }}
+                  alt={activeShowcase?.alt || activeShowcase?.title || 'Kogniti Minds Featured Product'}
+                  className="km-hero-showcase-img km-showcase-fade"
+                  style={{ width: '100%', height: '355px', objectFit: 'cover', display: 'block' }}
                 />
+
+                {/* Top-Right Slide Counter Pill */}
+                {showcaseItems.length > 1 && (
+                  <div
+                    style={{
+                      position: 'absolute',
+                      top: '14px',
+                      right: '14px',
+                      background: 'rgba(10, 15, 29, 0.72)',
+                      backdropFilter: 'blur(8px)',
+                      border: '1px solid rgba(255, 255, 255, 0.18)',
+                      color: '#F8FAFC',
+                      fontSize: '0.7rem',
+                      fontWeight: 700,
+                      padding: '0.28rem 0.65rem',
+                      borderRadius: '999px',
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '0.35rem',
+                      zIndex: 3,
+                    }}
+                  >
+                    <span
+                      style={{
+                        width: '6px',
+                        height: '6px',
+                        borderRadius: '50%',
+                        background: isShowcaseHovered ? '#FBBF24' : '#34D399',
+                        display: 'inline-block',
+                      }}
+                    />
+                    {safeShowcaseIndex + 1} / {showcaseItems.length}
+                  </div>
+                )}
+
+                {/* Prev / Next Navigation Buttons */}
+                {showcaseItems.length > 1 && (
+                  <>
+                    <button
+                      type="button"
+                      className="km-hero-showcase-arrow km-hero-showcase-arrow-prev"
+                      aria-label="Previous showcase product"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setShowcaseIndex((prev) => (prev - 1 + showcaseItems.length) % showcaseItems.length);
+                      }}
+                      style={{
+                        position: 'absolute',
+                        left: '10px',
+                        top: '44%',
+                        transform: 'translateY(-50%)',
+                        width: '34px',
+                        height: '34px',
+                        borderRadius: '50%',
+                        background: 'rgba(10, 15, 29, 0.68)',
+                        backdropFilter: 'blur(8px)',
+                        border: '1px solid rgba(255, 255, 255, 0.22)',
+                        color: '#FFFFFF',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        zIndex: 3,
+                      }}
+                    >
+                      <ChevronLeft size={18} />
+                    </button>
+                    <button
+                      type="button"
+                      className="km-hero-showcase-arrow km-hero-showcase-arrow-next"
+                      aria-label="Next showcase product"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setShowcaseIndex((prev) => (prev + 1) % showcaseItems.length);
+                      }}
+                      style={{
+                        position: 'absolute',
+                        right: '10px',
+                        top: '44%',
+                        transform: 'translateY(-50%)',
+                        width: '34px',
+                        height: '34px',
+                        borderRadius: '50%',
+                        background: 'rgba(10, 15, 29, 0.68)',
+                        backdropFilter: 'blur(8px)',
+                        border: '1px solid rgba(255, 255, 255, 0.22)',
+                        color: '#FFFFFF',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        zIndex: 3,
+                      }}
+                    >
+                      <ChevronRight size={18} />
+                    </button>
+                  </>
+                )}
+
                 <div
-                  className="km-hero-showcase-overlay"
+                  key={`overlay_${activeShowcase?.id || safeShowcaseIndex}`}
+                  className="km-hero-showcase-overlay km-showcase-fade"
                   style={{
                     position: 'absolute',
                     bottom: 0,
                     left: 0,
                     right: 0,
-                    background: 'linear-gradient(to top, rgba(10, 15, 29, 0.95) 0%, rgba(10, 15, 29, 0) 100%)',
-                    padding: '2rem 1.5rem 1.25rem',
+                    background:
+                      'linear-gradient(to top, rgba(10, 15, 29, 0.96) 0%, rgba(10, 15, 29, 0.84) 55%, rgba(10, 15, 29, 0) 100%)',
+                    padding: '2.5rem 1.5rem 1.35rem',
                   }}
                 >
-                  <div className="flex items-center justify-between" style={{ gap: '1rem' }}>
-                    <div>
-                      {(siteMedia?.heroCardTag ?? 'Best Seller Ream').trim() !== '' && (
-                        <span className="badge badge-amber" style={{ fontSize: '0.68rem', marginBottom: '0.25rem' }}>
-                          {siteMedia?.heroCardTag ?? 'Best Seller Ream'}
+                  <div className="flex items-end justify-between" style={{ gap: '1rem' }}>
+                    <div style={{ minWidth: 0, flex: 1 }}>
+                      {(activeShowcase?.tag || '').trim() !== '' && (
+                        <span className="badge badge-amber" style={{ fontSize: '0.68rem', marginBottom: '0.3rem', display: 'inline-block' }}>
+                          {activeShowcase?.tag}
                         </span>
                       )}
-                      {(siteMedia?.heroCardTitle ?? 'Kogniti AgroPrint 75 GSM Sustainable Paper').trim() !== '' && (
-                        <h4 className="km-hero-showcase-title" style={{ color: '#FFFFFF', fontSize: '1.1rem', fontWeight: 700 }}>
-                          {siteMedia?.heroCardTitle ?? 'Kogniti AgroPrint 75 GSM Sustainable Paper'}
+                      {(activeShowcase?.title || '').trim() !== '' && (
+                        <h4
+                          className="km-hero-showcase-title"
+                          style={{
+                            color: '#FFFFFF',
+                            fontSize: '1.08rem',
+                            fontWeight: 700,
+                            lineHeight: 1.3,
+                            margin: 0,
+                            display: '-webkit-box',
+                            WebkitLineClamp: 2,
+                            WebkitBoxOrient: 'vertical',
+                            overflow: 'hidden',
+                          }}
+                        >
+                          {activeShowcase?.title}
                         </h4>
                       )}
-                      {(siteMedia?.heroCardSubtitle ?? '100% Tree-Free Indian Agricultural Residue Paper').trim() !== '' && (
-                        <div style={{ color: '#94A3B8', fontSize: '0.8rem' }}>
-                          {siteMedia?.heroCardSubtitle ?? '100% Tree-Free Indian Agricultural Residue Paper'}
+                      {(activeShowcase?.subtitle || '').trim() !== '' && (
+                        <div
+                          className="km-hero-showcase-subtitle"
+                          style={{
+                            color: '#CBD5E1',
+                            fontSize: '0.8rem',
+                            marginTop: '0.2rem',
+                            display: '-webkit-box',
+                            WebkitLineClamp: 2,
+                            WebkitBoxOrient: 'vertical',
+                            overflow: 'hidden',
+                          }}
+                        >
+                          {activeShowcase?.subtitle}
                         </div>
                       )}
                     </div>
                     <div style={{ textAlign: 'right', flexShrink: 0 }}>
-                      {(siteMedia?.heroCardPrice ?? '₹289*').trim() !== '' && (
-                        <div className="km-hero-showcase-price" style={{ fontSize: '1.3rem', fontWeight: 800, color: '#38BDF8' }}>
-                          {siteMedia?.heroCardPrice ?? '₹289*'}
+                      {(activeShowcase?.price || '').trim() !== '' && (
+                        <div className="km-hero-showcase-price" style={{ fontSize: '1.3rem', fontWeight: 800, color: '#38BDF8', lineHeight: 1.1 }}>
+                          {activeShowcase?.price}
                         </div>
                       )}
-                      {(siteMedia?.heroCardOldPrice ?? '₹399*').trim() !== '' && (
+                      {(activeShowcase?.oldPrice || '').trim() !== '' && (
                         <div style={{ fontSize: '0.75rem', color: '#94A3B8', textDecoration: 'line-through' }}>
-                          {siteMedia?.heroCardOldPrice ?? '₹399*'}
+                          {activeShowcase?.oldPrice}
                         </div>
                       )}
-                      {(siteMedia?.heroCardDisclaimer ?? '*Terms Apply').trim() !== '' && (
-                        <div style={{ fontSize: '0.62rem', color: '#94A3B8', marginTop: '2px' }}>
-                          {siteMedia?.heroCardDisclaimer ?? '*Terms Apply'}
+                      {(activeShowcase?.disclaimer || '').trim() !== '' && (
+                        <div style={{ fontSize: '0.62rem', color: '#94A3B8', marginTop: '2px', whiteSpace: 'nowrap' }}>
+                          {activeShowcase?.disclaimer}
                         </div>
                       )}
+                      <div style={{ fontSize: '0.66rem', fontWeight: 700, color: '#93C5FD', marginTop: '0.28rem', display: 'inline-flex', alignItems: 'center', gap: '0.2rem' }}>
+                        View Details <ArrowRight size={11} />
+                      </div>
                     </div>
                   </div>
+
+                  {/* Pagination Dots */}
+                  {showcaseItems.length > 1 && (
+                    <div
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        gap: '0.4rem',
+                        marginTop: '0.75rem',
+                      }}
+                    >
+                      {showcaseItems.map((slide, idx) => {
+                        const isActive = idx === safeShowcaseIndex;
+                        return (
+                          <button
+                            key={slide.id || idx}
+                            type="button"
+                            aria-label={`Show product ${idx + 1}: ${slide.title}`}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setShowcaseIndex(idx);
+                            }}
+                            style={{
+                              width: isActive ? '22px' : '7px',
+                              height: '7px',
+                              borderRadius: '999px',
+                              background: isActive ? '#38BDF8' : 'rgba(255, 255, 255, 0.35)',
+                              transition: 'all 0.25s ease',
+                              padding: 0,
+                            }}
+                          />
+                        );
+                      })}
+                    </div>
+                  )}
                 </div>
+
+                {/* 5-Second Auto-Advance Progress Indicator */}
+                {showcaseItems.length > 1 && !isShowcaseHovered && (
+                  <div
+                    key={`progress_${safeShowcaseIndex}_${showcaseItems.length}`}
+                    className="km-showcase-progress-bar"
+                    style={{
+                      position: 'absolute',
+                      bottom: 0,
+                      left: 0,
+                      height: '3px',
+                      background: 'linear-gradient(90deg, #38BDF8 0%, #34D399 100%)',
+                      animationDuration: `${showcaseIntervalMs}ms`,
+                      zIndex: 4,
+                    }}
+                  />
+                )}
               </div>
 
               {/* Floating Stat Badge */}
@@ -385,6 +620,7 @@ export const HomePage: React.FC<HomePageProps> = ({
                     display: 'flex',
                     alignItems: 'center',
                     gap: '0.75rem',
+                    zIndex: 5,
                   }}
                 >
                   <div
@@ -404,10 +640,10 @@ export const HomePage: React.FC<HomePageProps> = ({
                   </div>
                   <div>
                     <div className="km-hero-floating-badge-title" style={{ fontSize: '0.85rem', fontWeight: 800, color: '#FFFFFF' }}>
-                      {siteMedia?.heroFloatingBadgeTitle ?? 'GST Compliant Invoicing'}
+                      {activeShowcase?.badgeTitle || siteMedia?.heroFloatingBadgeTitle || 'GST Compliant Invoicing'}
                     </div>
                     <div className="km-hero-floating-badge-sub" style={{ fontSize: '0.72rem', color: '#94A3B8' }}>
-                      {siteMedia?.heroFloatingBadgeSubtitle ?? 'Automatic 18% Input Tax Benefit'}
+                      {activeShowcase?.badgeSubtitle || siteMedia?.heroFloatingBadgeSubtitle || 'Automatic 18% Input Tax Benefit'}
                     </div>
                   </div>
                 </div>

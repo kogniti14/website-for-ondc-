@@ -49,7 +49,7 @@ import {
   BookMarked,
   Wrench,
 } from 'lucide-react';
-import { Product, B2COrder, B2BOrder, B2BBusiness, B2BQuotation, Coupon, AdminUser, AdminPermissions, Category, B2CUser, SiteMedia, B2BOrderItemSummary, OrderItemSummary, B2BQuotationItem, B2BPaymentRecord, B2CAddress, B2BDocumentType, B2BDocumentAttachment, MaintenanceSettings } from '../../types';
+import { Product, B2COrder, B2BOrder, B2BBusiness, B2BQuotation, Coupon, AdminUser, AdminPermissions, Category, B2CUser, SiteMedia, HeroShowcaseItem, B2BOrderItemSummary, OrderItemSummary, B2BQuotationItem, B2BPaymentRecord, B2CAddress, B2BDocumentType, B2BDocumentAttachment, MaintenanceSettings } from '../../types';
 import { storageService } from '../../services/storageService';
 import { dataSyncBus } from '../../services/dataSyncBus';
 import { useAuth } from '../../context/AuthContext';
@@ -302,6 +302,88 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
   // Site Media State
   const [siteMedia, setSiteMedia] = useState<SiteMedia>(() => storageService.getSiteMedia());
   const [mediaSavedMsg, setMediaSavedMsg] = useState(false);
+  const [activeShowcaseSlideIdx, setActiveShowcaseSlideIdx] = useState<number>(0);
+
+  const showcaseSlides = useMemo(
+    () => storageService.getHeroShowcaseItems(siteMedia, products),
+    [siteMedia, products]
+  );
+  const safeShowcaseIdx = showcaseSlides.length > 0 ? Math.min(activeShowcaseSlideIdx, showcaseSlides.length - 1) : 0;
+  const currentShowcaseSlide = showcaseSlides[safeShowcaseIdx];
+
+  const syncSlideZeroMirror = (slides: HeroShowcaseItem[], extra: Partial<SiteMedia> = {}): SiteMedia => {
+    const first = slides[0];
+    return {
+      ...siteMedia,
+      ...extra,
+      heroShowcaseItems: slides.slice(0, 10),
+      ...(first
+        ? {
+            heroBanner: first.image || siteMedia.heroBanner || '',
+            heroBannerAlt: first.alt || first.title || siteMedia.heroBannerAlt,
+            heroCardTag: first.tag ?? siteMedia.heroCardTag,
+            heroCardTitle: first.title ?? siteMedia.heroCardTitle,
+            heroCardSubtitle: first.subtitle ?? siteMedia.heroCardSubtitle,
+            heroCardPrice: first.price ?? siteMedia.heroCardPrice,
+            heroCardOldPrice: first.oldPrice ?? siteMedia.heroCardOldPrice,
+            heroCardDisclaimer: first.disclaimer ?? siteMedia.heroCardDisclaimer,
+            heroFloatingBadgeTitle: first.badgeTitle ?? siteMedia.heroFloatingBadgeTitle,
+            heroFloatingBadgeSubtitle: first.badgeSubtitle ?? siteMedia.heroFloatingBadgeSubtitle,
+          }
+        : {}),
+    };
+  };
+
+  const handleUpdateShowcaseSlide = (idx: number, patch: Partial<HeroShowcaseItem>) => {
+    const baseSlides = [...showcaseSlides];
+    if (!baseSlides[idx]) return;
+    baseSlides[idx] = { ...baseSlides[idx], ...patch };
+    setSiteMedia(syncSlideZeroMirror(baseSlides));
+  };
+
+  const handleAddShowcaseSlide = () => {
+    if (showcaseSlides.length >= 10) return;
+    const nextNum = showcaseSlides.length + 1;
+    const fallbackProduct = products[nextNum - 1] || products[0];
+    const newSlide: HeroShowcaseItem = fallbackProduct
+      ? { ...storageService.productToHeroShowcaseItem(fallbackProduct, nextNum), id: `showcase_custom_${Date.now()}` }
+      : {
+          id: `showcase_custom_${Date.now()}`,
+          image: siteMedia.heroBanner || 'https://images.unsplash.com/photo-1586075010923-2dd4570fb338?auto=format&fit=crop&w=1200&q=80',
+          alt: `Featured Product ${nextNum}`,
+          tag: 'Featured Pick',
+          title: `Kogniti Product Showcase #${nextNum}`,
+          subtitle: '100% Eco-Friendly & GST Input Tax Credit Eligible',
+          price: '₹299*',
+          oldPrice: '₹399*',
+          disclaimer: '*Terms Apply',
+          badgeTitle: 'GST Compliant Invoicing',
+          badgeSubtitle: 'Automatic 18% Input Tax Benefit',
+        };
+    const nextSlides = [...showcaseSlides, newSlide].slice(0, 10);
+    setSiteMedia(syncSlideZeroMirror(nextSlides));
+    setActiveShowcaseSlideIdx(nextSlides.length - 1);
+  };
+
+  const handleRemoveShowcaseSlide = (idx: number) => {
+    if (showcaseSlides.length <= 1) return;
+    const nextSlides = showcaseSlides.filter((_, i) => i !== idx);
+    setSiteMedia(syncSlideZeroMirror(nextSlides));
+    setActiveShowcaseSlideIdx(Math.max(0, Math.min(idx, nextSlides.length - 1)));
+  };
+
+  const handleAutoFillShowcaseFromCatalog = (count = 8) => {
+    const picked = [...products]
+      .sort((a, b) => {
+        const score = (p: Product) => (p.isFeatured ? 4 : 0) + (p.isBestSeller ? 2 : 0) + (p.isNewArrival ? 1 : 0);
+        return score(b) - score(a);
+      })
+      .slice(0, Math.min(10, Math.max(5, count)));
+    if (picked.length === 0) return;
+    const nextSlides = picked.map((p, i) => storageService.productToHeroShowcaseItem(p, i));
+    setSiteMedia(syncSlideZeroMirror(nextSlides));
+    setActiveShowcaseSlideIdx(0);
+  };
 
   const handleSaveSiteMedia = async () => {
     await storageService.saveSiteMedia(siteMedia);
@@ -7567,18 +7649,26 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
                 <div className="flex flex-wrap items-start justify-between gap-4" style={{ marginBottom: '1.25rem' }}>
                   <div>
                     <h3 style={{ fontSize: '1.15rem', fontWeight: 800, marginBottom: '0.35rem', color: 'var(--slate-900)' }}>
-                      1. Homepage Hero Showcase Card & Visual Banner
+                      1. Homepage 5-Second Multi-Product Showcase Carousel (5–10 Products)
                     </h3>
                     <p style={{ fontSize: '0.84rem', color: 'var(--slate-500)', margin: 0 }}>
-                      Edit the flagship card on the B2C Homepage Hero — update background image, badge pill, product title, pricing, disclaimer, and top-left GST badge in real time.
+                      Showcase 5 to 10 products on the Homepage Hero that automatically rotate every <strong>{((siteMedia.heroShowcaseIntervalMs ?? 5000) / 1000).toFixed(0)} seconds</strong> with product image, badge, pricing, and GST benefits.
                     </p>
                   </div>
                   <div className="flex flex-wrap items-center gap-2">
                     <button
                       type="button"
                       className="btn btn-outline btn-sm"
-                      onClick={() =>
-                        setSiteMedia({
+                      onClick={() => handleAutoFillShowcaseFromCatalog(8)}
+                      style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem' }}
+                    >
+                      <Sparkles size={14} /> Auto-Fill 8 Catalog Products
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-outline btn-sm"
+                      onClick={() => {
+                        const resetMedia: SiteMedia = {
                           ...siteMedia,
                           heroBannerAlt: 'Kogniti Minds Flagship Sustainable Agro-Waste Paper',
                           heroFloatingBadgeVisible: true,
@@ -7590,20 +7680,105 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
                           heroCardPrice: '₹289*',
                           heroCardOldPrice: '₹399*',
                           heroCardDisclaimer: '*Terms Apply',
-                        })
-                      }
+                          heroShowcaseItems: undefined,
+                          heroShowcaseIntervalMs: 5000,
+                        };
+                        setSiteMedia(resetMedia);
+                        setActiveShowcaseSlideIdx(0);
+                      }}
                       style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem' }}
                     >
-                      <RotateCcw size={14} /> Reset Text Defaults
+                      <RotateCcw size={14} /> Reset Defaults
                     </button>
                     <button
                       type="button"
                       className="btn btn-primary btn-sm"
-                      onClick={handleSaveMediaSection}
+                      onClick={async () => {
+                        const finalMedia = syncSlideZeroMirror(showcaseSlides, {
+                          heroShowcaseIntervalMs: siteMedia.heroShowcaseIntervalMs ?? 5000,
+                        });
+                        setSiteMedia(finalMedia);
+                        await storageService.saveSiteMedia(finalMedia);
+                        stageSection('media');
+                        setFeedback('media', 'success', `Hero 5-second showcase (${showcaseSlides.length} products) published live to production!`);
+                        onRefresh();
+                      }}
                       style={{ display: 'inline-flex', alignItems: 'center', gap: '0.45rem' }}
                     >
-                      <CheckCircle2 size={14} /> Save & Publish Hero Card Live
+                      <CheckCircle2 size={14} /> Save & Publish Showcase Live
                     </button>
+                  </div>
+                </div>
+
+                {/* Slide Selector Strip (1..10 Products) + Rotation Timer */}
+                <div
+                  style={{
+                    background: 'var(--slate-50)',
+                    border: '1px solid var(--slate-200)',
+                    borderRadius: 'var(--radius-md)',
+                    padding: '0.85rem 1rem',
+                    marginBottom: '1.25rem',
+                    display: 'flex',
+                    flexWrap: 'wrap',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: '0.75rem',
+                  }}
+                >
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span style={{ fontSize: '0.78rem', fontWeight: 700, color: 'var(--slate-700)', marginRight: '0.25rem' }}>
+                      Slides ({showcaseSlides.length}/10):
+                    </span>
+                    {showcaseSlides.map((s, idx) => (
+                      <button
+                        key={s.id || idx}
+                        type="button"
+                        onClick={() => setActiveShowcaseSlideIdx(idx)}
+                        style={{
+                          padding: '0.35rem 0.7rem',
+                          borderRadius: '999px',
+                          fontSize: '0.76rem',
+                          fontWeight: 700,
+                          border: idx === safeShowcaseIdx ? '1.5px solid #2563EB' : '1px solid var(--slate-300)',
+                          background: idx === safeShowcaseIdx ? '#EFF6FF' : '#FFFFFF',
+                          color: idx === safeShowcaseIdx ? '#1D4ED8' : 'var(--slate-700)',
+                          maxWidth: '170px',
+                          overflow: 'hidden',
+                          textOverflow: 'ellipsis',
+                          whiteSpace: 'nowrap',
+                        }}
+                        title={s.title}
+                      >
+                        #{idx + 1} {s.title ? s.title.split(' ').slice(0, 2).join(' ') : 'Product'}
+                      </button>
+                    ))}
+                    {showcaseSlides.length < 10 && (
+                      <button
+                        type="button"
+                        onClick={handleAddShowcaseSlide}
+                        className="btn btn-outline btn-sm"
+                        style={{ display: 'inline-flex', alignItems: 'center', gap: '0.25rem', borderRadius: '999px' }}
+                      >
+                        <Plus size={13} /> Add Product ({showcaseSlides.length}/10)
+                      </button>
+                    )}
+                  </div>
+
+                  <div className="flex items-center gap-2">
+                    <label style={{ fontSize: '0.76rem', fontWeight: 700, color: 'var(--slate-600)' }}>
+                      Auto-Switch Speed:
+                    </label>
+                    <select
+                      className="form-input"
+                      style={{ width: 'auto', padding: '0.3rem 0.65rem', fontSize: '0.78rem' }}
+                      value={siteMedia.heroShowcaseIntervalMs ?? 5000}
+                      onChange={(e) => setSiteMedia({ ...siteMedia, heroShowcaseIntervalMs: Number(e.target.value) })}
+                    >
+                      <option value={4000}>Every 4 Seconds</option>
+                      <option value={5000}>Every 5 Seconds (Default)</option>
+                      <option value={6000}>Every 6 Seconds</option>
+                      <option value={8000}>Every 8 Seconds</option>
+                    </select>
                   </div>
                 </div>
 
@@ -7615,17 +7790,71 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
                     alignItems: 'start',
                   }}
                 >
-                  {/* Left: Editable Form Controls */}
+                  {/* Left: Editable Form Controls for Active Slide */}
                   <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+                    {/* Link / Auto-fill from Catalog Product */}
+                    <div
+                      style={{
+                        background: '#EFF6FF',
+                        border: '1px solid #BFDBFE',
+                        borderRadius: 'var(--radius-md)',
+                        padding: '0.85rem 1rem',
+                        display: 'flex',
+                        flexWrap: 'wrap',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        gap: '0.6rem',
+                      }}
+                    >
+                      <div style={{ flex: '1 1 220px' }}>
+                        <label style={{ display: 'block', fontSize: '0.74rem', fontWeight: 700, color: '#1E40AF', marginBottom: '0.25rem' }}>
+                          Quick-Load Catalog Product into Slide #{safeShowcaseIdx + 1}
+                        </label>
+                        <select
+                          className="form-input"
+                          value={currentShowcaseSlide?.productId || ''}
+                          onChange={(e) => {
+                            const prod = products.find((p) => p.id === e.target.value);
+                            if (!prod) {
+                              handleUpdateShowcaseSlide(safeShowcaseIdx, { productId: undefined });
+                              return;
+                            }
+                            const mapped = storageService.productToHeroShowcaseItem(prod, safeShowcaseIdx);
+                            handleUpdateShowcaseSlide(safeShowcaseIdx, {
+                              ...mapped,
+                              id: currentShowcaseSlide?.id || mapped.id,
+                            });
+                          }}
+                        >
+                          <option value="">-- Select Catalog Product to Auto-Fill --</option>
+                          {products.map((p) => (
+                            <option key={p.id} value={p.id}>
+                              {p.name} (₹{p.b2cPrice})
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                      {showcaseSlides.length > 1 && (
+                        <button
+                          type="button"
+                          onClick={() => handleRemoveShowcaseSlide(safeShowcaseIdx)}
+                          className="btn btn-outline btn-sm"
+                          style={{ color: '#DC2626', borderColor: '#FCA5A5', display: 'inline-flex', alignItems: 'center', gap: '0.3rem', marginTop: '1.1rem' }}
+                        >
+                          <Trash2 size={13} /> Remove Slide #{safeShowcaseIdx + 1}
+                        </button>
+                      )}
+                    </div>
+
                     <ImageUpload
-                      label="Hero Showcase Background Image"
+                      label={`Slide #${safeShowcaseIdx + 1} Showcase Image`}
                       helperText="Recommended 1200x800px. JPG, PNG, or WebP."
                       aspectRatio="banner"
                       folder="media"
-                      value={siteMedia.heroBanner || ''}
+                      value={currentShowcaseSlide?.image || ''}
                       onChange={(val) => {
                         const img = typeof val === 'string' ? val : val[0] || '';
-                        setSiteMedia({ ...siteMedia, heroBanner: img });
+                        handleUpdateShowcaseSlide(safeShowcaseIdx, { image: img });
                       }}
                     />
 
@@ -7640,7 +7869,7 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
                     >
                       <div className="flex items-center justify-between" style={{ marginBottom: '0.75rem' }}>
                         <span style={{ fontSize: '0.82rem', fontWeight: 700, color: 'var(--slate-800)' }}>
-                          Top-Left Floating Highlight Badge
+                          Slide #{safeShowcaseIdx + 1} Top-Left Floating Highlight Badge
                         </span>
                         <label
                           className="flex items-center gap-2"
@@ -7665,8 +7894,8 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
                             type="text"
                             className="form-input"
                             placeholder="GST Compliant Invoicing"
-                            value={siteMedia.heroFloatingBadgeTitle ?? ''}
-                            onChange={(e) => setSiteMedia({ ...siteMedia, heroFloatingBadgeTitle: e.target.value })}
+                            value={currentShowcaseSlide?.badgeTitle ?? ''}
+                            onChange={(e) => handleUpdateShowcaseSlide(safeShowcaseIdx, { badgeTitle: e.target.value })}
                           />
                         </div>
                         <div>
@@ -7677,8 +7906,8 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
                             type="text"
                             className="form-input"
                             placeholder="Automatic 18% Input Tax Benefit"
-                            value={siteMedia.heroFloatingBadgeSubtitle ?? ''}
-                            onChange={(e) => setSiteMedia({ ...siteMedia, heroFloatingBadgeSubtitle: e.target.value })}
+                            value={currentShowcaseSlide?.badgeSubtitle ?? ''}
+                            onChange={(e) => handleUpdateShowcaseSlide(safeShowcaseIdx, { badgeSubtitle: e.target.value })}
                           />
                         </div>
                       </div>
@@ -7697,7 +7926,7 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
                       }}
                     >
                       <span style={{ fontSize: '0.82rem', fontWeight: 700, color: 'var(--slate-800)' }}>
-                        Showcase Card Text & Pricing (Leave optional pills blank to hide)
+                        Slide #{safeShowcaseIdx + 1} Text & Pricing Details
                       </span>
 
                       <div className="grid" style={{ gridTemplateColumns: '1fr 1fr', gap: '0.75rem' }}>
@@ -7709,8 +7938,8 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
                             type="text"
                             className="form-input"
                             placeholder="Best Seller Ream"
-                            value={siteMedia.heroCardTag ?? ''}
-                            onChange={(e) => setSiteMedia({ ...siteMedia, heroCardTag: e.target.value })}
+                            value={currentShowcaseSlide?.tag ?? ''}
+                            onChange={(e) => handleUpdateShowcaseSlide(safeShowcaseIdx, { tag: e.target.value })}
                           />
                         </div>
                         <div>
@@ -7720,36 +7949,36 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
                           <input
                             type="text"
                             className="form-input"
-                            placeholder="Kogniti Minds Flagship Sustainable Agro-Waste Paper"
-                            value={siteMedia.heroBannerAlt ?? ''}
-                            onChange={(e) => setSiteMedia({ ...siteMedia, heroBannerAlt: e.target.value })}
+                            placeholder="Kogniti Minds Featured Product"
+                            value={currentShowcaseSlide?.alt ?? ''}
+                            onChange={(e) => handleUpdateShowcaseSlide(safeShowcaseIdx, { alt: e.target.value })}
                           />
                         </div>
                       </div>
 
                       <div>
                         <label style={{ display: 'block', fontSize: '0.74rem', fontWeight: 600, color: 'var(--slate-600)', marginBottom: '0.25rem' }}>
-                          Showcase Card Title
+                          Product Showcase Title
                         </label>
                         <input
                           type="text"
                           className="form-input"
                           placeholder="Kogniti AgroPrint 75 GSM Sustainable Paper"
-                          value={siteMedia.heroCardTitle ?? ''}
-                          onChange={(e) => setSiteMedia({ ...siteMedia, heroCardTitle: e.target.value })}
+                          value={currentShowcaseSlide?.title ?? ''}
+                          onChange={(e) => handleUpdateShowcaseSlide(safeShowcaseIdx, { title: e.target.value })}
                         />
                       </div>
 
                       <div>
                         <label style={{ display: 'block', fontSize: '0.74rem', fontWeight: 600, color: 'var(--slate-600)', marginBottom: '0.25rem' }}>
-                          Showcase Card Subtitle
+                          Product Details / Subtitle
                         </label>
                         <input
                           type="text"
                           className="form-input"
                           placeholder="100% Tree-Free Indian Agricultural Residue Paper"
-                          value={siteMedia.heroCardSubtitle ?? ''}
-                          onChange={(e) => setSiteMedia({ ...siteMedia, heroCardSubtitle: e.target.value })}
+                          value={currentShowcaseSlide?.subtitle ?? ''}
+                          onChange={(e) => handleUpdateShowcaseSlide(safeShowcaseIdx, { subtitle: e.target.value })}
                         />
                       </div>
 
@@ -7762,8 +7991,8 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
                             type="text"
                             className="form-input"
                             placeholder="₹289*"
-                            value={siteMedia.heroCardPrice ?? ''}
-                            onChange={(e) => setSiteMedia({ ...siteMedia, heroCardPrice: e.target.value })}
+                            value={currentShowcaseSlide?.price ?? ''}
+                            onChange={(e) => handleUpdateShowcaseSlide(safeShowcaseIdx, { price: e.target.value })}
                           />
                         </div>
                         <div>
@@ -7774,20 +8003,20 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
                             type="text"
                             className="form-input"
                             placeholder="₹399*"
-                            value={siteMedia.heroCardOldPrice ?? ''}
-                            onChange={(e) => setSiteMedia({ ...siteMedia, heroCardOldPrice: e.target.value })}
+                            value={currentShowcaseSlide?.oldPrice ?? ''}
+                            onChange={(e) => handleUpdateShowcaseSlide(safeShowcaseIdx, { oldPrice: e.target.value })}
                           />
                         </div>
                         <div>
                           <label style={{ display: 'block', fontSize: '0.74rem', fontWeight: 600, color: 'var(--slate-600)', marginBottom: '0.25rem' }}>
-                            Bottom Disclaimer
+                            Bottom Note / B2B Rate
                           </label>
                           <input
                             type="text"
                             className="form-input"
                             placeholder="*Terms Apply"
-                            value={siteMedia.heroCardDisclaimer ?? ''}
-                            onChange={(e) => setSiteMedia({ ...siteMedia, heroCardDisclaimer: e.target.value })}
+                            value={currentShowcaseSlide?.disclaimer ?? ''}
+                            onChange={(e) => handleUpdateShowcaseSlide(safeShowcaseIdx, { disclaimer: e.target.value })}
                           />
                         </div>
                       </div>
@@ -7805,15 +8034,39 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
                   >
                     <div
                       style={{
-                        fontSize: '0.72rem',
-                        fontWeight: 700,
-                        textTransform: 'uppercase',
-                        letterSpacing: '0.08em',
-                        color: '#94A3B8',
+                        display: 'flex',
+                        justifyContent: 'space-between',
+                        alignItems: 'center',
                         marginBottom: '1.25rem',
                       }}
                     >
-                      Live Storefront Hero Preview
+                      <span
+                        style={{
+                          fontSize: '0.72rem',
+                          fontWeight: 700,
+                          textTransform: 'uppercase',
+                          letterSpacing: '0.08em',
+                          color: '#94A3B8',
+                        }}
+                      >
+                        Live Showcase Preview (Slide {safeShowcaseIdx + 1} / {showcaseSlides.length})
+                      </span>
+                      <div style={{ display: 'flex', gap: '0.4rem' }}>
+                        <button
+                          type="button"
+                          onClick={() => setActiveShowcaseSlideIdx((safeShowcaseIdx - 1 + showcaseSlides.length) % showcaseSlides.length)}
+                          style={{ padding: '0.25rem 0.55rem', borderRadius: '6px', background: 'rgba(255,255,255,0.1)', color: '#FFFFFF', fontSize: '0.72rem', fontWeight: 700 }}
+                        >
+                          ◀ Prev
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setActiveShowcaseSlideIdx((safeShowcaseIdx + 1) % showcaseSlides.length)}
+                          style={{ padding: '0.25rem 0.55rem', borderRadius: '6px', background: 'rgba(255,255,255,0.1)', color: '#FFFFFF', fontSize: '0.72rem', fontWeight: 700 }}
+                        >
+                          Next ▶
+                        </button>
+                      </div>
                     </div>
                     <div style={{ position: 'relative' }}>
                       <div
@@ -7828,11 +8081,12 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
                       >
                         <img
                           src={
+                            currentShowcaseSlide?.image ||
                             siteMedia.heroBanner ||
                             'https://images.unsplash.com/photo-1586075010923-2dd4570fb338?auto=format&fit=crop&w=1200&q=80'
                           }
-                          alt={siteMedia.heroBannerAlt || 'Hero Preview'}
-                          style={{ width: '100%', height: '270px', objectFit: 'cover', display: 'block' }}
+                          alt={currentShowcaseSlide?.alt || 'Hero Preview'}
+                          style={{ width: '100%', height: '275px', objectFit: 'cover', display: 'block' }}
                         />
                         <div
                           style={{
@@ -7844,38 +8098,38 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
                             padding: '2rem 1.25rem 1rem',
                           }}
                         >
-                          <div className="flex items-center justify-between" style={{ gap: '0.75rem' }}>
+                          <div className="flex items-end justify-between" style={{ gap: '0.75rem' }}>
                             <div>
-                              {(siteMedia.heroCardTag ?? 'Best Seller Ream').trim() !== '' && (
+                              {(currentShowcaseSlide?.tag ?? '').trim() !== '' && (
                                 <span className="badge badge-amber" style={{ fontSize: '0.66rem', marginBottom: '0.3rem', display: 'inline-block' }}>
-                                  {siteMedia.heroCardTag ?? 'Best Seller Ream'}
+                                  {currentShowcaseSlide?.tag}
                                 </span>
                               )}
-                              {(siteMedia.heroCardTitle ?? 'Kogniti AgroPrint 75 GSM Sustainable Paper').trim() !== '' && (
+                              {(currentShowcaseSlide?.title ?? '').trim() !== '' && (
                                 <div style={{ color: '#FFFFFF', fontSize: '1rem', fontWeight: 700, lineHeight: 1.25 }}>
-                                  {siteMedia.heroCardTitle ?? 'Kogniti AgroPrint 75 GSM Sustainable Paper'}
+                                  {currentShowcaseSlide?.title}
                                 </div>
                               )}
-                              {(siteMedia.heroCardSubtitle ?? '100% Tree-Free Indian Agricultural Residue Paper').trim() !== '' && (
+                              {(currentShowcaseSlide?.subtitle ?? '').trim() !== '' && (
                                 <div style={{ color: '#CBD5E1', fontSize: '0.76rem', marginTop: '0.15rem' }}>
-                                  {siteMedia.heroCardSubtitle ?? '100% Tree-Free Indian Agricultural Residue Paper'}
+                                  {currentShowcaseSlide?.subtitle}
                                 </div>
                               )}
                             </div>
                             <div style={{ textAlign: 'right', flexShrink: 0 }}>
-                              {(siteMedia.heroCardPrice ?? '₹289*').trim() !== '' && (
+                              {(currentShowcaseSlide?.price ?? '').trim() !== '' && (
                                 <div style={{ fontSize: '1.2rem', fontWeight: 800, color: '#38BDF8' }}>
-                                  {siteMedia.heroCardPrice ?? '₹289*'}
+                                  {currentShowcaseSlide?.price}
                                 </div>
                               )}
-                              {(siteMedia.heroCardOldPrice ?? '₹399*').trim() !== '' && (
+                              {(currentShowcaseSlide?.oldPrice ?? '').trim() !== '' && (
                                 <div style={{ fontSize: '0.72rem', color: '#94A3B8', textDecoration: 'line-through' }}>
-                                  {siteMedia.heroCardOldPrice ?? '₹399*'}
+                                  {currentShowcaseSlide?.oldPrice}
                                 </div>
                               )}
-                              {(siteMedia.heroCardDisclaimer ?? '*Terms Apply').trim() !== '' && (
+                              {(currentShowcaseSlide?.disclaimer ?? '').trim() !== '' && (
                                 <div style={{ fontSize: '0.6rem', color: '#94A3B8', marginTop: '2px' }}>
-                                  {siteMedia.heroCardDisclaimer ?? '*Terms Apply'}
+                                  {currentShowcaseSlide?.disclaimer}
                                 </div>
                               )}
                             </div>
@@ -7916,17 +8170,17 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
                           </div>
                           <div>
                             <div style={{ fontSize: '0.78rem', fontWeight: 800, color: '#FFFFFF' }}>
-                              {siteMedia.heroFloatingBadgeTitle ?? 'GST Compliant Invoicing'}
+                              {currentShowcaseSlide?.badgeTitle || siteMedia.heroFloatingBadgeTitle || 'GST Compliant Invoicing'}
                             </div>
                             <div style={{ fontSize: '0.68rem', color: '#94A3B8' }}>
-                              {siteMedia.heroFloatingBadgeSubtitle ?? 'Automatic 18% Input Tax Benefit'}
+                              {currentShowcaseSlide?.badgeSubtitle || siteMedia.heroFloatingBadgeSubtitle || 'Automatic 18% Input Tax Benefit'}
                             </div>
                           </div>
                         </div>
                       )}
                     </div>
                     <p style={{ fontSize: '0.74rem', color: '#94A3B8', marginTop: '1rem', marginBottom: 0 }}>
-                      Tip: Click <strong>Save & Publish Hero Card Live</strong> above to push updates immediately to all visitors on <strong>www.kognitiminds.com</strong>.
+                      Tip: Configure <strong>5 to 10 products</strong> using the slide tabs above or click <strong>Auto-Fill 8 Catalog Products</strong>, then click <strong>Save & Publish Showcase Live</strong>.
                     </p>
                   </div>
                 </div>

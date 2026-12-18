@@ -36,6 +36,7 @@ import {
   Category,
   PasswordResetOtp,
   SiteMedia,
+  HeroShowcaseItem,
   B2BPaymentRecord,
   B2BOrderItemSummary,
   B2CAddress,
@@ -3299,6 +3300,7 @@ class StorageService {
       heroCardPrice: '₹289*',
       heroCardOldPrice: '₹399*',
       heroCardDisclaimer: '*Terms Apply',
+      heroShowcaseIntervalMs: 5000,
       assuranceBanner: '',
       logo: '',
       gemLogo: '',
@@ -3317,6 +3319,7 @@ class StorageService {
       heroCardPrice: '₹289*',
       heroCardOldPrice: '₹399*',
       heroCardDisclaimer: '*Terms Apply',
+      heroShowcaseIntervalMs: 5000,
       assuranceBanner: '',
       logo: '',
       gemLogo: '',
@@ -3324,6 +3327,108 @@ class StorageService {
       promotionalBanner: '',
       ...saved,
     };
+  }
+
+  /**
+   * Maps a catalog Product into a HeroShowcaseItem for the 5s auto-rotating hero carousel.
+   */
+  productToHeroShowcaseItem(product: Product, index = 0): HeroShowcaseItem {
+    const tag = product.isBestSeller
+      ? 'Best Seller'
+      : product.isNewArrival
+      ? 'New Release'
+      : product.isFeatured
+      ? 'Featured Pick'
+      : product.category.split('&')[0].trim().slice(0, 22);
+    const gstRate = typeof product.gstRate === 'number' ? product.gstRate : 18;
+    return {
+      id: `showcase_${product.id || index}`,
+      image:
+        product.images?.[0] ||
+        'https://images.unsplash.com/photo-1586075010923-2dd4570fb338?auto=format&fit=crop&w=1200&q=80',
+      alt: product.name,
+      tag,
+      title: product.name,
+      subtitle: product.tagline || product.shortDescription || product.category,
+      price: `₹${product.b2cPrice.toLocaleString('en-IN')}*`,
+      oldPrice:
+        product.b2cMrp && product.b2cMrp > product.b2cPrice
+          ? `₹${product.b2cMrp.toLocaleString('en-IN')}*`
+          : '',
+      disclaimer: product.b2bWholesalePrice
+        ? `B2B: ₹${product.b2bWholesalePrice}/unit • *Terms Apply`
+        : '*Terms Apply',
+      badgeTitle: 'GST Compliant Invoicing',
+      badgeSubtitle: `Automatic ${gstRate}% Input Tax Benefit`,
+      productId: product.id,
+    };
+  }
+
+  /**
+   * Returns 5-10 resolved showcase slides for the Homepage Hero Showcase Carousel.
+   * Uses Admin-curated slides when saved, or automatically showcases top catalog products
+   * anchored with Slide 1 settings so every product rotates with rich details.
+   */
+  getHeroShowcaseItems(media?: SiteMedia, catalogProducts?: Product[]): HeroShowcaseItem[] {
+    const currentMedia = media || this.getSiteMedia();
+    const fallbackBanner =
+      currentMedia.heroBanner ||
+      'https://images.unsplash.com/photo-1586075010923-2dd4570fb338?auto=format&fit=crop&w=1200&q=80';
+
+    if (Array.isArray(currentMedia.heroShowcaseItems) && currentMedia.heroShowcaseItems.length > 0) {
+      const cleaned = currentMedia.heroShowcaseItems
+        .filter((item) => item && (item.title?.trim() || item.image?.trim()))
+        .slice(0, 10)
+        .map((item, idx) => ({
+          ...item,
+          id: item.id || `showcase_slide_${idx + 1}`,
+          image: item.image || fallbackBanner,
+          alt: item.alt || item.title || 'Kogniti Minds Featured Product',
+        }));
+      if (cleaned.length >= 2) {
+        return cleaned;
+      }
+    }
+
+    const allProducts = catalogProducts && catalogProducts.length > 0 ? catalogProducts : this.getProducts();
+    const firstSlideProduct =
+      allProducts.find((p) => p.id === 'km-agri-a4-75') ||
+      allProducts.find((p) => p.isBestSeller) ||
+      allProducts[0];
+
+    const firstSlide: HeroShowcaseItem = {
+      id: 'showcase_primary_hero',
+      image: fallbackBanner,
+      alt: currentMedia.heroBannerAlt || 'Kogniti Minds Flagship Sustainable Agro-Waste Paper',
+      tag: currentMedia.heroCardTag ?? 'Best Seller Ream',
+      title: currentMedia.heroCardTitle ?? 'Kogniti AgroPrint 75 GSM Sustainable Paper',
+      subtitle: currentMedia.heroCardSubtitle ?? '100% Tree-Free Indian Agricultural Residue Paper',
+      price: currentMedia.heroCardPrice ?? '₹289*',
+      oldPrice: currentMedia.heroCardOldPrice ?? '₹399*',
+      disclaimer: currentMedia.heroCardDisclaimer ?? '*Terms Apply',
+      badgeTitle: currentMedia.heroFloatingBadgeTitle ?? 'GST Compliant Invoicing',
+      badgeSubtitle: currentMedia.heroFloatingBadgeSubtitle ?? 'Automatic 18% Input Tax Benefit',
+      productId: firstSlideProduct?.id,
+    };
+
+    const prioritized = [...allProducts].sort((a, b) => {
+      const score = (p: Product) => (p.isFeatured ? 4 : 0) + (p.isBestSeller ? 2 : 0) + (p.isNewArrival ? 1 : 0);
+      return score(b) - score(a);
+    });
+
+    const additionalSlides: HeroShowcaseItem[] = [];
+    for (let i = 0; i < prioritized.length && additionalSlides.length < 7; i++) {
+      const p = prioritized[i];
+      if (
+        p.id === firstSlide.productId ||
+        p.name.toLowerCase().includes((firstSlide.title || '').toLowerCase().slice(0, 22))
+      ) {
+        continue;
+      }
+      additionalSlides.push(this.productToHeroShowcaseItem(p, i + 1));
+    }
+
+    return [firstSlide, ...additionalSlides].slice(0, 10);
   }
 
   async saveSiteMedia(media: SiteMedia): Promise<void> {

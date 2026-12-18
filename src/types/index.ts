@@ -554,6 +554,21 @@ export interface PasswordResetOtp {
   userType: 'admin' | 'b2c' | 'b2b';
 }
 
+export interface HeroShowcaseItem {
+  id: string;
+  image: string;
+  alt?: string;
+  tag?: string;
+  title: string;
+  subtitle?: string;
+  price?: string;
+  oldPrice?: string;
+  disclaimer?: string;
+  badgeTitle?: string;
+  badgeSubtitle?: string;
+  productId?: string;
+}
+
 export interface SiteMedia {
   heroBanner?: string;
   heroBannerAlt?: string;
@@ -566,6 +581,8 @@ export interface SiteMedia {
   heroCardPrice?: string;
   heroCardOldPrice?: string;
   heroCardDisclaimer?: string;
+  heroShowcaseItems?: HeroShowcaseItem[];
+  heroShowcaseIntervalMs?: number;
   assuranceBanner?: string;
   logo?: string;
   gemLogo?: string;

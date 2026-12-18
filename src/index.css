@@ -1813,7 +1813,12 @@ input, select, textarea {
     height: 245px !important;
   }
   .km-hero-showcase-overlay {
-    padding: 1.75rem 1rem 0.95rem !important;
+    padding: 2rem 1rem 0.9rem !important;
+  }
+  .km-hero-showcase-arrow {
+    width: 28px !important;
+    height: 28px !important;
+    top: 38% !important;
   }
   .km-section-compact {
     padding: 2.25rem 0 !important;
@@ -1900,4 +1905,34 @@ input, select, textarea {
   .km-hero-showcase-price {
     font-size: 1.12rem !important;
   }
+}
+
+@keyframes kmShowcaseFade {
+  0% {
+    opacity: 0.55;
+    transform: scale(1.015);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes kmShowcaseProgress {
+  0% {
+    width: 0%;
+  }
+  100% {
+    width: 100%;
+  }
+}
+
+.km-showcase-fade {
+  animation: kmShowcaseFade 0.45s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.km-showcase-progress-bar {
+  animation-name: kmShowcaseProgress;
+  animation-timing-function: linear;
+  animation-fill-mode: forwards;
 }
