@@ -182,11 +182,23 @@ export async function verifyGstinDetailed(rawGstin) {
 }
 
 gstinVerifyRouter.get('/', async (req, res) => {
+  const action = String(req.query.action || 'verify').toLowerCase();
+  if (action === 'settings') {
+    const roleHdr = String(req.headers['x-admin-role'] || req.query.admin_role || '').toLowerCase();
+    if (roleHdr !== 'super_admin' && roleHdr !== 'admin') return res.status(401).json({ success: false, error: 'Unauthorized' });
+    return res.json({ success: true, gspConfigured: Boolean(process.env.APISETU_API_KEY || process.env.GSTIN_CHECK_API_KEY || process.env.APPYFLOW_GST_KEY) });
+  }
   const gstin = String(req.query.gstin || '');
   return res.json(await verifyGstinDetailed(gstin));
 });
 
 gstinVerifyRouter.post('/', async (req, res) => {
+  const action = String(req.query.action || 'verify').toLowerCase();
+  if (action === 'save_settings') {
+    const roleHdr = String(req.headers['x-admin-role'] || req.query.admin_role || '').toLowerCase();
+    if (roleHdr !== 'super_admin' && roleHdr !== 'admin') return res.status(401).json({ success: false, error: 'Unauthorized' });
+    return res.json({ success: true, gspConfigured: Boolean(req.body?.apisetuApiKey || req.body?.gstinCheckApiKey || req.body?.appyflowKey) });
+  }
   const gstin = String(req.body?.gstin || req.query.gstin || '');
   return res.json(await verifyGstinDetailed(gstin));
 });

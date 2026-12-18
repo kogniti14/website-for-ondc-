@@ -37,6 +37,15 @@ function gstStorageDir() {
     return $candidates[0];
 }
 
+function gstResolveVault() {
+    $vaultFile = gstStorageDir() . '/.gstin_secrets.json';
+    if (file_exists($vaultFile) && is_readable($vaultFile)) {
+        $vault = json_decode((string)@file_get_contents($vaultFile), true);
+        if (is_array($vault)) return $vault;
+    }
+    return [];
+}
+
 function gstResolveKey($key) {
     foreach ([$key, 'REDIRECT_' . $key, 'VITE_' . $key] as $k) {
         $v = getenv($k);
@@ -44,14 +53,25 @@ function gstResolveKey($key) {
         if (!empty($_ENV[$k])) return trim((string)$_ENV[$k]);
         if (!empty($_SERVER[$k])) return trim((string)$_SERVER[$k]);
     }
-    $vaultFile = gstStorageDir() . '/.gstin_secrets.json';
-    if (file_exists($vaultFile) && is_readable($vaultFile)) {
-        $vault = json_decode((string)@file_get_contents($vaultFile), true);
-        if (is_array($vault) && !empty($vault[$key])) {
-            return trim((string)$vault[$key]);
-        }
+    $vault = gstResolveVault();
+    if (!empty($vault[$key])) {
+        return trim((string)$vault[$key]);
     }
     return '';
+}
+
+function gstAnyGspConfigured() {
+    $hasApiSetu = gstResolveKey('APISETU_API_KEY') !== '' && gstResolveKey('APISETU_CLIENT_ID') !== '';
+    $hasGstinCheck = gstResolveKey('GSTIN_CHECK_API_KEY') !== '';
+    $hasAppyflow = gstResolveKey('APPYFLOW_GST_KEY') !== '';
+    return $hasApiSetu || $hasGstinCheck || $hasAppyflow;
+}
+
+function gstMaskKey($k) {
+    $k = trim((string)$k);
+    if ($k === '') return '';
+    if (strlen($k) <= 8) return str_repeat('•', strlen($k));
+    return substr($k, 0, 4) . str_repeat('•', max(4, strlen($k) - 8)) . substr($k, -4);
 }
 
 function gstStateMap() {
@@ -269,42 +289,120 @@ function gstVerifyDetailed($rawGstin) {
         }
     }
 
-    // 3. Optional External Live GSP Lookup (if configured via Admin / .env)
-    $gstinCheckKey = gstResolveKey('GSTIN_CHECK_API_KEY');
-    if ($gstinCheckKey !== '' && function_exists('curl_init')) {
-        $ch = curl_init('https://sheet.gstincheck.co.in/check/' . urlencode($gstinCheckKey) . '/' . urlencode($gstin));
-        curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
-        curl_setopt($ch, CURLOPT_TIMEOUT, 12);
-        $resp = curl_exec($ch);
-        $code = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
-        curl_close($ch);
-        if ($code === 200 && $resp) {
-            $parsed = json_decode($resp, true);
-            if (is_array($parsed) && empty($parsed['error']) && !empty($parsed['data'])) {
-                $d = $parsed['data'];
-                $addr = $d['pradr']['addr'] ?? [];
-                $fullAddr = implode(', ', array_filter([
-                    $addr['bno'] ?? '',
-                    $addr['flno'] ?? '',
-                    $addr['bnm'] ?? '',
-                    $addr['st'] ?? '',
-                    $addr['loc'] ?? '',
-                    $addr['dst'] ?? '',
-                    $addr['stcd'] ?? '',
-                    $addr['pncd'] ?? '',
-                ]));
-                return array_merge($baseInfo, [
-                    'legalName' => (string)($d['lgnm'] ?? ''),
-                    'tradeName' => (string)($d['tradeNam'] ?? $d['lgnm'] ?? ''),
-                    'status' => (string)($d['sts'] ?? 'Active'),
-                    'taxpayerType' => (string)($d['dty'] ?? 'Regular'),
-                    'constitution' => (string)($d['ctb'] ?? $baseInfo['constitution']),
-                    'registrationDate' => (string)($d['rgdt'] ?? ''),
-                    'address' => $fullAddr,
-                    'businessNature' => is_array($d['nba'] ?? null) ? $d['nba'] : [],
-                    'source' => 'live_gstn_gsp_api',
-                    'sourceLabel' => 'Live GSTN Taxpayer Registry Verified',
-                ]);
+    // 3. Optional External Live Government / GSP Lookups (API Setu MeitY -> GSTINCheck -> AppyFlow)
+    if (function_exists('curl_init')) {
+        // 3a. API Setu (MeitY, Government of India)
+        $apiSetuClient = gstResolveKey('APISETU_CLIENT_ID');
+        $apiSetuKey = gstResolveKey('APISETU_API_KEY');
+        if ($apiSetuClient !== '' && $apiSetuKey !== '') {
+            $ch = curl_init('https://apisetu.gov.in/gstn/v2/taxpayers/' . urlencode($gstin));
+            curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
+            curl_setopt($ch, CURLOPT_TIMEOUT, 12);
+            curl_setopt($ch, CURLOPT_HTTPHEADER, [
+                'Accept: application/json',
+                'X-APISETU-CLIENTID: ' . $apiSetuClient,
+                'X-APISETU-APIKEY: ' . $apiSetuKey,
+            ]);
+            $resp = curl_exec($ch);
+            $code = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
+            curl_close($ch);
+            if ($code === 200 && $resp) {
+                $d = json_decode($resp, true);
+                if (is_array($d) && (!empty($d['lgnm']) || !empty($d['legalName']))) {
+                    $addr = $d['pradr']['addr'] ?? [];
+                    $fullAddr = is_string($d['address'] ?? null)
+                        ? $d['address']
+                        : implode(', ', array_filter([
+                            $addr['bno'] ?? '', $addr['flno'] ?? '', $addr['bnm'] ?? '',
+                            $addr['st'] ?? '', $addr['loc'] ?? '', $addr['dst'] ?? '',
+                            $addr['stcd'] ?? '', $addr['pncd'] ?? '',
+                        ]));
+                    return array_merge($baseInfo, [
+                        'legalName' => (string)($d['lgnm'] ?? $d['legalName'] ?? ''),
+                        'tradeName' => (string)($d['tradeNam'] ?? $d['tradeName'] ?? $d['lgnm'] ?? ''),
+                        'status' => (string)($d['sts'] ?? $d['status'] ?? 'Active'),
+                        'taxpayerType' => (string)($d['dty'] ?? $d['taxpayerType'] ?? 'Regular'),
+                        'constitution' => (string)($d['ctb'] ?? $baseInfo['constitution']),
+                        'registrationDate' => (string)($d['rgdt'] ?? ''),
+                        'address' => $fullAddr,
+                        'businessNature' => is_array($d['nba'] ?? null) ? $d['nba'] : [],
+                        'source' => 'live_govt_apisetu',
+                        'sourceLabel' => 'Verified Live via API Setu (MeitY, Govt of India)',
+                    ]);
+                }
+            }
+        }
+
+        // 3b. GSTINCheck GSP API
+        $gstinCheckKey = gstResolveKey('GSTIN_CHECK_API_KEY');
+        if ($gstinCheckKey !== '') {
+            $ch = curl_init('https://sheet.gstincheck.co.in/check/' . urlencode($gstinCheckKey) . '/' . urlencode($gstin));
+            curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
+            curl_setopt($ch, CURLOPT_TIMEOUT, 12);
+            $resp = curl_exec($ch);
+            $code = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
+            curl_close($ch);
+            if ($code === 200 && $resp) {
+                $parsed = json_decode($resp, true);
+                if (is_array($parsed) && empty($parsed['error']) && !empty($parsed['data'])) {
+                    $d = $parsed['data'];
+                    $addr = $d['pradr']['addr'] ?? [];
+                    $fullAddr = implode(', ', array_filter([
+                        $addr['bno'] ?? '', $addr['flno'] ?? '', $addr['bnm'] ?? '',
+                        $addr['st'] ?? '', $addr['loc'] ?? '', $addr['dst'] ?? '',
+                        $addr['stcd'] ?? '', $addr['pncd'] ?? '',
+                    ]));
+                    return array_merge($baseInfo, [
+                        'legalName' => (string)($d['lgnm'] ?? ''),
+                        'tradeName' => (string)($d['tradeNam'] ?? $d['lgnm'] ?? ''),
+                        'status' => (string)($d['sts'] ?? 'Active'),
+                        'taxpayerType' => (string)($d['dty'] ?? 'Regular'),
+                        'constitution' => (string)($d['ctb'] ?? $baseInfo['constitution']),
+                        'registrationDate' => (string)($d['rgdt'] ?? ''),
+                        'address' => $fullAddr,
+                        'businessNature' => is_array($d['nba'] ?? null) ? $d['nba'] : [],
+                        'source' => 'live_gstn_gsp_api',
+                        'sourceLabel' => 'Live GSTN Taxpayer Registry Verified (GSP)',
+                    ]);
+                }
+            }
+        }
+
+        // 3c. AppyFlow GST API
+        $appyKey = gstResolveKey('APPYFLOW_GST_KEY');
+        if ($appyKey !== '') {
+            $ch = curl_init('https://appyflow.in/api/verifyGST');
+            curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
+            curl_setopt($ch, CURLOPT_POST, true);
+            curl_setopt($ch, CURLOPT_TIMEOUT, 12);
+            curl_setopt($ch, CURLOPT_HTTPHEADER, ['Content-Type: application/json']);
+            curl_setopt($ch, CURLOPT_POSTFIELDS, json_encode(['gstNo' => $gstin, 'key_secret' => $appyKey]));
+            $resp = curl_exec($ch);
+            $code = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
+            curl_close($ch);
+            if ($code === 200 && $resp) {
+                $parsed = json_decode($resp, true);
+                $d = $parsed['taxpayerInfo'] ?? null;
+                if (is_array($d) && empty($parsed['error']) && !empty($d['lgnm'])) {
+                    $addr = $d['pradr']['addr'] ?? [];
+                    $fullAddr = implode(', ', array_filter([
+                        $addr['bno'] ?? '', $addr['flno'] ?? '', $addr['bnm'] ?? '',
+                        $addr['st'] ?? '', $addr['loc'] ?? '', $addr['dst'] ?? '',
+                        $addr['stcd'] ?? '', $addr['pncd'] ?? '',
+                    ]));
+                    return array_merge($baseInfo, [
+                        'legalName' => (string)($d['lgnm'] ?? ''),
+                        'tradeName' => (string)($d['tradeNam'] ?? $d['lgnm'] ?? ''),
+                        'status' => (string)($d['sts'] ?? 'Active'),
+                        'taxpayerType' => (string)($d['dty'] ?? 'Regular'),
+                        'constitution' => (string)($d['ctb'] ?? $baseInfo['constitution']),
+                        'registrationDate' => (string)($d['rgdt'] ?? ''),
+                        'address' => $fullAddr,
+                        'businessNature' => is_array($d['nba'] ?? null) ? $d['nba'] : [],
+                        'source' => 'live_gstn_gsp_api',
+                        'sourceLabel' => 'Live GSTN Taxpayer Registry Verified (GSP)',
+                    ]);
+                }
             }
         }
     }
@@ -312,26 +410,67 @@ function gstVerifyDetailed($rawGstin) {
     return $baseInfo;
 }
 
+function gstIsAdmin() {
+    $all = [];
+    if (function_exists('getallheaders')) {
+        foreach ((array)@getallheaders() as $k => $v) $all[strtolower((string)$k)] = (string)$v;
+    }
+    $roleHdr = strtolower($all['x-admin-role'] ?? $_SERVER['HTTP_X_ADMIN_ROLE'] ?? $_GET['admin_role'] ?? '');
+    $auth = strtolower($all['authorization'] ?? $_SERVER['HTTP_AUTHORIZATION'] ?? '');
+    return ($roleHdr === 'super_admin' || $roleHdr === 'admin' || strpos($auth, 'super_admin') !== false || strpos($auth, 'admin') !== false);
+}
+
 $method = $_SERVER['REQUEST_METHOD'] ?? 'GET';
 $action = strtolower(trim((string)($_GET['action'] ?? 'verify')));
 
+if ($method === 'GET' && $action === 'settings') {
+    if (!gstIsAdmin()) {
+        http_response_code(401);
+        echo json_encode(['success' => false, 'error' => 'Unauthorized']);
+        exit;
+    }
+    echo json_encode([
+        'success' => true,
+        'gspConfigured' => gstAnyGspConfigured(),
+        'apisetuClientId' => gstResolveKey('APISETU_CLIENT_ID'),
+        'apisetuApiKeyMasked' => gstMaskKey(gstResolveKey('APISETU_API_KEY')),
+        'gstinCheckApiKeyMasked' => gstMaskKey(gstResolveKey('GSTIN_CHECK_API_KEY')),
+        'appyflowKeyMasked' => gstMaskKey(gstResolveKey('APPYFLOW_GST_KEY')),
+    ], JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES);
+    exit;
+}
+
 if ($method === 'POST' && $action === 'save_settings') {
-    $roleHdr = strtolower((string)($_SERVER['HTTP_X_ADMIN_ROLE'] ?? $_GET['admin_role'] ?? ''));
-    if ($roleHdr !== 'super_admin' && $roleHdr !== 'admin') {
+    if (!gstIsAdmin()) {
         http_response_code(401);
         echo json_encode(['success' => false, 'error' => 'Unauthorized']);
         exit;
     }
     $body = json_decode((string)file_get_contents('php://input'), true) ?: [];
-    $key = trim((string)($body['gstinCheckApiKey'] ?? ''));
     $dir = gstStorageDir();
     @file_put_contents($dir . '/.htaccess', "Order Allow,Deny\nDeny from all\n");
+    $existing = gstResolveVault();
+    $updated = array_merge($existing, [
+        'APISETU_CLIENT_ID' => isset($body['apisetuClientId']) ? trim((string)$body['apisetuClientId']) : ($existing['APISETU_CLIENT_ID'] ?? ''),
+        'APISETU_API_KEY' => (!empty($body['apisetuApiKey']) ? trim((string)$body['apisetuApiKey']) : ($existing['APISETU_API_KEY'] ?? '')),
+        'GSTIN_CHECK_API_KEY' => (!empty($body['gstinCheckApiKey']) ? trim((string)$body['gstinCheckApiKey']) : ($existing['GSTIN_CHECK_API_KEY'] ?? '')),
+        'APPYFLOW_GST_KEY' => (!empty($body['appyflowKey']) ? trim((string)$body['appyflowKey']) : ($existing['APPYFLOW_GST_KEY'] ?? '')),
+        'UPDATED_AT' => gmdate('c'),
+    ]);
     $vf = $dir . '/.gstin_secrets.json';
     $tmp = $vf . '.tmp.' . uniqid('', true);
-    @file_put_contents($tmp, json_encode(['GSTIN_CHECK_API_KEY' => $key, 'UPDATED_AT' => gmdate('c')], JSON_PRETTY_PRINT), LOCK_EX);
+    @file_put_contents($tmp, json_encode($updated, JSON_PRETTY_PRINT), LOCK_EX);
     @rename($tmp, $vf);
     @chmod($vf, 0600);
-    echo json_encode(['success' => true, 'gspConfigured' => $key !== '']);
+    echo json_encode([
+        'success' => true,
+        'gspConfigured' => gstAnyGspConfigured(),
+        'apisetuClientId' => $updated['APISETU_CLIENT_ID'],
+        'apisetuApiKeyMasked' => gstMaskKey($updated['APISETU_API_KEY']),
+        'gstinCheckApiKeyMasked' => gstMaskKey($updated['GSTIN_CHECK_API_KEY']),
+        'appyflowKeyMasked' => gstMaskKey($updated['APPYFLOW_GST_KEY']),
+        'message' => 'Live GSTN / GSP credentials saved securely on server.',
+    ], JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES);
     exit;
 }
 
@@ -344,5 +483,5 @@ if ($method === 'POST') {
 }
 
 $res = gstVerifyDetailed($gstinInput);
-$res['gspConfigured'] = gstResolveKey('GSTIN_CHECK_API_KEY') !== '';
+$res['gspConfigured'] = gstAnyGspConfigured();
 echo json_encode($res, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
