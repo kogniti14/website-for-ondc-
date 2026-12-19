@@ -176,9 +176,60 @@ export const ErpInvoicesTab: React.FC<{
   const [initPayMode, setInitPayMode] = useState<'Cash' | 'UPI' | 'Bank Transfer' | 'Card'>('Cash');
   const [notes, setNotes] = useState('');
   const [items, setItems] = useState<DraftLineItem[]>(() => [defaultRow(products)]);
+  const [statusFilter, setStatusFilter] = useState<'all' | 'unpaid' | 'paid' | 'cancelled'>('all');
+
+  // Direct Record Payment modal state for unpaid/partial invoices
+  const [payInvoice, setPayInvoice] = useState<ErpInvoice | null>(null);
+  const [payAmount, setPayAmount] = useState(0);
+  const [payMode, setPayMode] = useState<'Cash' | 'UPI' | 'Bank Transfer' | 'Cheque' | 'Card'>('UPI');
+  const [payDate, setPayDate] = useState(new Date().toISOString().slice(0, 10));
+  const [payRef, setPayRef] = useState('');
+  const [payNotes, setPayNotes] = useState('');
+  const [paySaving, setPaySaving] = useState(false);
 
   const selectedCust = customers.find((c) => c.id === customerId);
   const isInterstate = Boolean(selectedCust && selectedCust.state_code !== store.state_code);
+
+  const openRecordPayment = (inv: ErpInvoice) => {
+    setPayInvoice(inv);
+    setPayAmount(Number(inv.balance_due) || 0);
+    setPayMode('UPI');
+    setPayDate(new Date().toISOString().slice(0, 10));
+    setPayRef('');
+    setPayNotes(`Payment received for ${inv.invoice_number}`);
+  };
+
+  const handleInvoicePaymentSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!payInvoice || payAmount <= 0) return;
+    setPaySaving(true);
+    try {
+      const allocAmt = Math.min(payAmount, Number(payInvoice.balance_due) || payAmount);
+      const res = await erpService.recordPayment(store.store_id, {
+        customer_id: payInvoice.customer_id,
+        amount_received: payAmount,
+        payment_date: payDate,
+        payment_mode: payMode,
+        reference_number: payRef,
+        notes: payNotes,
+        allocations: [{ invoice_id: payInvoice.id, allocated_amount: allocAmt }],
+      });
+      onToast(`Payment Receipt ${res.payment.receipt_number} recorded for ${payInvoice.invoice_number}!`);
+      setPayInvoice(null);
+      await onRefresh();
+    } catch (err: any) {
+      onToast(err?.message || 'Failed to record payment.');
+    } finally {
+      setPaySaving(false);
+    }
+  };
+
+  const filteredInvoices = invoices.filter((inv) => {
+    if (statusFilter === 'unpaid') return inv.balance_due > 0 && inv.payment_status !== 'cancelled' && inv.payment_status !== 'credited';
+    if (statusFilter === 'paid') return inv.payment_status === 'paid';
+    if (statusFilter === 'cancelled') return inv.payment_status === 'cancelled' || inv.payment_status === 'credited';
+    return true;
+  });
 
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -208,9 +259,26 @@ export const ErpInvoicesTab: React.FC<{
         <h3 style={{ margin: 0, fontSize: '1.15rem', fontWeight: 800, display: 'flex', alignItems: 'center', gap: '0.45rem' }}>
           <Receipt size={18} color="#5B2C48" /> Tax, Retail &amp; Wholesale Invoices ({invoices.length})
         </h3>
-        <button type="button" onClick={() => { setCustomerId(''); setItems([defaultRow(products)]); setCreating(!creating); }} className="btn btn-primary btn-sm">
-          <Plus size={14} /> {creating ? 'Close Builder' : 'Create Invoice'}
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          {([
+            { id: 'all', label: `All (${invoices.length})` },
+            { id: 'unpaid', label: `Unpaid / Partial (${invoices.filter((i) => i.balance_due > 0 && i.payment_status !== 'cancelled' && i.payment_status !== 'credited').length})` },
+            { id: 'paid', label: `Paid (${invoices.filter((i) => i.payment_status === 'paid').length})` },
+            { id: 'cancelled', label: 'Cancelled / Credited' },
+          ] as const).map((f) => (
+            <button
+              key={f.id}
+              type="button"
+              onClick={() => setStatusFilter(f.id)}
+              className={`btn btn-xs ${statusFilter === f.id ? 'btn-secondary' : 'btn-outline'}`}
+            >
+              {f.label}
+            </button>
+          ))}
+          <button type="button" onClick={() => { setCustomerId(''); setItems([defaultRow(products)]); setCreating(!creating); }} className="btn btn-primary btn-sm">
+            <Plus size={14} /> {creating ? 'Close Builder' : 'Create Invoice'}
+          </button>
+        </div>
       </div>
 
       {creating && (
@@ -250,7 +318,7 @@ export const ErpInvoicesTab: React.FC<{
         <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.82rem' }}>
           <thead><tr style={{ background: '#F8FAFC', borderBottom: '1px solid #E2E8F0', textAlign: 'left' }}><th style={{ padding: '0.6rem' }}>Invoice #</th><th style={{ padding: '0.6rem' }}>Customer</th><th style={{ padding: '0.6rem' }}>Date / Due</th><th style={{ padding: '0.6rem', textAlign: 'right' }}>Total / Paid</th><th style={{ padding: '0.6rem', textAlign: 'right' }}>Balance</th><th style={{ padding: '0.6rem' }}>Status</th><th style={{ padding: '0.6rem' }}>Actions</th></tr></thead>
           <tbody>
-            {invoices.map((inv) => (
+            {filteredInvoices.map((inv) => (
               <tr key={inv.id} style={{ borderBottom: '1px solid #F1F5F9' }}>
                 <td style={{ padding: '0.6rem', fontFamily: 'monospace', fontWeight: 800 }}>
                   {inv.invoice_number}
@@ -263,6 +331,16 @@ export const ErpInvoicesTab: React.FC<{
                 <td style={{ padding: '0.6rem' }}><span className={`badge ${inv.payment_status === 'paid' ? 'badge-green' : inv.payment_status === 'cancelled' ? 'badge-rose' : 'badge-amber'}`}>{inv.payment_status}</span></td>
                 <td style={{ padding: '0.6rem' }}>
                   <div className="flex flex-wrap gap-1.5">
+                    {inv.balance_due > 0 && inv.payment_status !== 'cancelled' && inv.payment_status !== 'credited' && (
+                      <button
+                        type="button"
+                        onClick={() => openRecordPayment(inv)}
+                        className="btn btn-xs"
+                        style={{ background: '#059669', color: '#FFFFFF', border: 'none', fontWeight: 700 }}
+                      >
+                        <IndianRupee size={12} /> Record Payment
+                      </button>
+                    )}
                     <button type="button" onClick={() => onPreviewDoc('invoice', inv)} className="btn btn-outline btn-xs"><Eye size={12} /> PDF / Share</button>
                     {inv.payment_status !== 'cancelled' && inv.payment_status !== 'credited' && (
                       <>
@@ -288,6 +366,67 @@ export const ErpInvoicesTab: React.FC<{
           </tbody>
         </table>
       </div>
+
+      {/* Record Payment Modal for Unpaid / Partial Invoices */}
+      {payInvoice && (
+        <div className="modal-overlay" onClick={() => setPayInvoice(null)}>
+          <div className="modal-content" style={{ maxWidth: '480px', padding: '1.5rem' }} onClick={(e) => e.stopPropagation()}>
+            <h3 style={{ margin: '0 0 0.35rem', fontSize: '1.15rem', fontWeight: 800, color: '#0B2348', display: 'flex', alignItems: 'center', gap: '0.45rem' }}>
+              <IndianRupee size={18} color="#059669" /> Record Payment for {payInvoice.invoice_number}
+            </h3>
+            <div style={{ background: '#F8FAFC', border: '1px solid #E2E8F0', borderRadius: '10px', padding: '0.75rem 0.9rem', marginBottom: '1rem', fontSize: '0.82rem' }}>
+              <div>Customer: <strong>{payInvoice.customer_name}</strong></div>
+              <div className="flex flex-wrap gap-3" style={{ marginTop: '0.25rem' }}>
+                <span>Invoice Total: <strong>₹{payInvoice.grand_total.toLocaleString('en-IN')}</strong></span>
+                <span>Paid: <strong style={{ color: '#059669' }}>₹{payInvoice.amount_paid.toLocaleString('en-IN')}</strong></span>
+                <span>Balance Due: <strong style={{ color: '#D97706' }}>₹{payInvoice.balance_due.toLocaleString('en-IN')}</strong></span>
+              </div>
+            </div>
+            <form onSubmit={handleInvoicePaymentSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
+              <div className="grid" style={{ gridTemplateColumns: '1fr 1fr', gap: '0.75rem' }}>
+                <div>
+                  <label className="form-label">Amount Received (₹) *</label>
+                  <NumericInput
+                    min={0.01}
+                    className="form-input"
+                    required
+                    value={payAmount}
+                    onValueChange={setPayAmount}
+                  />
+                </div>
+                <div>
+                  <label className="form-label">Payment Date *</label>
+                  <input type="date" className="form-input" required value={payDate} onChange={(e) => setPayDate(e.target.value)} />
+                </div>
+                <div>
+                  <label className="form-label">Payment Mode</label>
+                  <select className="form-select" value={payMode} onChange={(e) => setPayMode(e.target.value as any)}>
+                    <option value="UPI">UPI</option>
+                    <option value="Cash">Cash</option>
+                    <option value="Bank Transfer">Bank Transfer / NEFT / RTGS</option>
+                    <option value="Cheque">Cheque</option>
+                    <option value="Card">Card</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="form-label">UTR / Reference / Cheque No</label>
+                  <input className="form-input" placeholder="e.g. UTR123456" value={payRef} onChange={(e) => setPayRef(e.target.value)} />
+                </div>
+              </div>
+              <div>
+                <label className="form-label">Receipt Notes</label>
+                <input className="form-input" value={payNotes} onChange={(e) => setPayNotes(e.target.value)} />
+              </div>
+              <div className="flex justify-end gap-2">
+                <button type="button" onClick={() => setPayInvoice(null)} className="btn btn-outline btn-sm">Cancel</button>
+                <button type="submit" disabled={paySaving} className="btn btn-sm" style={{ background: '#059669', color: '#FFFFFF', border: 'none', fontWeight: 700 }}>
+                  {paySaving ? 'Recording...' : 'Confirm & Record Payment'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 };
