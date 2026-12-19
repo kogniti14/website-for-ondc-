@@ -22,6 +22,8 @@ Options -Indexes -MultiViews
   RewriteRule ^ebooks/([a-zA-Z0-9_-]+)/?$ ebooks.php?action=$1 [QSA,L]
   RewriteRule ^erp/?$ erp.php [QSA,L]
   RewriteRule ^erp/(.+)$ erp.php?action=$1 [QSA,L]
+  RewriteRule ^live-traffic/?$ live-traffic.php [QSA,L]
+  RewriteRule ^live-traffic/([a-zA-Z0-9_-]+)/?$ live-traffic.php?action=$1 [QSA,L]
   RewriteRule ^razorpay-webhook/?$ ebooks.php?action=webhook [QSA,L]
   RewriteRule ^payment/([a-zA-Z0-9_-]+)/?$ payment.php?action=$1 [QSA,L]
 

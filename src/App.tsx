@@ -6,6 +6,7 @@ import { storageService } from './services/storageService';
 import { testimonialService } from './services/testimonialService';
 import { dataSyncBus } from './services/dataSyncBus';
 import { realtimeSyncService } from './services/realtimeSyncService';
+import { liveTrafficService } from './services/liveTrafficService';
 import { Product, B2COrder, B2BOrder, Category, B2CUser, MaintenanceSettings } from './types';
 import { ShieldCheck, Lock, Wrench } from 'lucide-react';
 import { MaintenancePage } from './components/common/MaintenancePage';
@@ -83,7 +84,7 @@ import { GalleryStory, CompanyCertification } from './types';
 
 const MainApp: React.FC = () => {
   const { role, b2cUser, b2bBusiness, isAdmin } = useAuth();
-  const { addToB2CCart, addToB2BCart } = useCart();
+  const { addToB2CCart, addToB2BCart, b2cCount, b2bCount } = useCart();
 
   // Navigation State
   const [activeTab, setActiveTab] = useState<string>('home');
@@ -218,6 +219,66 @@ const MainApp: React.FC = () => {
   useEffect(() => {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }, [activeTab, b2bTab]);
+
+  // Real-time storefront visitor telemetry (Admin Live Traffic Monitor)
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const rawPath = window.location.pathname || '/';
+    if (activeTab === 'admin' || rawPath.toLowerCase().startsWith('/admin') || isAdmin) {
+      return;
+    }
+
+    const resolvePortal = (): string => {
+      if (activeTab === 'ebooks' || activeTab === 'ebook-detail' || activeTab === 'my-library') return 'E-Books';
+      if (activeTab === 'offline-stores' || activeTab === 'store-dashboard') return 'Offline ERP';
+      if (activeTab === 'b2b' || isB2BCheckout) return 'B2B';
+      if (activeTab === 'support' || activeTab === 'track' || activeTab === 'cancellation') return 'Support';
+      return 'B2C';
+    };
+
+    const resolvePageTitle = (): string => {
+      if (selectedProduct) return selectedProduct.name;
+      if (activeTab === 'b2b') return `B2B · ${b2bTab}`;
+      if (activeTab === 'ebooks') return 'E-Books Store';
+      if (activeTab === 'ebook-detail') return 'E-Book Details';
+      if (activeTab === 'offline-stores') return 'Offline Store ERP';
+      if (activeTab === 'checkout') return isB2BCheckout ? 'B2B Checkout' : 'Checkout';
+      if (activeTab === 'cart') return 'Shopping Cart';
+      if (activeTab === 'home') return 'Home Storefront';
+      return activeTab.replace(/-/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
+    };
+
+    const buildInput = (eventType: 'page_view' | 'heartbeat' | 'leave') => ({
+      path: rawPath,
+      title: resolvePageTitle(),
+      portal: resolvePortal(),
+      cartCount: (b2cCount || 0) + (b2bCount || 0),
+      isCheckout: activeTab === 'checkout' || (activeTab === 'b2b' && b2bTab === 'cart'),
+      isAuthenticated: Boolean(b2cUser?.id || b2bBusiness?.id),
+      eventType,
+    });
+
+    liveTrafficService.sendPing(buildInput('page_view'));
+
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        liveTrafficService.sendPing(buildInput('heartbeat'));
+      }
+    }, 20000);
+
+    const handleLeave = () => {
+      liveTrafficService.sendPing(buildInput('leave'));
+    };
+
+    window.addEventListener('beforeunload', handleLeave);
+    window.addEventListener('pagehide', handleLeave);
+
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener('beforeunload', handleLeave);
+      window.removeEventListener('pagehide', handleLeave);
+    };
+  }, [activeTab, b2bTab, isB2BCheckout, selectedProduct?.id, selectedEbookSlugOrId, b2cCount, b2bCount, b2cUser?.id, b2bBusiness?.id, isAdmin]);
 
   // Canonical URL resolver for any tab / subtab state
   const getCanonicalUrl = (tab: string, b2bSubTab: string | null = b2bTab): string => {

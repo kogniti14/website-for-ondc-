@@ -49,6 +49,7 @@ import {
   BookMarked,
   Wrench,
   Store,
+  Activity,
 } from 'lucide-react';
 import { Product, B2COrder, B2BOrder, B2BBusiness, B2BQuotation, Coupon, AdminUser, AdminPermissions, Category, B2CUser, SiteMedia, HeroShowcaseItem, B2BOrderItemSummary, OrderItemSummary, B2BQuotationItem, B2BPaymentRecord, B2CAddress, B2BDocumentType, B2BDocumentAttachment, MaintenanceSettings } from '../../types';
 import { storageService } from '../../services/storageService';
@@ -76,6 +77,8 @@ import { ErpManagement } from '../../components/admin/ErpManagement';
 import { SupportTicketManagement } from '../../components/admin/SupportTicketManagement';
 import { OrderAlertSettingsPanel } from '../../components/admin/OrderAlertSettingsPanel';
 import { ShipmozoSettingsPanel } from '../../components/admin/ShipmozoSettingsPanel';
+import { LiveTrafficPanel } from '../../components/admin/LiveTrafficPanel';
+import { liveTrafficService, LiveTrafficSnapshot } from '../../services/liveTrafficService';
 import { shipmozoService } from '../../services/shipmozoService';
 import { supportTicketService } from '../../services/supportTicketService';
 import { NumericInput } from '../../components/common/NumericInput';
@@ -119,10 +122,11 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
   const { currentAdminUser, isSuperAdmin, logout } = useAuth();
 
   const [activeTab, setActiveTab] = useState<
-    'overview' | 'products' | 'ebooks' | 'offline_stores' | 'support_tickets' | 'order_alerts' | 'shipmozo' | 'categories' | 'b2c_orders' | 'b2b_orders' | 'verification' | 'rfqs' | 'coupons' | 'approvals' | 'credentials' | 'media' | 'razorpay' | 'gallery' | 'gallery_categories' | 'certifications' | 'cert_categories' | 'policies' | 'ondc' | 'testimonials' | 'company_master' | 'cancellations' | 'maintenance'
+    'overview' | 'live_traffic' | 'products' | 'ebooks' | 'offline_stores' | 'support_tickets' | 'order_alerts' | 'shipmozo' | 'categories' | 'b2c_orders' | 'b2b_orders' | 'verification' | 'rfqs' | 'coupons' | 'approvals' | 'credentials' | 'media' | 'razorpay' | 'gallery' | 'gallery_categories' | 'certifications' | 'cert_categories' | 'policies' | 'ondc' | 'testimonials' | 'company_master' | 'cancellations' | 'maintenance'
   >(() => {
     if (typeof window !== 'undefined') {
       const p = window.location.pathname.toLowerCase();
+      if (p.startsWith('/admin/live-traffic')) return 'live_traffic';
       if (p.startsWith('/admin/ondc')) return 'ondc';
       if (p.startsWith('/admin/ebooks')) return 'ebooks';
       if (p.startsWith('/admin/stores')) return 'offline_stores';
@@ -142,7 +146,9 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
     const handlePopState = () => {
       if (typeof window !== 'undefined') {
         const p = window.location.pathname.toLowerCase();
-        if (p.startsWith('/admin/ondc')) {
+        if (p.startsWith('/admin/live-traffic')) {
+          setActiveTab('live_traffic');
+        } else if (p.startsWith('/admin/ondc')) {
           setActiveTab('ondc');
         } else if (p.startsWith('/admin/company-master') || p.startsWith('/admin/company_master')) {
           setActiveTab('company_master');
@@ -163,6 +169,35 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
       setActiveTab('overview');
     }
   }, [activeTab, isSuperAdmin]);
+
+  // Live Website Traffic (Admin-Only Shopify-Style Live View)
+  const [liveTrafficSnapshot, setLiveTrafficSnapshot] = useState<LiveTrafficSnapshot | null>(null);
+  const [liveTrafficLoading, setLiveTrafficLoading] = useState(false);
+  const [liveTrafficError, setLiveTrafficError] = useState<string | null>(null);
+  const [liveTrafficAutoRefresh, setLiveTrafficAutoRefresh] = useState(true);
+
+  const fetchLiveTrafficSnapshot = async (showSpinner = false) => {
+    if (showSpinner) setLiveTrafficLoading(true);
+    try {
+      const snap = await liveTrafficService.getAdminLiveSnapshot();
+      setLiveTrafficSnapshot(snap);
+      setLiveTrafficError(null);
+    } catch (err: any) {
+      setLiveTrafficError(err?.message || 'Unable to fetch live traffic.');
+    } finally {
+      if (showSpinner) setLiveTrafficLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    fetchLiveTrafficSnapshot(true);
+    if (!liveTrafficAutoRefresh) return;
+    const intervalMs = activeTab === 'live_traffic' ? 5000 : 12000;
+    const timer = window.setInterval(() => {
+      fetchLiveTrafficSnapshot(false);
+    }, intervalMs);
+    return () => window.clearInterval(timer);
+  }, [activeTab, liveTrafficAutoRefresh]);
 
   // Website Maintenance Mode State
   const [maintenanceConfig, setMaintenanceConfig] = useState<MaintenanceSettings>(() =>
@@ -2613,6 +2648,34 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
 
             <button
               type="button"
+              onClick={() => setActiveTab('live_traffic')}
+              className="btn btn-sm"
+              style={{
+                background: 'rgba(16, 185, 129, 0.16)',
+                color: '#6EE7B7',
+                border: '1px solid rgba(16, 185, 129, 0.45)',
+                display: 'flex',
+                alignItems: 'center',
+                gap: '0.4rem',
+                fontWeight: 700,
+              }}
+              title="Open Shopify-Style Live Website Traffic View"
+            >
+              <span
+                style={{
+                  width: '8px',
+                  height: '8px',
+                  borderRadius: '999px',
+                  background: '#10B981',
+                  display: 'inline-block',
+                  boxShadow: '0 0 8px #10B981',
+                }}
+              />
+              Live Traffic: {liveTrafficSnapshot?.visitorsRightNow ?? 0}
+            </button>
+
+            <button
+              type="button"
               onClick={() => setActiveTab('maintenance')}
               className="btn btn-sm"
               style={{
@@ -2691,6 +2754,46 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
               }}
             >
               <BarChart3 size={16} /> Overview
+            </button>
+            <button
+              onClick={() => setActiveTab('live_traffic')}
+              data-tab="live_traffic"
+              data-active={activeTab === 'live_traffic'}
+              className="admin-nav-item"
+              style={{
+                padding: '0.5rem 0.2rem',
+                color: activeTab === 'live_traffic' ? '#059669' : 'var(--slate-600)',
+                borderBottom: activeTab === 'live_traffic' ? '2px solid #059669' : '2px solid transparent',
+                display: 'flex',
+                alignItems: 'center',
+                gap: '0.4rem',
+                fontSize: '0.9rem',
+                fontWeight: activeTab === 'live_traffic' ? 800 : 600,
+                background: 'transparent',
+                border: 'none',
+                borderBottomStyle: 'solid',
+                borderBottomWidth: '2px',
+                borderBottomColor: activeTab === 'live_traffic' ? '#059669' : 'transparent',
+                cursor: 'pointer',
+              }}
+            >
+              <Activity size={16} style={{ color: '#059669' }} /> Live Traffic
+              <span
+                style={{
+                  backgroundColor: '#DCFCE7',
+                  color: '#15803D',
+                  fontSize: '0.64rem',
+                  fontWeight: 800,
+                  padding: '0.12rem 0.45rem',
+                  borderRadius: '999px',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '0.25rem',
+                }}
+              >
+                <span style={{ width: '6px', height: '6px', borderRadius: '999px', background: '#16A34A', display: 'inline-block' }} />
+                {liveTrafficSnapshot?.visitorsRightNow ?? 0} Live
+              </span>
             </button>
             <button
               onClick={() => setActiveTab('products')}
@@ -3549,6 +3652,18 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
           </div>
         )}
 
+        {/* Live Website Traffic (Admin-Only Shopify-Style Live View) */}
+        {activeTab === 'live_traffic' && (
+          <LiveTrafficPanel
+            snapshot={liveTrafficSnapshot}
+            loading={liveTrafficLoading}
+            error={liveTrafficError}
+            autoRefresh={liveTrafficAutoRefresh}
+            onToggleAutoRefresh={() => setLiveTrafficAutoRefresh((v) => !v)}
+            onRefreshNow={() => fetchLiveTrafficSnapshot(true)}
+          />
+        )}
+
         {/* E-Books & Digital Publications Tab */}
         {activeTab === 'ebooks' && <EbookManagement />}
 
@@ -3813,6 +3928,85 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
                   Customize Notice
                 </button>
               </div>
+            </div>
+
+            {/* Shopify-Style Live Website Traffic Summary Card (Admin Only) */}
+            <div
+              className="card"
+              style={{
+                padding: '1.25rem 1.5rem',
+                marginBottom: '1.75rem',
+                background: 'linear-gradient(135deg, #0F172A 0%, #1E293B 100%)',
+                border: '1px solid #334155',
+                borderRadius: '14px',
+                color: '#FFFFFF',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                flexWrap: 'wrap',
+                gap: '1rem',
+              }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>
+                <div
+                  style={{
+                    width: '48px',
+                    height: '48px',
+                    borderRadius: '12px',
+                    background: 'rgba(16, 185, 129, 0.16)',
+                    border: '1px solid rgba(16, 185, 129, 0.4)',
+                    color: '#34D399',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    flexShrink: 0,
+                  }}
+                >
+                  <Activity size={24} />
+                </div>
+                <div>
+                  <div className="flex items-center gap-2 flex-wrap" style={{ fontSize: '1rem', fontWeight: 800 }}>
+                    <span>Live Visitors Right Now:</span>
+                    <span style={{ fontSize: '1.35rem', color: '#34D399' }}>
+                      {liveTrafficSnapshot?.visitorsRightNow ?? 0}
+                    </span>
+                    <span
+                      style={{
+                        background: 'rgba(16, 185, 129, 0.2)',
+                        color: '#6EE7B7',
+                        fontSize: '0.68rem',
+                        fontWeight: 700,
+                        padding: '0.15rem 0.5rem',
+                        borderRadius: '999px',
+                      }}
+                    >
+                      ● {liveTrafficSnapshot?.activeLast60s ?? 0} active in last 60s
+                    </span>
+                  </div>
+                  <div style={{ fontSize: '0.8rem', color: '#CBD5E1', marginTop: '0.2rem' }}>
+                    Carts: <strong>{liveTrafficSnapshot?.activeCarts ?? 0}</strong> · In Checkout:{' '}
+                    <strong>{liveTrafficSnapshot?.activeCheckouts ?? 0}</strong> · Views Today:{' '}
+                    <strong>{liveTrafficSnapshot?.todayPageViews ?? 0}</strong> · Unique Today:{' '}
+                    <strong>{liveTrafficSnapshot?.todayUniqueVisitors ?? 0}</strong>
+                  </div>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setActiveTab('live_traffic')}
+                className="btn btn-sm"
+                style={{
+                  background: '#10B981',
+                  color: '#062E22',
+                  border: 'none',
+                  fontWeight: 800,
+                  padding: '0.6rem 1.2rem',
+                  borderRadius: '9px',
+                }}
+              >
+                Open Live View →
+              </button>
             </div>
 
             <div className="grid" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '1.25rem', marginBottom: '2.5rem' }}>
