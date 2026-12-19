@@ -2,7 +2,6 @@ import React, { useState, useEffect } from 'react';
 import {
   ArrowLeft,
   BookOpen,
-  Star,
   Eye,
   ShoppingBag,
   ShieldCheck,
@@ -13,12 +12,11 @@ import {
   CheckCircle2,
   ListOrdered,
   Download,
-  Send,
   Award,
   TrendingUp,
   Sparkles,
 } from 'lucide-react';
-import { Ebook, EbookReview, EbookSettings } from '../../types';
+import { Ebook, EbookSettings } from '../../types';
 import { ebookService, calculateEbookTaxPreview } from '../../services/ebookService';
 import { useAuth } from '../../context/AuthContext';
 import { EbookPreviewModal } from '../../components/ebooks/EbookPreviewModal';
@@ -42,7 +40,6 @@ export const EbookDetailPage: React.FC<EbookDetailPageProps> = ({
     (b2cUser?.id && b2cUser?.email) || (b2bBusiness?.id && b2bBusiness?.businessEmail)
   );
   const [book, setBook] = useState<Ebook | null>(null);
-  const [reviews, setReviews] = useState<EbookReview[]>([]);
   const [settings, setSettings] = useState<Partial<EbookSettings>>({});
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -70,15 +67,6 @@ export const EbookDetailPage: React.FC<EbookDetailPageProps> = ({
     setShowCheckout(true);
   };
 
-  // Review Form State
-  const [revName, setRevName] = useState(b2cUser?.name || b2bBusiness?.contactPerson || '');
-  const [revEmail, setRevEmail] = useState(b2cUser?.email || b2bBusiness?.businessEmail || '');
-  const [revRating, setRevRating] = useState(5);
-  const [revTitle, setRevTitle] = useState('');
-  const [revComment, setRevComment] = useState('');
-  const [revSubmitting, setRevSubmitting] = useState(false);
-  const [revNotice, setRevNotice] = useState<string | null>(null);
-
   useEffect(() => {
     loadBook();
   }, [bookIdOrSlug]);
@@ -92,7 +80,6 @@ export const EbookDetailPage: React.FC<EbookDetailPageProps> = ({
         ebookService.getCatalog().catch(() => ({ settings: {} })),
       ]);
       setBook(bookRes.book);
-      setReviews(bookRes.reviews || []);
       setSettings((catRes as any).settings || {});
       if (typeof document !== 'undefined' && bookRes.book) {
         document.title = `${bookRes.book.title} | Kogniti Minds Digital Publications`;
@@ -101,36 +88,6 @@ export const EbookDetailPage: React.FC<EbookDetailPageProps> = ({
       setError(err?.message || 'E-Book not found.');
     } finally {
       setLoading(false);
-    }
-  };
-
-  const handleSubmitReview = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!book) return;
-    setRevSubmitting(true);
-    setRevNotice(null);
-    try {
-      const res = await ebookService.submitReview({
-        ebookId: book.id,
-        customerName: revName.trim(),
-        customerEmail: revEmail.trim(),
-        userId: b2cUser?.id || b2bBusiness?.id,
-        rating: revRating,
-        title: revTitle.trim(),
-        comment: revComment.trim(),
-      });
-      setRevNotice(
-        res.status === 'approved'
-          ? 'Thank you! Your verified review has been published.'
-          : 'Thank you! Your review has been submitted for moderation.'
-      );
-      setRevTitle('');
-      setRevComment('');
-      loadBook();
-    } catch (err: any) {
-      setRevNotice(err?.message || 'Unable to submit review.');
-    } finally {
-      setRevSubmitting(false);
     }
   };
 
@@ -249,17 +206,13 @@ export const EbookDetailPage: React.FC<EbookDetailPageProps> = ({
                 {book.subtitle}
               </p>
 
-              {/* Rating & Author */}
+              {/* Author & Publication Format */}
               <div className="flex flex-wrap items-center gap-4" style={{ marginBottom: '1.25rem', fontSize: '0.86rem' }}>
-                <div className="flex items-center gap-1">
-                  {[1, 2, 3, 4, 5].map((s) => (
-                    <Star key={s} size={16} fill={s <= Math.round(book.rating || 5) ? '#F59E0B' : 'none'} color="#F59E0B" />
-                  ))}
-                  <strong style={{ marginLeft: '0.25rem' }}>{(book.rating || 5).toFixed(1)}</strong>
-                  <span style={{ color: '#64748B' }}>({book.reviewCount || 0} reviews)</span>
-                </div>
-                <span style={{ color: '#CBD5E1' }}>|</span>
                 <span>Author: <strong style={{ color: '#0B2348' }}>{book.author}</strong></span>
+                <span style={{ color: '#CBD5E1' }}>|</span>
+                <span style={{ color: '#475569' }}>
+                  <strong style={{ color: '#5B2C48' }}>{book.fileFormat || 'PDF'}</strong> ({book.pages} Pages)
+                </span>
               </div>
 
               {/* Specifications Grid */}
@@ -412,108 +365,6 @@ export const EbookDetailPage: React.FC<EbookDetailPageProps> = ({
                 ))}
               </ol>
             </div>
-          </div>
-        </div>
-
-        {/* Customer Ratings & Reviews */}
-        <div
-          className="card"
-          style={{
-            background: '#FFFFFF',
-            borderRadius: '20px',
-            padding: '2rem',
-            border: '1px solid #E2E8F0',
-            marginTop: '2rem',
-          }}
-        >
-          <div className="grid" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 280px), 1fr))', gap: '2rem' }}>
-            <div>
-              <h2 style={{ fontSize: '1.35rem', fontWeight: 800, color: '#0B2348', marginBottom: '1rem' }}>
-                Reader Ratings &amp; Reviews ({reviews.length})
-              </h2>
-
-              {reviews.length === 0 ? (
-                <p style={{ color: '#64748B', fontSize: '0.9rem' }}>
-                  No reviews yet. Purchase and share the first verified review!
-                </p>
-              ) : (
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
-                  {reviews.map((rev) => (
-                    <div key={rev.id} style={{ padding: '1rem', borderRadius: '12px', border: '1px solid #E2E8F0', background: '#F8FAFC' }}>
-                      <div className="flex items-center justify-between flex-wrap gap-2" style={{ marginBottom: '0.4rem' }}>
-                        <div className="flex items-center gap-2">
-                          <strong style={{ fontSize: '0.9rem', color: '#0B2348' }}>{rev.customerName}</strong>
-                          {rev.isVerifiedPurchase && (
-                            <span style={{ background: '#DCFCE7', color: '#15803D', fontSize: '0.68rem', fontWeight: 700, padding: '0.15rem 0.5rem', borderRadius: '999px' }}>
-                              ✓ Verified Purchaser
-                            </span>
-                          )}
-                        </div>
-                        <div className="flex items-center gap-0.5">
-                          {[1, 2, 3, 4, 5].map((n) => (
-                            <Star key={n} size={13} fill={n <= rev.rating ? '#F59E0B' : 'none'} color="#F59E0B" />
-                          ))}
-                        </div>
-                      </div>
-                      <div style={{ fontWeight: 700, fontSize: '0.88rem', color: '#1E293B', marginBottom: '0.25rem' }}>{rev.title}</div>
-                      <p style={{ fontSize: '0.84rem', color: '#475569', lineHeight: 1.5, margin: 0 }}>{rev.comment}</p>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-
-            <form onSubmit={handleSubmitReview} style={{ background: '#FAF5F8', borderRadius: '14px', padding: '1.35rem', border: '1px solid rgba(91, 44, 72, 0.16)' }}>
-              <h3 style={{ fontSize: '1.1rem', fontWeight: 800, color: '#5B2C48', marginBottom: '0.85rem' }}>
-                Write a Review
-              </h3>
-              {revNotice && (
-                <div style={{ padding: '0.7rem 0.9rem', background: '#ECFDF5', color: '#065F46', borderRadius: '8px', fontSize: '0.82rem', marginBottom: '0.85rem', fontWeight: 600 }}>
-                  {revNotice}
-                </div>
-              )}
-              <div className="grid" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 190px), 1fr))', gap: '0.65rem', marginBottom: '0.75rem' }}>
-                <div>
-                  <label className="form-label">Your Name *</label>
-                  <input type="text" className="form-input" value={revName} onChange={(e) => setRevName(e.target.value)} required />
-                </div>
-                <div>
-                  <label className="form-label">Purchase Email</label>
-                  <input type="email" className="form-input" value={revEmail} onChange={(e) => setRevEmail(e.target.value)} placeholder="For verified badge" />
-                </div>
-              </div>
-              <div className="form-group" style={{ marginBottom: '0.75rem' }}>
-                <label className="form-label">Rating</label>
-                <div className="flex gap-2">
-                  {[1, 2, 3, 4, 5].map((r) => (
-                    <button
-                      type="button"
-                      key={r}
-                      onClick={() => setRevRating(r)}
-                      style={{ background: 'none', border: 'none', cursor: 'pointer', padding: '0.2rem' }}
-                    >
-                      <Star size={22} fill={r <= revRating ? '#F59E0B' : 'none'} color="#F59E0B" />
-                    </button>
-                  ))}
-                </div>
-              </div>
-              <div className="form-group" style={{ marginBottom: '0.75rem' }}>
-                <label className="form-label">Review Title</label>
-                <input type="text" className="form-input" value={revTitle} onChange={(e) => setRevTitle(e.target.value)} placeholder="Summarize your experience" />
-              </div>
-              <div className="form-group" style={{ marginBottom: '0.9rem' }}>
-                <label className="form-label">Review Comment *</label>
-                <textarea className="form-input" rows={3} value={revComment} onChange={(e) => setRevComment(e.target.value)} required placeholder="Share how this E-Book helped you..." />
-              </div>
-              <button
-                type="submit"
-                disabled={revSubmitting}
-                className="btn btn-sm"
-                style={{ background: '#5B2C48', color: '#FFFFFF', border: 'none', fontWeight: 700, padding: '0.6rem 1.2rem', borderRadius: '8px' }}
-              >
-                <Send size={14} /> {revSubmitting ? 'Submitting...' : 'Submit Review'}
-              </button>
-            </form>
           </div>
         </div>
       </div>

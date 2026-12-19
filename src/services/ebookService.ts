@@ -1,7 +1,6 @@
 import {
   Ebook,
   EbookCategory,
-  EbookReview,
   EbookSettings,
   EbookOrder,
   EbookInvoice,
@@ -157,13 +156,12 @@ class EbookService {
   async getCatalog(): Promise<{
     books: Ebook[];
     categories: EbookCategory[];
-    reviews: EbookReview[];
     settings: Partial<EbookSettings>;
   }> {
     return this.requestJson('catalog');
   }
 
-  async getBook(idOrSlug: string): Promise<{ book: Ebook; reviews: EbookReview[] }> {
+  async getBook(idOrSlug: string): Promise<{ book: Ebook }> {
     return this.requestJson('book', { query: { idOrSlug } });
   }
 
@@ -216,18 +214,6 @@ class EbookService {
     });
   }
 
-  async submitReview(payload: {
-    ebookId: string;
-    customerName: string;
-    customerEmail?: string;
-    userId?: string;
-    rating: number;
-    title: string;
-    comment: string;
-  }): Promise<{ review: EbookReview; status: string }> {
-    return this.requestJson('submit-review', { method: 'POST', body: payload });
-  }
-
   // Admin methods
   async getAdminOverview(): Promise<{
     books: Ebook[];
@@ -236,7 +222,6 @@ class EbookService {
     invoices: EbookInvoice[];
     permissions: EbookDownloadPermission[];
     downloadLogs: EbookDownloadLog[];
-    reviews: EbookReview[];
     settings: EbookSettings;
     analytics: EbookAnalytics;
   }> {
@@ -284,14 +269,6 @@ class EbookService {
     return this.requestJson('admin-refund-order', {
       method: 'POST',
       body: { orderId, reason, ...(refundAmount ? { refundAmount } : {}) },
-      isAdmin: true,
-    });
-  }
-
-  async moderateReview(reviewId: string, status: 'approved' | 'rejected' | 'delete'): Promise<{ success: boolean }> {
-    return this.requestJson('admin-moderate-review', {
-      method: 'POST',
-      body: { reviewId, status },
       isAdmin: true,
     });
   }

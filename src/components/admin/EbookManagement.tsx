@@ -4,7 +4,6 @@ import {
   BarChart3,
   ShoppingCart,
   FolderTree,
-  MessageSquare,
   Settings,
   ShieldAlert,
   Plus,
@@ -29,7 +28,6 @@ import {
   EbookCategory,
   EbookOrder,
   EbookInvoice,
-  EbookReview,
   EbookSettings,
   EbookAnalytics,
   EbookDownloadLog,
@@ -39,7 +37,7 @@ import { NumericInput } from '../common/NumericInput';
 import { getProductionApiUrl } from '../../services/apiConfig';
 import { EbookInvoiceModal } from '../ebooks/EbookInvoiceModal';
 
-type SubTab = 'analytics' | 'books' | 'orders' | 'categories' | 'reviews' | 'logs' | 'settings';
+type SubTab = 'analytics' | 'books' | 'orders' | 'categories' | 'logs' | 'settings';
 
 const readFileAsBase64 = (file: File): Promise<string> =>
   new Promise((resolve, reject) => {
@@ -58,7 +56,6 @@ export const EbookManagement: React.FC = () => {
   const [categories, setCategories] = useState<EbookCategory[]>([]);
   const [orders, setOrders] = useState<EbookOrder[]>([]);
   const [invoices, setInvoices] = useState<EbookInvoice[]>([]);
-  const [reviews, setReviews] = useState<EbookReview[]>([]);
   const [downloadLogs, setDownloadLogs] = useState<EbookDownloadLog[]>([]);
   const [settings, setSettings] = useState<EbookSettings>({
     defaultGstRate: 0,
@@ -117,7 +114,6 @@ export const EbookManagement: React.FC = () => {
       setCategories(res.categories || []);
       setOrders(res.orders || []);
       setInvoices(res.invoices || []);
-      setReviews(res.reviews || []);
       setDownloadLogs(res.downloadLogs || []);
       if (res.settings) setSettings(res.settings);
       if (res.analytics) setAnalytics(res.analytics);
@@ -304,16 +300,6 @@ export const EbookManagement: React.FC = () => {
     }
   };
 
-  const handleModerateReview = async (reviewId: string, status: 'approved' | 'rejected' | 'delete') => {
-    try {
-      await ebookService.moderateReview(reviewId, status);
-      showToast('success', `Review ${status === 'delete' ? 'deleted' : status}.`);
-      await loadOverview();
-    } catch (err: any) {
-      showToast('error', err?.message || 'Moderation failed.');
-    }
-  };
-
   const getAdminInvoicePdfUrl = (invoiceId: string, isCreditNote = false) =>
     getProductionApiUrl(
       `/api/ebooks.php?action=invoice-pdf&invoiceId=${encodeURIComponent(invoiceId)}&admin_role=super_admin${isCreditNote ? '&type=credit_note' : ''}`
@@ -421,7 +407,6 @@ export const EbookManagement: React.FC = () => {
             { id: 'books', label: `Catalog (${books.length})`, icon: BookOpen },
             { id: 'orders', label: `Orders & Invoices (${orders.length})`, icon: ShoppingCart },
             { id: 'categories', label: `Categories (${categories.length})`, icon: FolderTree },
-            { id: 'reviews', label: `Reviews (${reviews.length})`, icon: MessageSquare },
             { id: 'logs', label: `Download Security Logs (${downloadLogs.length})`, icon: ShieldAlert },
             { id: 'settings', label: 'GST & Security Settings', icon: Settings },
           ] as const
@@ -747,41 +732,6 @@ export const EbookManagement: React.FC = () => {
                 </div>
               ))}
             </div>
-          </div>
-        </div>
-      )}
-
-      {/* 5. REVIEWS TAB */}
-      {subTab === 'reviews' && (
-        <div className="card" style={{ background: '#FFFFFF', borderRadius: '16px', padding: '1.35rem', border: '1px solid #E2E8F0' }}>
-          <h3 style={{ fontSize: '1.05rem', fontWeight: 800, marginBottom: '1rem' }}>Customer Reviews Moderation</h3>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '0.8rem' }}>
-            {reviews.map((r) => (
-              <div key={r.id} className="flex flex-wrap justify-between items-center gap-3" style={{ padding: '0.9rem 1rem', border: '1px solid #E2E8F0', borderRadius: '10px', background: '#F8FAFC' }}>
-                <div style={{ flex: 1, minWidth: '240px' }}>
-                  <div className="flex items-center gap-2">
-                    <strong>{r.customerName}</strong>
-                    <span style={{ fontSize: '0.75rem', color: '#5B2C48', fontWeight: 700 }}>★ {r.rating}/5</span>
-                    <span className={`badge ${r.status === 'approved' ? 'badge-green' : r.status === 'rejected' ? 'badge-red' : 'badge-amber'}`} style={{ fontSize: '0.68rem' }}>
-                      {r.status}
-                    </span>
-                  </div>
-                  <div style={{ fontSize: '0.78rem', color: '#64748B' }}>{r.ebookTitle}</div>
-                  <div style={{ fontSize: '0.84rem', marginTop: '0.25rem' }}><strong>{r.title}:</strong> {r.comment}</div>
-                </div>
-                <div className="flex gap-1.5">
-                  <button onClick={() => handleModerateReview(r.id, 'approved')} className="btn btn-outline btn-sm" style={{ color: '#059669', borderColor: '#A7F3D0' }}>
-                    <CheckCircle2 size={13} /> Approve
-                  </button>
-                  <button onClick={() => handleModerateReview(r.id, 'rejected')} className="btn btn-outline btn-sm" style={{ color: '#D97706', borderColor: '#FDE68A' }}>
-                    <XCircle size={13} /> Reject
-                  </button>
-                  <button onClick={() => handleModerateReview(r.id, 'delete')} className="btn btn-outline btn-sm" style={{ color: '#BE123C', borderColor: '#FECDD3' }}>
-                    <Trash2 size={13} />
-                  </button>
-                </div>
-              </div>
-            ))}
           </div>
         </div>
       )}

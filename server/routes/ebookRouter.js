@@ -572,17 +572,15 @@ const handleAction = async (req, res) => {
   if (req.method === 'GET' && action === 'catalog') {
     const books = (persistentStore.getAll('ebooks') || []).filter((b) => b.isPublished !== false).map(sanitizeBookForPublic);
     const categories = persistentStore.getAll('ebook_categories') || [];
-    const reviews = (persistentStore.getAll('ebook_reviews') || []).filter((r) => r.status === 'approved');
     const settings = getSettings();
-    return res.json({ success: true, books, categories, reviews, settings });
+    return res.json({ success: true, books, categories, settings });
   }
 
   if (req.method === 'GET' && action === 'book') {
     const idOrSlug = String(req.query.id || req.query.slug || req.query.idOrSlug || '');
     const book = (persistentStore.getAll('ebooks') || []).find((b) => b.id === idOrSlug || b.slug === idOrSlug);
     if (!book || (book.isPublished === false && !isAdminAuthorized(req))) return res.status(404).json({ success: false, error: 'E-Book not found' });
-    const reviews = (persistentStore.getAll('ebook_reviews') || []).filter((r) => r.ebookId === book.id && r.status === 'approved');
-    return res.json({ success: true, book: sanitizeBookForPublic(book), reviews });
+    return res.json({ success: true, book: sanitizeBookForPublic(book) });
   }
 
   if (req.method === 'GET' && action === 'preview') {
@@ -861,28 +859,6 @@ const handleAction = async (req, res) => {
     return res.send(pdf);
   }
 
-  if (req.method === 'POST' && action === 'submit-review') {
-    const { ebookId, customerName, customerEmail = '', userId = '', rating = 5, title = '', comment } = body;
-    if (!ebookId || !customerName || !comment) return res.status(400).json({ success: false, error: 'Missing required fields' });
-    const books = persistentStore.getAll('ebooks') || [];
-    const bIdx = books.findIndex((b) => b.id === ebookId);
-    if (bIdx === -1) return res.status(404).json({ success: false, error: 'E-Book not found' });
-    const cleanEmail = String(customerEmail).trim().toLowerCase();
-    const paidOrderIds = new Set((persistentStore.getAll('ebook_orders') || []).filter((o) => o.customerEmail === cleanEmail && o.paymentStatus === 'paid').map((o) => o.id));
-    const isVerifiedPurchase = (persistentStore.getAll('ebook_order_items') || []).some((it) => paidOrderIds.has(it.orderId) && it.ebookId === ebookId);
-    const settings = getSettings();
-    const status = isVerifiedPurchase && settings.autoApproveVerifiedReviews ? 'approved' : 'pending';
-    const review = { id: `ebk_rev_${Date.now()}`, ebookId, ebookTitle: books[bIdx].title, userId, customerName, customerEmail: cleanEmail, rating: Math.max(1, Math.min(5, Number(rating))), title: title || 'Reader Review', comment, isVerifiedPurchase, status, createdAt: new Date().toISOString() };
-    const reviews = [review, ...(persistentStore.getAll('ebook_reviews') || [])];
-    persistentStore.replaceAll('ebook_reviews', reviews);
-    const approved = reviews.filter((r) => r.ebookId === ebookId && r.status === 'approved');
-    if (approved.length > 0) {
-      books[bIdx] = { ...books[bIdx], reviewCount: approved.length, rating: Number((approved.reduce((s, r) => s + r.rating, 0) / approved.length).toFixed(1)) };
-      persistentStore.replaceAll('ebooks', books);
-    }
-    return res.json({ success: true, review, status });
-  }
-
   // Admin routes
   if (!isAdminAuthorized(req)) return res.status(401).json({ success: false, error: 'Unauthorized' });
 
@@ -901,7 +877,6 @@ const handleAction = async (req, res) => {
     const invoices = persistentStore.getAll('ebook_invoices') || [];
     const permissions = persistentStore.getAll('ebook_download_permissions') || [];
     const downloadLogs = persistentStore.getAll('ebook_download_logs') || [];
-    const reviews = persistentStore.getAll('ebook_reviews') || [];
     const settings = getSettings();
 
     let totalBooksSold = 0, paidOrders = 0, grossSales = 0, gstCollected = 0, refundedAmount = 0;
@@ -931,7 +906,7 @@ const handleAction = async (req, res) => {
     });
 
     return res.json({
-      success: true, books, categories, orders, orderItems, invoices, permissions, downloadLogs, reviews, settings,
+      success: true, books, categories, orders, orderItems, invoices, permissions, downloadLogs, settings,
       analytics: {
         totalBooksSold, totalOrders: orders.length, paidOrders,
         grossSales: Number(grossSales.toFixed(2)), gstCollected: Number(gstCollected.toFixed(2)),
@@ -1053,25 +1028,6 @@ const handleAction = async (req, res) => {
       return { success: true, order: orders[i], invoice: invIdx >= 0 ? invoices[invIdx] : null, creditNoteNumber };
     });
     return res.status(resRef.success ? 200 : 400).json(resRef);
-  }
-
-  if (req.method === 'POST' && action === 'admin-moderate-review') {
-    const { reviewId, status = 'approved' } = body;
-    let reviews = persistentStore.getAll('ebook_reviews') || [];
-    const target = reviews.find((r) => r.id === reviewId);
-    if (status === 'delete') reviews = reviews.filter((r) => r.id !== reviewId);
-    else reviews = reviews.map((r) => (r.id === reviewId ? { ...r, status } : r));
-    persistentStore.replaceAll('ebook_reviews', reviews);
-    if (target?.ebookId) {
-      const books = persistentStore.getAll('ebooks') || [];
-      const bIdx = books.findIndex((b) => b.id === target.ebookId);
-      const app = reviews.filter((r) => r.ebookId === target.ebookId && r.status === 'approved');
-      if (bIdx >= 0 && app.length > 0) {
-        books[bIdx] = { ...books[bIdx], reviewCount: app.length, rating: Number((app.reduce((s, r) => s + r.rating, 0) / app.length).toFixed(1)) };
-        persistentStore.replaceAll('ebooks', books);
-      }
-    }
-    return res.json({ success: true });
   }
 
   return res.status(400).json({ success: false, error: 'Unsupported action' });

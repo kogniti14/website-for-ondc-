@@ -2,7 +2,6 @@ import React, { useState, useEffect, useMemo } from 'react';
 import {
   Search,
   BookOpen,
-  Star,
   Sparkles,
   Award,
   TrendingUp,
@@ -16,7 +15,7 @@ import {
   ArrowRight,
   CheckCircle2,
 } from 'lucide-react';
-import { Ebook, EbookCategory, EbookReview, EbookSettings } from '../../types';
+import { Ebook, EbookCategory, EbookSettings } from '../../types';
 import { ebookService } from '../../services/ebookService';
 import { useAuth } from '../../context/AuthContext';
 import { EbookPreviewModal } from '../../components/ebooks/EbookPreviewModal';
@@ -48,7 +47,7 @@ export const EbooksStorePage: React.FC<EbooksStorePageProps> = ({
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<string>('all');
   const [badgeFilter, setBadgeFilter] = useState<'all' | 'bestseller' | 'new' | 'featured'>('all');
-  const [sortBy, setSortBy] = useState<'featured' | 'price_asc' | 'price_desc' | 'rating'>('featured');
+  const [sortBy, setSortBy] = useState<'featured' | 'price_asc' | 'price_desc'>('featured');
 
   const [previewBook, setPreviewBook] = useState<Ebook | null>(null);
   const [checkoutBook, setCheckoutBook] = useState<Ebook | null>(null);
@@ -135,8 +134,6 @@ export const EbooksStorePage: React.FC<EbooksStorePageProps> = ({
       list = [...list].sort((a, b) => a.sellingPrice - b.sellingPrice);
     } else if (sortBy === 'price_desc') {
       list = [...list].sort((a, b) => b.sellingPrice - a.sellingPrice);
-    } else if (sortBy === 'rating') {
-      list = [...list].sort((a, b) => (b.rating || 0) - (a.rating || 0));
     } else {
       list = [...list].sort((a, b) => Number(Boolean(b.isFeatured)) - Number(Boolean(a.isFeatured)));
     }
@@ -294,7 +291,6 @@ export const EbooksStorePage: React.FC<EbooksStorePageProps> = ({
                 aria-label="Sort E-Books"
               >
                 <option value="featured">Sort: Featured</option>
-                <option value="rating">Sort: Highest Rated</option>
                 <option value="price_asc">Price: Low to High</option>
                 <option value="price_desc">Price: High to Low</option>
               </select>
@@ -550,13 +546,11 @@ export const EbooksStorePage: React.FC<EbooksStorePageProps> = ({
                       {book.shortDescription}
                     </p>
 
-                    {/* Rating & Publisher */}
+                    {/* Publisher */}
                     <div className="flex items-center justify-between" style={{ marginBottom: '0.85rem', fontSize: '0.78rem' }}>
-                      <div className="flex items-center gap-1">
-                        <Star size={14} fill="#F59E0B" color="#F59E0B" />
-                        <strong style={{ color: '#0B2348' }}>{(book.rating || 5).toFixed(1)}</strong>
-                        <span style={{ color: '#94A3B8' }}>({book.reviewCount || 0} reviews)</span>
-                      </div>
+                      <span style={{ fontSize: '0.72rem', color: '#475569', fontWeight: 600 }}>
+                        {book.pages ? `${book.pages} Pages • PDF` : 'Digital PDF'}
+                      </span>
                       <span style={{ fontSize: '0.7rem', color: '#64748B', fontWeight: 600 }}>
                         Kogniti Minds Press
                       </span>

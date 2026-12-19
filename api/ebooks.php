@@ -255,10 +255,16 @@ function readCollection($name, $isObject = false) {
 }
 
 function writeCollection($name, $data, $isObject = false) {
+    global $STORAGE_DIR;
     $fp = getCollectionFile($name);
     $payload = ($isObject && is_array($data) && empty($data)) ? new stdClass() : ($isObject ? $data : array_values($data));
     $encoded = json_encode($payload, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
-    $tmp = $fp . '.tmp.' . uniqid('', true);
+    try {
+        $suffix = bin2hex(random_bytes(8));
+    } catch (Throwable $e) {
+        $suffix = uniqid('', true);
+    }
+    $tmp = $fp . '.tmp.' . $suffix;
     if (@file_put_contents($tmp, $encoded, LOCK_EX) !== false) {
         if (!@rename($tmp, $fp)) {
             @file_put_contents($fp, $encoded, LOCK_EX);
@@ -268,6 +274,12 @@ function writeCollection($name, $data, $isObject = false) {
         @file_put_contents($fp, $encoded, LOCK_EX);
     }
     @chmod($fp, 0664);
+    if (in_array($name, ['ebook_orders', 'ebook_order_items', 'ebook_reviews'], true)) {
+        $cacheFile = rtrim($STORAGE_DIR, '/') . '/.cache/storefront_metrics.cache.json';
+        if (file_exists($cacheFile)) {
+            @unlink($cacheFile);
+        }
+    }
     if (function_exists('header')) {
         @header('X-LiteSpeed-Purge: *');
     }
@@ -1047,6 +1059,30 @@ function finalizePaidEbookOrder($orderId, $paymentData) {
         $orders[$targetIdx]['emailSentAt'] = !empty($emailRes['sent']) ? $nowIso : null;
         writeCollection('ebook_orders', $orders, false);
 
+        // Dispatch Admin Sale Alert (Email + Automated WhatsApp) for E-Book Purchase
+        $alertLibPath = __DIR__ . '/order-alert-lib.php';
+        if (file_exists($alertLibPath)) {
+            require_once $alertLibPath;
+            $itemParts = [];
+            foreach ($itemsForOrder as $it) {
+                $itemParts[] = (($it['quantity'] ?? 1) . 'x ' . ($it['title'] ?? 'E-Book'));
+            }
+            $custCity = trim((string)($order['billingAddress']['city'] ?? '')) . (!empty($order['billingAddress']['state']) ? ', ' . $order['billingAddress']['state'] : '');
+            dispatchOrderSaleAlerts([
+                'orderId' => $order['id'],
+                'orderNumber' => $order['orderNumber'],
+                'orderType' => 'ebook',
+                'customerName' => $order['customerName'] ?? 'Customer',
+                'customerEmail' => $order['customerEmail'] ?? '',
+                'customerPhone' => $order['customerPhone'] ?? '',
+                'totalAmount' => (float)($order['grandTotal'] ?? 0),
+                'itemsSummary' => implode(', ', $itemParts) ?: 'Digital E-Book PDF',
+                'paymentId' => $order['razorpayPaymentId'] ?? '',
+                'invoiceNumber' => $invoiceNumber,
+                'shippingCity' => $custCity,
+            ], false);
+        }
+
         return [
             'success' => true,
             'alreadyProcessed' => false,
@@ -1124,22 +1160,16 @@ if (!is_array($body)) $body = [];
 if ($method === 'GET' && $action === 'catalog') {
     $books = readCollection('ebooks', false);
     $categories = readCollection('ebook_categories', false);
-    $reviews = readCollection('ebook_reviews', false);
     $settings = getEbookSettings();
 
     $publishedBooks = array_values(array_map('sanitizeBookForPublic', array_filter($books, function($b) {
         return !isset($b['isPublished']) || $b['isPublished'] === true;
     })));
 
-    $approvedReviews = array_values(array_filter($reviews, function($r) {
-        return ($r['status'] ?? '') === 'approved';
-    }));
-
     jsonResponse([
         'success' => true,
         'books' => $publishedBooks,
         'categories' => $categories,
-        'reviews' => $approvedReviews,
         'settings' => [
             'defaultGstRate' => $settings['defaultGstRate'],
             'defaultHsnSacCode' => $settings['defaultHsnSacCode'],
@@ -1165,10 +1195,7 @@ if ($method === 'GET' && $action === 'book') {
     if (!$found) {
         jsonResponse(['success' => false, 'error' => 'E-Book not found'], 404);
     }
-    $reviews = array_values(array_filter(readCollection('ebook_reviews', false), function($r) use ($found) {
-        return ($r['ebookId'] ?? '') === $found['id'] && ($r['status'] ?? '') === 'approved';
-    }));
-    jsonResponse(['success' => true, 'book' => $found, 'reviews' => $reviews]);
+    jsonResponse(['success' => true, 'book' => $found]);
 }
 
 // C. PUBLIC SAMPLE PREVIEW STREAM
@@ -1853,90 +1880,6 @@ if ($method === 'GET' && $action === 'invoice-pdf') {
     exit;
 }
 
-// K. SUBMIT CUSTOMER REVIEW
-if ($method === 'POST' && $action === 'submit-review') {
-    $ebookId = trim((string)($body['ebookId'] ?? ''));
-    $customerName = trim((string)($body['customerName'] ?? ''));
-    $customerEmail = strtolower(trim((string)($body['customerEmail'] ?? '')));
-    $userId = trim((string)($body['userId'] ?? ''));
-    $rating = max(1, min(5, (int)($body['rating'] ?? 5)));
-    $title = trim((string)($body['title'] ?? ''));
-    $comment = trim((string)($body['comment'] ?? ''));
-
-    if (!$ebookId || !$customerName || !$comment) {
-        jsonResponse(['success' => false, 'error' => 'Book ID, name, and review comment are required.'], 400);
-    }
-
-    $books = readCollection('ebooks', false);
-    $bookIdx = -1;
-    foreach ($books as $idx => $b) {
-        if (($b['id'] ?? '') === $ebookId) {
-            $bookIdx = $idx;
-            break;
-        }
-    }
-    if ($bookIdx === -1) {
-        jsonResponse(['success' => false, 'error' => 'E-Book not found.'], 404);
-    }
-
-    // Check verified purchase
-    $orders = readCollection('ebook_orders', false);
-    $items = readCollection('ebook_order_items', false);
-    $isVerified = false;
-    if ($customerEmail !== '') {
-        foreach ($orders as $o) {
-            if (strtolower((string)($o['customerEmail'] ?? '')) === $customerEmail && ($o['paymentStatus'] ?? '') === 'paid') {
-                foreach ($items as $it) {
-                    if (($it['orderId'] ?? '') === $o['id'] && ($it['ebookId'] ?? '') === $ebookId) {
-                        $isVerified = true;
-                        break 2;
-                    }
-                }
-            }
-        }
-    }
-
-    $settings = getEbookSettings();
-    $status = ($isVerified && !empty($settings['autoApproveVerifiedReviews'])) ? 'approved' : 'pending';
-
-    $review = [
-        'id' => 'ebk_rev_' . time() . '_' . bin2hex(random_bytes(2)),
-        'ebookId' => $ebookId,
-        'ebookTitle' => $books[$bookIdx]['title'],
-        'userId' => $userId,
-        'customerName' => $customerName,
-        'customerEmail' => $customerEmail,
-        'rating' => $rating,
-        'title' => $title ?: 'Reader Review',
-        'comment' => $comment,
-        'isVerifiedPurchase' => $isVerified,
-        'status' => $status,
-        'createdAt' => gmdate('c'),
-    ];
-
-    withLock('ebook_reviews_write', function() use ($review, $ebookId, $bookIdx) {
-        $reviews = readCollection('ebook_reviews', false);
-        array_unshift($reviews, $review);
-        writeCollection('ebook_reviews', $reviews, false);
-
-        // Recalculate book rating if approved
-        $approved = array_values(array_filter($reviews, function($r) use ($ebookId) {
-            return ($r['ebookId'] ?? '') === $ebookId && ($r['status'] ?? '') === 'approved';
-        }));
-        $books = readCollection('ebooks', false);
-        if (isset($books[$bookIdx])) {
-            if (count($approved) > 0) {
-                $sum = array_sum(array_map(function($r) { return (int)$r['rating']; }, $approved));
-                $books[$bookIdx]['rating'] = round($sum / count($approved), 1);
-                $books[$bookIdx]['reviewCount'] = count($approved);
-            }
-            writeCollection('ebooks', $books, false);
-        }
-    });
-
-    jsonResponse(['success' => true, 'review' => $review, 'status' => $status]);
-}
-
 // ---------------------------------------------------------------------------
 // 10. ADMIN ENDPOINTS (STRICTLY AUTHORIZED)
 // ---------------------------------------------------------------------------
@@ -1944,7 +1887,7 @@ if ($method === 'POST' && $action === 'submit-review') {
 $adminActions = [
     'admin-overview', 'admin-save-book', 'admin-delete-book', 'admin-upload-file',
     'admin-restore-backup', 'admin-save-category', 'admin-delete-category',
-    'admin-save-settings', 'admin-refund-order', 'admin-moderate-review'
+    'admin-save-settings', 'admin-refund-order'
 ];
 
 if (in_array($action, $adminActions, true) && !isAdminAuthorized()) {
@@ -1961,7 +1904,6 @@ if ($method === 'GET' && $action === 'admin-overview') {
     $invoices = readCollection('ebook_invoices', false);
     $permissions = readCollection('ebook_download_permissions', false);
     $logs = readCollection('ebook_download_logs', false);
-    $reviews = readCollection('ebook_reviews', false);
     $settings = getEbookSettings();
 
     // Check private file & backup integrity per book
@@ -2040,7 +1982,6 @@ if ($method === 'GET' && $action === 'admin-overview') {
         'invoices' => $invoices,
         'permissions' => $permissions,
         'downloadLogs' => $logs,
-        'reviews' => $reviews,
         'settings' => $settings,
         'analytics' => [
             'totalBooksSold' => $totalSoldCount,
@@ -2428,52 +2369,6 @@ if ($method === 'POST' && $action === 'admin-refund-order') {
         jsonResponse($result, 400);
     }
     jsonResponse($result);
-}
-
-// ADMIN MODERATE REVIEW
-if ($method === 'POST' && $action === 'admin-moderate-review') {
-    $reviewId = trim((string)($body['reviewId'] ?? ''));
-    $status = trim((string)($body['status'] ?? 'approved')); // approved | rejected | delete
-    withLock('ebook_reviews_write', function() use ($reviewId, $status) {
-        $reviews = readCollection('ebook_reviews', false);
-        $affectedBookId = '';
-        if ($status === 'delete') {
-            $reviews = array_values(array_filter($reviews, function($r) use ($reviewId, &$affectedBookId) {
-                if (($r['id'] ?? '') === $reviewId) {
-                    $affectedBookId = $r['ebookId'] ?? '';
-                    return false;
-                }
-                return true;
-            }));
-        } else {
-            foreach ($reviews as $idx => $r) {
-                if (($r['id'] ?? '') === $reviewId) {
-                    $reviews[$idx]['status'] = $status;
-                    $affectedBookId = $r['ebookId'] ?? '';
-                    break;
-                }
-            }
-        }
-        writeCollection('ebook_reviews', $reviews, false);
-
-        if ($affectedBookId !== '') {
-            $books = readCollection('ebooks', false);
-            $approved = array_values(array_filter($reviews, function($r) use ($affectedBookId) {
-                return ($r['ebookId'] ?? '') === $affectedBookId && ($r['status'] ?? '') === 'approved';
-            }));
-            foreach ($books as $bIdx => $b) {
-                if (($b['id'] ?? '') === $affectedBookId) {
-                    $books[$bIdx]['reviewCount'] = count($approved);
-                    $books[$bIdx]['rating'] = count($approved) > 0
-                        ? round(array_sum(array_map(function($r) { return (int)$r['rating']; }, $approved)) / count($approved), 1)
-                        : 5.0;
-                    writeCollection('ebooks', $books, false);
-                    break;
-                }
-            }
-        }
-    });
-    jsonResponse(['success' => true]);
 }
 
 jsonResponse(['success' => false, 'error' => 'Invalid or unsupported action: ' . htmlspecialchars($action)], 400);
