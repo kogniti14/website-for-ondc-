@@ -15,7 +15,7 @@ import {
   Lock,
   Tag,
 } from 'lucide-react';
-import { useAuth } from '../../context/AuthContext';
+import { useAuth, isB2BProfileComplete } from '../../context/AuthContext';
 import { Product, GalleryStory, CompanyCertification } from '../../types';
 import { galleryService } from '../../services/galleryService';
 import { certificationService } from '../../services/certificationService';
@@ -38,7 +38,7 @@ export const B2BHomePage: React.FC<B2BHomePageProps> = ({
   onOpenCertificate,
 }) => {
   const { role, b2bBusiness } = useAuth();
-  const isApproved = role === 'b2b' && b2bBusiness?.status === 'approved';
+  const isApproved = role === 'b2b' && isB2BProfileComplete(b2bBusiness) && b2bBusiness?.status === 'approved';
   const featuredStories = galleryService
     .getStories({ visibility: 'b2b', status: 'published', featuredOnly: true })
     .slice(0, 3);

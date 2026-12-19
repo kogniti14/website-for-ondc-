@@ -13,7 +13,7 @@ import {
   Lock,
 } from 'lucide-react';
 import { Product, B2BQuotation } from '../../types';
-import { useAuth } from '../../context/AuthContext';
+import { useAuth, isB2BProfileComplete } from '../../context/AuthContext';
 import { storageService } from '../../services/storageService';
 
 interface B2BRFQPageProps {
@@ -33,6 +33,8 @@ export const B2BRFQPage: React.FC<B2BRFQPageProps> = ({
 }) => {
   const { role, b2bBusiness } = useAuth();
   const isB2BAuthenticated = role === 'b2b' && !!b2bBusiness;
+  const isProfileComplete = isB2BProfileComplete(b2bBusiness);
+  const isApprovedB2B = isB2BAuthenticated && isProfileComplete && b2bBusiness?.status === 'approved';
   const [showB2BAuthPopup, setShowB2BAuthPopup] = useState(false);
 
   const [productId, setProductId] = useState<string>(selectedProduct?.id || products[0]?.id || '');
@@ -64,6 +66,15 @@ export const B2BRFQPage: React.FC<B2BRFQPageProps> = ({
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
+
+    if (isB2BAuthenticated && (!isProfileComplete || !isApprovedB2B)) {
+      setError(
+        !isProfileComplete
+          ? 'Please complete your Business Profile, GSTIN & KYC documents in B2B Dashboard before submitting commercial RFQs.'
+          : 'Your B2B entity application is still under Admin verification. Commercial RFQs unlock once approved.'
+      );
+      return;
+    }
 
     if (!companyName.trim() || !contactPerson.trim() || !email.trim() || !phone.trim() || !requestedQty) {
       setError('Please fill in all mandatory quotation request fields (Company Name, Contact Person, Email, Phone, and Quantity).');
@@ -252,6 +263,47 @@ export const B2BRFQPage: React.FC<B2BRFQPageProps> = ({
                   style={{ borderRadius: 'var(--radius-full)', padding: '0.6rem 1.4rem' }}
                 >
                   Sign In to B2B Portal →
+                </button>
+              </div>
+            )}
+
+            {isB2BAuthenticated && (!isProfileComplete || !isApprovedB2B) && (
+              <div
+                style={{
+                  background: 'rgba(245, 158, 11, 0.14)',
+                  border: '1.5px solid rgba(245, 158, 11, 0.45)',
+                  borderRadius: 'var(--radius-lg)',
+                  padding: '1.25rem 1.5rem',
+                  marginBottom: '2rem',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: '1rem',
+                  flexWrap: 'wrap',
+                }}
+              >
+                <div className="flex items-center gap-3">
+                  <Lock size={22} className="text-amber-400" style={{ flexShrink: 0 }} />
+                  <div>
+                    <div style={{ color: '#FFFFFF', fontWeight: 800, fontSize: '1rem' }}>
+                      {!isProfileComplete
+                        ? 'Complete Your B2B Profile & KYC First'
+                        : `Account Verification ${String(b2bBusiness?.status || 'pending').toUpperCase()}`}
+                    </div>
+                    <div style={{ color: '#CBD5E1', fontSize: '0.84rem', marginTop: '0.15rem' }}>
+                      {!isProfileComplete
+                        ? 'You signed in via Google Workspace. Complete your Business Profile, GSTIN/PAN & KYC documents before submitting RFQs.'
+                        : 'Commercial RFQ submission unlocks once your submitted B2B business profile is approved by Admin.'}
+                    </div>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setB2bTab('dashboard')}
+                  className="btn btn-amber btn-sm"
+                  style={{ borderRadius: 'var(--radius-full)' }}
+                >
+                  {!isProfileComplete ? 'Complete Business Profile →' : 'View Approval Status →'}
                 </button>
               </div>
             )}
@@ -508,6 +560,41 @@ export const B2BRFQPage: React.FC<B2BRFQPageProps> = ({
                   style={{ background: 'rgba(255, 255, 255, 0.05)', borderColor: 'rgba(255, 255, 255, 0.2)', color: '#FFF' }}
                 />
               </div>
+
+              {/* Real-Time Estimated Quotation Breakdown */}
+              {(() => {
+                const qty = Math.max(0, Number(requestedQty) || 0);
+                const unitPrice = Math.max(0, Number(targetUnitPrice) || 0);
+                const taxable = Math.round(qty * unitPrice * 100) / 100;
+                const gstRate = currentProduct?.gstRate ?? 18;
+                const gstAmt = Math.round(((taxable * gstRate) / 100) * 100) / 100;
+                const grandTotal = Math.round((taxable + gstAmt) * 100) / 100;
+                return (
+                  <div
+                    style={{
+                      marginBottom: '1.25rem',
+                      padding: '1rem 1.2rem',
+                      borderRadius: '10px',
+                      background: 'rgba(16, 185, 129, 0.08)',
+                      border: '1px solid rgba(16, 185, 129, 0.3)',
+                      display: 'flex',
+                      flexWrap: 'wrap',
+                      justifyContent: 'space-between',
+                      alignItems: 'center',
+                      gap: '1rem',
+                    }}
+                  >
+                    <div style={{ fontSize: '0.82rem', color: '#CBD5E1' }}>
+                      <strong style={{ color: '#34D399' }}>● Live Quotation Estimate</strong> ({qty} {unit} × ₹{unitPrice.toLocaleString('en-IN')})
+                    </div>
+                    <div className="flex flex-wrap gap-4" style={{ fontSize: '0.84rem' }}>
+                      <span>Taxable: <strong>₹{taxable.toLocaleString('en-IN')}</strong></span>
+                      <span>GST ({gstRate}%): <strong>₹{gstAmt.toLocaleString('en-IN')}</strong></span>
+                      <span style={{ color: '#34D399', fontSize: '0.95rem' }}>Est. Total: <strong>₹{grandTotal.toLocaleString('en-IN')}</strong></span>
+                    </div>
+                  </div>
+                );
+              })()}
 
               {/* Illustrative Notice & Terms */}
               <div

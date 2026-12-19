@@ -15,7 +15,7 @@ import {
 } from 'lucide-react';
 import { Product, B2BQuotation } from '../../types';
 import { useCart } from '../../context/CartContext';
-import { useAuth } from '../../context/AuthContext';
+import { useAuth, isB2BProfileComplete } from '../../context/AuthContext';
 import { storageService } from '../../services/storageService';
 import { WHATSAPP_NUMBER } from '../../config/whatsappConfig';
 import { ondcClientService } from '../../services/ondcClientService';
@@ -45,11 +45,22 @@ export const B2BCartPage: React.FC<B2BCartPageProps> = ({
   const [quoteValidationStatus, setQuoteValidationStatus] = useState<string | null>(null);
 
   const calculations = getB2BCalculations();
-  const isApproved = role === 'b2b' && !!b2bBusiness;
+  const isB2BSignedIn = role === 'b2b' && !!b2bBusiness;
+  const isProfileComplete = isB2BProfileComplete(b2bBusiness);
+  const isApproved = isB2BSignedIn && isProfileComplete && b2bBusiness?.status === 'approved';
 
   const handleCheckoutClick = async () => {
-    if (!isApproved) {
+    if (!isB2BSignedIn) {
       openB2BAuthModal();
+      return;
+    }
+    if (!isProfileComplete) {
+      setQuoteValidationStatus('Profile Incomplete: Complete your B2B business profile, GSTIN & KYC documents in B2B Dashboard before placing wholesale orders.');
+      setB2bTab('dashboard');
+      return;
+    }
+    if (b2bBusiness?.status !== 'approved') {
+      setQuoteValidationStatus('Verification Pending: Wholesale checkout unlocks only after Super Admin approves your B2B business application.');
       return;
     }
 
@@ -74,9 +85,18 @@ export const B2BCartPage: React.FC<B2BCartPageProps> = ({
   };
 
   const handleConvertCartToRfq = () => {
-    if (!isApproved) {
+    if (!isB2BSignedIn) {
       alert('Sign In Compulsory: Please sign in or register your business to request custom commercial quotations.');
       openB2BAuthModal();
+      return;
+    }
+    if (!isProfileComplete) {
+      alert('Please complete your B2B business profile & KYC in your Business Dashboard before submitting an RFQ.');
+      setB2bTab('dashboard');
+      return;
+    }
+    if (!isApproved) {
+      alert('Your B2B business profile is currently under Admin verification. Commercial ordering & RFQs unlock after approval.');
       return;
     }
 
@@ -187,6 +207,44 @@ export const B2BCartPage: React.FC<B2BCartPageProps> = ({
             </button>
           )}
         </div>
+
+        {isB2BSignedIn && (!isProfileComplete || !isApproved) && (
+          <div
+            style={{
+              background: !isProfileComplete ? 'rgba(245, 158, 11, 0.14)' : 'rgba(59, 130, 246, 0.12)',
+              border: `1.5px solid ${!isProfileComplete ? 'rgba(245, 158, 11, 0.45)' : 'rgba(59, 130, 246, 0.35)'}`,
+              borderRadius: 'var(--radius-lg)',
+              padding: '1.15rem 1.35rem',
+              marginBottom: '1.75rem',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: '1rem',
+              flexWrap: 'wrap',
+            }}
+          >
+            <div>
+              <div style={{ fontWeight: 800, color: '#FFFFFF', fontSize: '0.96rem' }}>
+                {!isProfileComplete
+                  ? 'Business Profile Incomplete — Action Required Before Checkout'
+                  : `Business Verification ${String(b2bBusiness?.status || 'pending').toUpperCase()}`}
+              </div>
+              <div style={{ fontSize: '0.82rem', color: '#CBD5E1', marginTop: '0.2rem' }}>
+                {!isProfileComplete
+                  ? 'You signed in with Google Workspace. Complete your Company Profile, GSTIN/PAN, Address & KYC documents to unlock B2B ordering & RFQs.'
+                  : 'Your completed B2B profile is awaiting Super Admin verification. Checkout unlocks automatically once approved.'}
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => setB2bTab('dashboard')}
+              className="btn btn-amber btn-sm"
+              style={{ borderRadius: '999px' }}
+            >
+              {!isProfileComplete ? 'Complete Business Profile →' : 'View Verification Status →'}
+            </button>
+          </div>
+        )}
 
         {/* Empty State */}
         {b2bCart.length === 0 ? (

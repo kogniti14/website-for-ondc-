@@ -150,6 +150,7 @@ export interface B2BBusiness {
     | 'Other';
   status: 'pending' | 'under_review' | 'approved' | 'rejected' | 'suspended';
   statusReason?: string;
+  profileComplete?: boolean;
   verificationStatus?: 'pending' | 'under_review' | 'verified' | 'rejected' | 'requires_resubmission';
   registeredAt: string;
   approvedAt?: string;

@@ -107,7 +107,7 @@ export const ErpQuotesTab: React.FC<{
             <div><label className="form-label">Valid Until</label><input type="date" className="form-input" value={validUntil} onChange={(e) => setValidUntil(e.target.value)} /></div>
             <div><label className="form-label">Shipping Charge (₹)</label><input type="number" className="form-input" value={shipping} onChange={(e) => setShipping(Number(e.target.value))} /></div>
           </div>
-          <ErpLineItemsBuilder products={products} items={items} onChange={setItems} isInterstate={isInterstate} />
+          <ErpLineItemsBuilder products={products} items={items} onChange={setItems} isInterstate={isInterstate} shippingCharge={shipping} />
           <input className="form-input" value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Terms / Quote notes..." />
           <div className="flex justify-end"><button type="submit" className="btn btn-primary btn-sm">Generate Quotation</button></div>
         </form>
@@ -239,7 +239,7 @@ export const ErpInvoicesTab: React.FC<{
               </select>
             </div>
           </div>
-          <ErpLineItemsBuilder products={products} items={items} onChange={setItems} priceTier={invoiceType === 'wholesale' ? 'wholesale_price' : 'selling_price'} isInterstate={isInterstate} />
+          <ErpLineItemsBuilder products={products} items={items} onChange={setItems} priceTier={invoiceType === 'wholesale' ? 'wholesale_price' : 'selling_price'} isInterstate={isInterstate} shippingCharge={shipping} amountPaid={initPayAmt} />
           <input className="form-input" value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Invoice notes or PO reference..." />
           <div className="flex justify-end"><button type="submit" className="btn btn-primary btn-sm">Issue Invoice &amp; Deduct Stock</button></div>
         </form>

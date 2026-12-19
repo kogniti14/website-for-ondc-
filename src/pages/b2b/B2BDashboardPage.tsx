@@ -21,8 +21,10 @@ import {
   Star,
   Lock,
 } from 'lucide-react';
-import { useAuth } from '../../context/AuthContext';
-import { B2BOrder, B2BQuotation, B2BOrderItemSummary, ProductReview } from '../../types';
+import { useAuth, isB2BProfileComplete } from '../../context/AuthContext';
+import { B2BOrder, B2BQuotation, B2BOrderItemSummary, ProductReview, B2BBusiness, B2BDocumentType, B2BDocumentAttachment } from '../../types';
+import { MANDATORY_DOC_CONFIG } from '../../components/auth/B2BAuthModal';
+import { getProductionApiUrl } from '../../services/apiConfig';
 import { storageService } from '../../services/storageService';
 import { OrderInvoiceModal } from '../../components/common/OrderInvoiceModal';
 import { QuotationModal } from '../../components/b2b/QuotationModal';
@@ -48,8 +50,10 @@ export const B2BDashboardPage: React.FC<B2BDashboardPageProps> = ({
   setB2bTab,
   openB2BAuthModal,
 }) => {
-  const { role, b2bBusiness, logout } = useAuth();
+  const { role, b2bBusiness, logout, refreshUserData } = useAuth();
   const isB2BAuthenticated = role === 'b2b' && !!b2bBusiness;
+  const isProfileComplete = isB2BProfileComplete(b2bBusiness);
+  const isApproved = isB2BAuthenticated && isProfileComplete && b2bBusiness?.status === 'approved';
 
   // Isolate data to authenticated business only - Never expose another company's records
   const myB2BOrders = isB2BAuthenticated
@@ -59,7 +63,201 @@ export const B2BDashboardPage: React.FC<B2BDashboardPageProps> = ({
     ? quotations.filter((q) => q.businessId === b2bBusiness.id || (b2bBusiness.businessEmail && q.email === b2bBusiness.businessEmail))
     : [];
 
-  const [activeTab, setActiveTab] = useState<'profile' | 'quotations' | 'orders' | 'invoices'>('quotations');
+  const [activeTab, setActiveTab] = useState<'profile' | 'quotations' | 'orders' | 'invoices'>(() =>
+    b2bBusiness && !isB2BProfileComplete(b2bBusiness) ? 'profile' : 'quotations'
+  );
+  const [editingProfile, setEditingProfile] = useState<boolean>(
+    Boolean(b2bBusiness && !isB2BProfileComplete(b2bBusiness))
+  );
+  const [profileForm, setProfileForm] = useState({
+    companyName: b2bBusiness?.companyName || '',
+    tradeName: b2bBusiness?.tradeName || '',
+    contactPerson: b2bBusiness?.contactPerson || '',
+    designation: b2bBusiness?.designation || 'Procurement Authority',
+    mobile: b2bBusiness?.mobile || '',
+    businessType: (b2bBusiness?.businessType || 'Corporate Office') as B2BBusiness['businessType'],
+    gstin: b2bBusiness?.gstin || '',
+    pan: b2bBusiness?.pan || '',
+    udyamNumber: b2bBusiness?.udyamNumber || '',
+    cinNumber: b2bBusiness?.cinNumber || b2bBusiness?.cin || '',
+    street: b2bBusiness?.billingAddress?.street || '',
+    city: b2bBusiness?.billingAddress?.city || '',
+    state: b2bBusiness?.billingAddress?.state || 'Karnataka',
+    pincode: b2bBusiness?.billingAddress?.pincode || '',
+  });
+  const [profileDocs, setProfileDocs] = useState<Record<B2BDocumentType, B2BDocumentAttachment | null>>({
+    gst_certificate: null,
+    msme_certificate: null,
+    msme_udyam: null,
+    moa: null,
+    aoa: null,
+    coi: null,
+  });
+  const [profileDocUploading, setProfileDocUploading] = useState<Record<string, boolean>>({});
+  const [profileError, setProfileError] = useState<string | null>(null);
+  const [profileSuccess, setProfileSuccess] = useState<string | null>(null);
+  const [profileSaving, setProfileSaving] = useState(false);
+
+  useEffect(() => {
+    if (!b2bBusiness) return;
+    if (!isB2BProfileComplete(b2bBusiness)) {
+      setActiveTab('profile');
+      setEditingProfile(true);
+    }
+    setProfileForm({
+      companyName: b2bBusiness.companyName || '',
+      tradeName: b2bBusiness.tradeName || '',
+      contactPerson: b2bBusiness.contactPerson || '',
+      designation: b2bBusiness.designation || 'Procurement Authority',
+      mobile: b2bBusiness.mobile || '',
+      businessType: (b2bBusiness.businessType || 'Corporate Office') as B2BBusiness['businessType'],
+      gstin: b2bBusiness.gstin || '',
+      pan: b2bBusiness.pan || '',
+      udyamNumber: b2bBusiness.udyamNumber || '',
+      cinNumber: b2bBusiness.cinNumber || b2bBusiness.cin || '',
+      street: b2bBusiness.billingAddress?.street || '',
+      city: b2bBusiness.billingAddress?.city || '',
+      state: b2bBusiness.billingAddress?.state || 'Karnataka',
+      pincode: b2bBusiness.billingAddress?.pincode || '',
+    });
+  }, [b2bBusiness?.id, b2bBusiness?.profileComplete]);
+
+  const handleProfileDocUpload = async (docType: B2BDocumentType, file: File | undefined) => {
+    if (!file) return;
+    const allowed = ['application/pdf', 'image/jpeg', 'image/png', 'image/webp', 'image/jpg'];
+    if (!allowed.includes(file.type.toLowerCase())) {
+      setProfileError(`Invalid format for ${file.name}. Upload PDF, JPG, or PNG.`);
+      return;
+    }
+    if (file.size > 10 * 1024 * 1024) {
+      setProfileError(`File ${file.name} exceeds 10 MB limit.`);
+      return;
+    }
+    setProfileDocUploading((p) => ({ ...p, [docType]: true }));
+    setProfileError(null);
+    try {
+      let fileUrl = '';
+      try {
+        const fd = new FormData();
+        fd.append('file', file);
+        fd.append('folder', 'b2b_documents');
+        const res = await fetch(getProductionApiUrl('/api/upload.php'), { method: 'POST', body: fd });
+        if (res.ok) {
+          const d = await res.json();
+          if (d.url) fileUrl = d.url;
+        }
+      } catch {}
+      if (!fileUrl) {
+        fileUrl = await new Promise<string>((resolve) => {
+          const r = new FileReader();
+          r.onload = () => resolve(String(r.result || ''));
+          r.readAsDataURL(file);
+        });
+      }
+      const att: B2BDocumentAttachment = {
+        id: `doc_${docType}_${Date.now()}`,
+        documentType: docType,
+        name: file.name,
+        originalFileName: file.name,
+        fileUrl,
+        fileType: file.type,
+        fileSize: file.size,
+        uploadedAt: new Date().toISOString(),
+        status: 'pending',
+      };
+      setProfileDocs((p) => ({ ...p, [docType]: att }));
+    } finally {
+      setProfileDocUploading((p) => ({ ...p, [docType]: false }));
+    }
+  };
+
+  const handleCompleteProfileSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!b2bBusiness) return;
+    setProfileError(null);
+    setProfileSuccess(null);
+
+    if (!profileForm.companyName.trim() || !profileForm.contactPerson.trim() || profileForm.mobile.replace(/\D/g, '').length < 10) {
+      setProfileError('Company Name, Authorized Contact Person, and 10-digit Mobile Number are required.');
+      return;
+    }
+    if (!/^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/.test(profileForm.gstin.trim().toUpperCase())) {
+      setProfileError('Please enter a valid 15-character Indian GSTIN.');
+      return;
+    }
+    if (!/^[A-Z]{5}[0-9]{4}[A-Z]$/.test(profileForm.pan.trim().toUpperCase())) {
+      setProfileError('Please enter a valid 10-character PAN number.');
+      return;
+    }
+    if (!profileForm.street.trim() || !profileForm.city.trim() || !profileForm.pincode.trim()) {
+      setProfileError('Complete Billing/Registered Address (Street, City, State, PIN) is required.');
+      return;
+    }
+
+    const uploadedDocsList = Object.values(profileDocs).filter(Boolean) as B2BDocumentAttachment[];
+    if (b2bBusiness.documents.length === 0 && uploadedDocsList.length === 0) {
+      setProfileError('Please upload at least your GST Certificate (or mandatory KYC documents) before submitting.');
+      return;
+    }
+
+    setProfileSaving(true);
+    const mergedDocs =
+      uploadedDocsList.length > 0
+        ? [
+            ...b2bBusiness.documents,
+            ...uploadedDocsList.map((d) => ({
+              name: `${MANDATORY_DOC_CONFIG.find((c) => c.type === d.documentType)?.title || d.documentType} (${d.name})`,
+              type: d.documentType,
+              uploadedAt: d.uploadedAt,
+              status: 'pending' as const,
+              url: d.fileUrl,
+              fileUrl: d.fileUrl,
+              documentType: d.documentType,
+              originalFileName: d.originalFileName,
+              fileSize: d.fileSize,
+            })),
+          ]
+        : b2bBusiness.documents;
+
+    const addr = {
+      id: b2bBusiness.billingAddress?.id || `baddr_${Date.now()}`,
+      fullName: profileForm.companyName.trim(),
+      phone: profileForm.mobile.trim(),
+      street: profileForm.street.trim(),
+      city: profileForm.city.trim(),
+      state: profileForm.state.trim(),
+      pincode: profileForm.pincode.trim(),
+      addressType: 'work' as const,
+      isDefault: true,
+    };
+
+    const updatedBiz: B2BBusiness = {
+      ...b2bBusiness,
+      companyName: profileForm.companyName.trim(),
+      tradeName: profileForm.tradeName.trim() || undefined,
+      contactPerson: profileForm.contactPerson.trim(),
+      designation: profileForm.designation.trim(),
+      mobile: profileForm.mobile.trim(),
+      businessType: profileForm.businessType,
+      gstin: profileForm.gstin.trim().toUpperCase(),
+      pan: profileForm.pan.trim().toUpperCase(),
+      udyamNumber: profileForm.udyamNumber.trim() || undefined,
+      cinNumber: profileForm.cinNumber.trim() || undefined,
+      billingAddress: addr,
+      shippingAddress: { ...addr, id: b2bBusiness.shippingAddress?.id || `saddr_${Date.now()}` },
+      documents: mergedDocs,
+      profileComplete: true,
+      status: b2bBusiness.status === 'approved' ? 'approved' : 'pending',
+      statusReason: 'Business Profile & KYC documents submitted. Awaiting Super Admin verification.',
+    };
+
+    storageService.saveB2BBusiness(updatedBiz);
+    refreshUserData();
+    onRefresh();
+    setProfileSaving(false);
+    setEditingProfile(false);
+    setProfileSuccess('B2B Business Profile & KYC submitted! Full wholesale access unlocks as soon as Super Admin approves.');
+  };
   const [reviewTarget, setReviewTarget] = useState<{ order: B2BOrder; item: B2BOrderItemSummary } | null>(null);
   const [allReviews, setAllReviews] = useState<ProductReview[]>(() => reviewService.getAllReviewsForAdmin());
 
@@ -154,11 +352,13 @@ export const B2BDashboardPage: React.FC<B2BDashboardPageProps> = ({
     }
   };
 
-  const isApproved = b2bBusiness?.status === 'approved';
-
   const handleAcceptQuotation = (q: B2BQuotation) => {
-    if (!b2bBusiness) {
-      alert('Sign In Compulsory: You must be signed in to an authorized B2B account to place and confirm this order.');
+    if (!b2bBusiness || !isProfileComplete || !isApproved) {
+      alert(
+        !isProfileComplete
+          ? 'Please complete your B2B Business Profile & KYC first before confirming any order.'
+          : 'Your B2B account is pending Super Admin verification. Orders unlock after approval.'
+      );
       return;
     }
 
@@ -382,17 +582,21 @@ export const B2BDashboardPage: React.FC<B2BDashboardPageProps> = ({
         {/* Top Header */}
         <div className="flex items-center justify-between flex-wrap gap-4" style={{ marginBottom: '2.5rem' }}>
           <div>
-            <div className="flex items-center gap-3">
+            <div className="flex items-center gap-3 flex-wrap">
               <h1 style={{ fontSize: '2.1rem', fontWeight: 800, color: '#FFFFFF' }}>
-                {b2bBusiness.companyName}
+                {b2bBusiness.companyName || `${b2bBusiness.contactPerson}'s Business (Profile Incomplete)`}
               </h1>
-              {isApproved ? (
+              {!isProfileComplete ? (
+                <span className="badge badge-red" style={{ fontSize: '0.75rem', padding: '0.3rem 0.75rem' }}>
+                  <Lock size={13} /> Profile Completion Required
+                </span>
+              ) : isApproved ? (
                 <span className="badge badge-green" style={{ fontSize: '0.75rem', padding: '0.3rem 0.75rem' }}>
                   <CheckCircle2 size={13} /> Verified Business Partner
                 </span>
               ) : (
                 <span className="badge badge-amber" style={{ fontSize: '0.75rem', padding: '0.3rem 0.75rem' }}>
-                  <Clock size={13} /> Verification Pending (24h)
+                  <Clock size={13} /> Verification Pending ({b2bBusiness.status})
                 </span>
               )}
               <span
@@ -420,11 +624,17 @@ export const B2BDashboardPage: React.FC<B2BDashboardPageProps> = ({
 
           <div className="flex gap-3">
             <button
-              onClick={() => setB2bTab('rfq')}
+              onClick={() => {
+                if (!isProfileComplete || !isApproved) {
+                  setActiveTab('profile');
+                  return;
+                }
+                setB2bTab('rfq');
+              }}
               className="btn btn-amber btn-sm"
-              style={{ borderRadius: 'var(--radius-full)' }}
+              style={{ borderRadius: 'var(--radius-full)', opacity: !isProfileComplete || !isApproved ? 0.65 : 1 }}
             >
-              <FileText size={15} /> Request New RFQ
+              <FileText size={15} /> {isApproved ? 'Request New RFQ' : 'Complete Profile / Verification First'}
             </button>
             <button
               onClick={() => setB2bTab('catalog')}
@@ -639,8 +849,37 @@ export const B2BDashboardPage: React.FC<B2BDashboardPageProps> = ({
               padding: '2rem',
             }}
           >
+            {activeTab !== 'profile' && (!isProfileComplete || !isApproved) && (
+              <div style={{ textAlign: 'center', padding: '3rem 1.25rem' }}>
+                <div style={{ width: '64px', height: '64px', borderRadius: '50%', background: 'rgba(245, 158, 11, 0.18)', color: '#FBBF24', display: 'flex', alignItems: 'center', justifyContent: 'center', margin: '0 auto 1.25rem' }}>
+                  <Lock size={30} />
+                </div>
+                <h3 style={{ fontSize: '1.4rem', fontWeight: 800, color: '#FFFFFF', marginBottom: '0.5rem' }}>
+                  {!isProfileComplete
+                    ? 'Complete Your B2B Business Profile & KYC to Unlock Access'
+                    : `B2B Portal Locked — Status: ${String(b2bBusiness.status || 'pending').toUpperCase()}`}
+                </h3>
+                <p style={{ color: '#94A3B8', fontSize: '0.92rem', maxWidth: '560px', margin: '0 auto 1.5rem', lineHeight: 1.6 }}>
+                  {!isProfileComplete
+                    ? 'You signed in via Google Workspace. No wholesale quotes, orders, invoices, or procurement actions are available until you complete your company profile, GSTIN/PAN, and KYC verification and get Super Admin approval.'
+                    : b2bBusiness.statusReason || 'Your completed B2B business profile is currently under Super Admin review. Access unlocks automatically once approved.'}
+                </p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setActiveTab('profile');
+                    if (!isProfileComplete) setEditingProfile(true);
+                  }}
+                  className="btn btn-amber"
+                  style={{ borderRadius: '999px' }}
+                >
+                  {!isProfileComplete ? 'Complete B2B Profile & KYC Now →' : 'View Submitted Business Profile'}
+                </button>
+              </div>
+            )}
+
             {/* 1. Quotations Tab */}
-            {activeTab === 'quotations' && (
+            {activeTab === 'quotations' && isProfileComplete && isApproved && (
               <div>
                 <div className="flex justify-between items-center" style={{ marginBottom: '1.5rem' }}>
                   <div>
@@ -1154,7 +1393,7 @@ export const B2BDashboardPage: React.FC<B2BDashboardPageProps> = ({
             )}
 
             {/* 2. B2B Orders Tab */}
-            {activeTab === 'orders' && (
+            {activeTab === 'orders' && isProfileComplete && isApproved && (
               <div>
                 <h3 style={{ fontSize: '1.35rem', fontWeight: 800, color: '#FFFFFF', marginBottom: '1.25rem' }}>
                   Institutional B2B Orders & Purchase Orders
@@ -1459,7 +1698,7 @@ export const B2BDashboardPage: React.FC<B2BDashboardPageProps> = ({
             )}
 
             {/* 3. B2B Tax Invoices & ITC Tab */}
-            {activeTab === 'invoices' && (
+            {activeTab === 'invoices' && isProfileComplete && isApproved && (
               <div>
                 <div className="flex justify-between items-center flex-wrap gap-2" style={{ marginBottom: '1.5rem' }}>
                   <div>
@@ -1669,39 +1908,161 @@ export const B2BDashboardPage: React.FC<B2BDashboardPageProps> = ({
             {/* 3. Entity Profile Tab */}
             {activeTab === 'profile' && (
               <div>
-                <h3 style={{ fontSize: '1.35rem', fontWeight: 800, color: '#FFFFFF', marginBottom: '1.5rem' }}>
-                  Registered Corporate Entity Profile
-                </h3>
+                <div className="flex flex-wrap items-center justify-between gap-3" style={{ marginBottom: '1.5rem' }}>
+                  <div>
+                    <h3 style={{ fontSize: '1.35rem', fontWeight: 800, color: '#FFFFFF', margin: 0 }}>
+                      {!isProfileComplete ? 'Complete Your B2B Business Profile & KYC' : 'Registered Corporate Entity Profile'}
+                    </h3>
+                    <p style={{ fontSize: '0.82rem', color: '#94A3B8', marginTop: '0.25rem' }}>
+                      {!isProfileComplete
+                        ? 'Finish all mandatory corporate, GST/PAN, address & KYC fields below to submit for Super Admin verification.'
+                        : 'Verified corporate details linked with your Kogniti Minds Wholesale Account.'}
+                    </p>
+                  </div>
+                  {isProfileComplete && !editingProfile && (
+                    <button type="button" onClick={() => setEditingProfile(true)} className="btn btn-outline-darkbg btn-sm">
+                      Update Profile / KYC Docs
+                    </button>
+                  )}
+                </div>
+
+                {profileError && (
+                  <div style={{ background: 'rgba(239, 68, 68, 0.15)', border: '1px solid rgba(239, 68, 68, 0.4)', color: '#FCA5A5', padding: '0.85rem 1rem', borderRadius: '10px', marginBottom: '1.25rem', fontSize: '0.86rem', fontWeight: 600 }}>
+                    {profileError}
+                  </div>
+                )}
+                {profileSuccess && (
+                  <div style={{ background: 'rgba(16, 185, 129, 0.15)', border: '1px solid rgba(16, 185, 129, 0.4)', color: '#6EE7B7', padding: '0.85rem 1rem', borderRadius: '10px', marginBottom: '1.25rem', fontSize: '0.86rem', fontWeight: 600 }}>
+                    {profileSuccess}
+                  </div>
+                )}
+
+                {(!isProfileComplete || editingProfile) && (
+                  <form onSubmit={handleCompleteProfileSubmit} style={{ background: 'rgba(15, 23, 42, 0.65)', border: '1px solid rgba(255,255,255,0.14)', borderRadius: '14px', padding: '1.35rem', marginBottom: '2rem', display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+                    <div className="grid" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '0.9rem' }}>
+                      <div>
+                        <label className="form-label" style={{ color: '#CBD5E1' }}>Legal Company Name *</label>
+                        <input className="form-input" required value={profileForm.companyName} onChange={(e) => setProfileForm({ ...profileForm, companyName: e.target.value })} placeholder="e.g. Bharat Tech Supplies Pvt Ltd" style={{ background: 'rgba(255,255,255,0.06)', color: '#FFF', borderColor: 'rgba(255,255,255,0.18)' }} />
+                      </div>
+                      <div>
+                        <label className="form-label" style={{ color: '#CBD5E1' }}>Trade / Brand Name</label>
+                        <input className="form-input" value={profileForm.tradeName} onChange={(e) => setProfileForm({ ...profileForm, tradeName: e.target.value })} placeholder="Optional" style={{ background: 'rgba(255,255,255,0.06)', color: '#FFF', borderColor: 'rgba(255,255,255,0.18)' }} />
+                      </div>
+                      <div>
+                        <label className="form-label" style={{ color: '#CBD5E1' }}>Authorized Contact Person *</label>
+                        <input className="form-input" required value={profileForm.contactPerson} onChange={(e) => setProfileForm({ ...profileForm, contactPerson: e.target.value })} style={{ background: 'rgba(255,255,255,0.06)', color: '#FFF', borderColor: 'rgba(255,255,255,0.18)' }} />
+                      </div>
+                      <div>
+                        <label className="form-label" style={{ color: '#CBD5E1' }}>Mobile Number *</label>
+                        <input className="form-input" required value={profileForm.mobile} onChange={(e) => setProfileForm({ ...profileForm, mobile: e.target.value })} placeholder="10-digit mobile" style={{ background: 'rgba(255,255,255,0.06)', color: '#FFF', borderColor: 'rgba(255,255,255,0.18)' }} />
+                      </div>
+                      <div>
+                        <label className="form-label" style={{ color: '#CBD5E1' }}>Indian GSTIN * (15 chars)</label>
+                        <input className="form-input" required maxLength={15} value={profileForm.gstin} onChange={(e) => setProfileForm({ ...profileForm, gstin: e.target.value.toUpperCase() })} placeholder="29AAACE1234F1Z8" style={{ background: 'rgba(255,255,255,0.06)', color: '#38BDF8', borderColor: 'rgba(255,255,255,0.18)', fontFamily: 'monospace' }} />
+                      </div>
+                      <div>
+                        <label className="form-label" style={{ color: '#CBD5E1' }}>PAN Number * (10 chars)</label>
+                        <input className="form-input" required maxLength={10} value={profileForm.pan} onChange={(e) => setProfileForm({ ...profileForm, pan: e.target.value.toUpperCase() })} placeholder="AAACE1234F" style={{ background: 'rgba(255,255,255,0.06)', color: '#FFF', borderColor: 'rgba(255,255,255,0.18)', fontFamily: 'monospace' }} />
+                      </div>
+                      <div>
+                        <label className="form-label" style={{ color: '#CBD5E1' }}>Business Type *</label>
+                        <select className="form-select" value={profileForm.businessType} onChange={(e) => setProfileForm({ ...profileForm, businessType: e.target.value as any })} style={{ background: '#1E293B', color: '#FFF', borderColor: 'rgba(255,255,255,0.18)' }}>
+                          {['Education / School', 'Corporate Office', 'Retailer / Reseller', 'Healthcare / Hospital', 'Co-Working & Real Estate', 'Government / PSU', 'Other'].map((t) => (
+                            <option key={t} value={t}>{t}</option>
+                          ))}
+                        </select>
+                      </div>
+                      <div>
+                        <label className="form-label" style={{ color: '#CBD5E1' }}>MSME / Udyam Number</label>
+                        <input className="form-input" value={profileForm.udyamNumber} onChange={(e) => setProfileForm({ ...profileForm, udyamNumber: e.target.value.toUpperCase() })} placeholder="Optional" style={{ background: 'rgba(255,255,255,0.06)', color: '#FFF', borderColor: 'rgba(255,255,255,0.18)' }} />
+                      </div>
+                    </div>
+
+                    <div className="grid" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '0.9rem' }}>
+                      <div style={{ gridColumn: 'span 2' }}>
+                        <label className="form-label" style={{ color: '#CBD5E1' }}>Registered Street Address *</label>
+                        <input className="form-input" required value={profileForm.street} onChange={(e) => setProfileForm({ ...profileForm, street: e.target.value })} placeholder="Plot/Office No, Building, Street" style={{ background: 'rgba(255,255,255,0.06)', color: '#FFF', borderColor: 'rgba(255,255,255,0.18)' }} />
+                      </div>
+                      <div>
+                        <label className="form-label" style={{ color: '#CBD5E1' }}>City *</label>
+                        <input className="form-input" required value={profileForm.city} onChange={(e) => setProfileForm({ ...profileForm, city: e.target.value })} style={{ background: 'rgba(255,255,255,0.06)', color: '#FFF', borderColor: 'rgba(255,255,255,0.18)' }} />
+                      </div>
+                      <div>
+                        <label className="form-label" style={{ color: '#CBD5E1' }}>State *</label>
+                        <input className="form-input" required value={profileForm.state} onChange={(e) => setProfileForm({ ...profileForm, state: e.target.value })} style={{ background: 'rgba(255,255,255,0.06)', color: '#FFF', borderColor: 'rgba(255,255,255,0.18)' }} />
+                      </div>
+                      <div>
+                        <label className="form-label" style={{ color: '#CBD5E1' }}>PIN Code *</label>
+                        <input className="form-input" required maxLength={6} value={profileForm.pincode} onChange={(e) => setProfileForm({ ...profileForm, pincode: e.target.value })} style={{ background: 'rgba(255,255,255,0.06)', color: '#FFF', borderColor: 'rgba(255,255,255,0.18)' }} />
+                      </div>
+                    </div>
+
+                    <div>
+                      <div style={{ fontSize: '0.82rem', fontWeight: 700, color: '#FDE68A', marginBottom: '0.5rem' }}>
+                        Upload KYC Documents (GST Certificate required + MSME/MOA/AOA/COI as applicable)
+                      </div>
+                      <div className="grid" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '0.75rem' }}>
+                        {MANDATORY_DOC_CONFIG.map((cfg) => (
+                          <div key={cfg.type} style={{ background: 'rgba(255,255,255,0.04)', border: '1px dashed rgba(255,255,255,0.2)', borderRadius: '8px', padding: '0.65rem' }}>
+                            <div style={{ fontSize: '0.74rem', fontWeight: 700, color: '#E2E8F0', marginBottom: '0.25rem' }}>{cfg.title}</div>
+                            <input
+                              type="file"
+                              accept=".pdf,image/*"
+                              onChange={(e) => handleProfileDocUpload(cfg.type, e.target.files?.[0])}
+                              style={{ fontSize: '0.72rem', color: '#CBD5E1', width: '100%' }}
+                            />
+                            {profileDocUploading[cfg.type] && <div style={{ fontSize: '0.7rem', color: '#FBBF24' }}>Uploading...</div>}
+                            {profileDocs[cfg.type] && (
+                              <div style={{ fontSize: '0.7rem', color: '#34D399', fontWeight: 700 }}>✓ {profileDocs[cfg.type]?.name}</div>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+
+                    <div className="flex justify-end gap-3">
+                      {isProfileComplete && (
+                        <button type="button" onClick={() => setEditingProfile(false)} className="btn btn-outline-darkbg btn-sm">
+                          Cancel
+                        </button>
+                      )}
+                      <button type="submit" disabled={profileSaving} className="btn btn-amber">
+                        <CheckCircle2 size={16} />
+                        {profileSaving ? 'Submitting Profile...' : 'Submit B2B Profile & KYC for Approval'}
+                      </button>
+                    </div>
+                  </form>
+                )}
 
                 <div className="grid" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: '1.5rem' }}>
                   <div>
                     <label className="form-label" style={{ color: '#94A3B8' }}>Company Name</label>
                     <div style={{ fontSize: '1rem', fontWeight: 700, color: '#FFFFFF' }}>
-                      {b2bBusiness?.companyName || 'EduTech Solutions Private Limited'}
+                      {b2bBusiness?.companyName || 'Not Submitted Yet'}
                     </div>
                   </div>
 
                   <div>
                     <label className="form-label" style={{ color: '#94A3B8' }}>Indian GSTIN</label>
                     <div style={{ fontSize: '1rem', fontWeight: 700, color: '#38BDF8', letterSpacing: '0.05em' }}>
-                      {b2bBusiness?.gstin || '29AAACE1234F1Z8'}
+                      {b2bBusiness?.gstin || 'Not Provided'}
                     </div>
                   </div>
 
                   <div>
                     <label className="form-label" style={{ color: '#94A3B8' }}>PAN Number</label>
                     <div style={{ fontSize: '1rem', fontWeight: 700, color: '#FFFFFF' }}>
-                      {b2bBusiness?.pan || 'AAACE1234F'}
+                      {b2bBusiness?.pan || 'Not Provided'}
                     </div>
                   </div>
 
                   <div>
                     <label className="form-label" style={{ color: '#94A3B8' }}>Authorized Contact</label>
                     <div style={{ fontSize: '0.95rem', fontWeight: 600, color: '#FFFFFF' }}>
-                      {b2bBusiness?.contactPerson || 'Vikram Malhotra'}
+                      {b2bBusiness?.contactPerson || 'Not Provided'}
                     </div>
                     <div style={{ fontSize: '0.78rem', color: '#94A3B8' }}>
-                      {b2bBusiness?.businessEmail || 'procurement@edutech.in'}
+                      {b2bBusiness?.businessEmail || ''}
                     </div>
                   </div>
                 </div>

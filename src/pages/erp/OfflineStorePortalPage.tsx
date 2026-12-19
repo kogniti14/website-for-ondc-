@@ -26,7 +26,7 @@ import { OfflineStore, SubscriptionPlan, ErpNotification } from '../../types';
 
 interface OfflineStorePortalPageProps {
   onOpenStoreDashboard: (storeId: string) => void;
-  onRequireLogin: () => void;
+  onRequireLogin: (mode?: 'login' | 'register', notice?: string) => void;
 }
 
 interface PendingUploadFile {
@@ -62,12 +62,15 @@ export const OfflineStorePortalPage: React.FC<OfflineStorePortalPageProps> = ({
   onOpenStoreDashboard,
   onRequireLogin,
 }) => {
-  const { role, b2cUser, b2bBusiness, currentAdminUser, firebaseUser } = useAuth();
+  const { role, b2cUser, b2bBusiness, currentAdminUser, firebaseUser, loginWithGoogle } = useAuth();
   const userEmail = b2cUser?.email || b2bBusiness?.businessEmail || currentAdminUser?.email || firebaseUser?.email || '';
   const userId = b2cUser?.id || b2bBusiness?.id || currentAdminUser?.id || firebaseUser?.uid || userEmail;
   const userName = b2cUser?.name || b2bBusiness?.contactPerson || currentAdminUser?.name || firebaseUser?.displayName || '';
   const userPhone = b2cUser?.phone || b2bBusiness?.mobile || '';
   const isAuthenticated = role !== 'guest' && Boolean(userEmail);
+
+  const [googleLoading, setGoogleLoading] = useState(false);
+  const [lastSyncedAt, setLastSyncedAt] = useState<string>('');
 
   const [stores, setStores] = useState<(OfflineStore & { myRoleKey?: string; myRoleLabel?: string; documents?: any[] })[]>([]);
   const [plans, setPlans] = useState<SubscriptionPlan[]>([]);
@@ -113,29 +116,57 @@ export const OfflineStorePortalPage: React.FC<OfflineStorePortalPageProps> = ({
     }
   }, [isAuthenticated, userEmail, userId, userName, userPhone]);
 
-  const loadData = useCallback(async () => {
-    setLoading(true);
+  const loadData = useCallback(async (silent = false) => {
+    if (!silent) setLoading(true);
     try {
       const meta = await erpService.getRolesAndPlans().catch(() => ({ plans: [] }));
       if (meta.plans) setPlans(meta.plans);
-      if (isAuthenticated) {
+      if (isAuthenticated && userEmail) {
+        erpService.setActor({ email: userEmail, userId, name: userName });
         const sess = await erpService.getSession();
         setStores(sess.stores || []);
         setNotifications(sess.notifications || []);
+        setLastSyncedAt(new Date().toLocaleTimeString('en-IN'));
         if ((sess.stores || []).length === 0) setShowForm(true);
       } else {
         setStores([]);
       }
     } catch (err: any) {
-      setErrorMsg(err?.message || 'Unable to load store details.');
+      if (!silent) setErrorMsg(err?.message || 'Unable to load store details.');
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
-  }, [isAuthenticated]);
+  }, [isAuthenticated, userEmail, userId, userName]);
 
   useEffect(() => {
     loadData();
   }, [loadData]);
+
+  // Real-time background status polling so Admin approval unlocks ERP immediately
+  useEffect(() => {
+    if (!isAuthenticated) return;
+    const onFocus = () => loadData(true);
+    const timer = window.setInterval(() => loadData(true), 6000);
+    window.addEventListener('focus', onFocus);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener('focus', onFocus);
+    };
+  }, [isAuthenticated, loadData]);
+
+  const handleDirectGoogleSignIn = async () => {
+    setErrorMsg(null);
+    setSuccessMsg(null);
+    setGoogleLoading(true);
+    const res = await loginWithGoogle('b2c');
+    setGoogleLoading(false);
+    if (res.success) {
+      setShowForm(true);
+      setSuccessMsg('Signed in with Google/Gmail! Please complete your Offline Store Profile & KYC below and submit for Admin approval.');
+    } else {
+      setErrorMsg(res.error || 'Google Sign-In failed. You can also sign in using Email OTP or Password.');
+    }
+  };
 
   const handleFilePick = (
     doc_type: PendingUploadFile['doc_type'],
@@ -275,14 +306,47 @@ export const OfflineStorePortalPage: React.FC<OfflineStorePortalPageProps> = ({
                     <Store size={18} /> Create Your Offline Store
                   </button>
                 ) : (
-                  <button
-                    type="button"
-                    onClick={onRequireLogin}
-                    className="btn btn-amber btn-lg"
-                    style={{ borderRadius: '999px', fontWeight: 800 }}
-                  >
-                    <LogIn size={18} /> Sign In to Create Your Offline Store
-                  </button>
+                  <>
+                    <button
+                      type="button"
+                      onClick={handleDirectGoogleSignIn}
+                      disabled={googleLoading}
+                      className="btn btn-lg"
+                      style={{
+                        borderRadius: '999px',
+                        fontWeight: 800,
+                        background: '#FFFFFF',
+                        color: '#0F172A',
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '0.55rem',
+                      }}
+                    >
+                      <svg width="17" height="17" viewBox="0 0 24 24">
+                        <path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z" />
+                        <path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z" />
+                        <path fill="#FBBC05" d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.06H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.94l2.85-2.22.81-.63z" />
+                        <path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.06l3.66 2.84c.87-2.6 3.3-4.52 6.16-4.52z" />
+                      </svg>
+                      {googleLoading ? 'Signing in with Google...' : 'Continue with Google / Gmail'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onRequireLogin('login', 'Sign in to access your Offline Store ERP Portal.')}
+                      className="btn btn-amber btn-lg"
+                      style={{ borderRadius: '999px', fontWeight: 800 }}
+                    >
+                      <LogIn size={18} /> Sign In
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onRequireLogin('register', 'Create an account to complete your Offline Store Profile & KYC.')}
+                      className="btn btn-outline-darkbg btn-lg"
+                      style={{ borderRadius: '999px', fontWeight: 700 }}
+                    >
+                      Sign Up / Register
+                    </button>
+                  </>
                 )}
                 {stores.some((s) => s.status === 'approved') && (
                   <button
@@ -350,8 +414,13 @@ export const OfflineStorePortalPage: React.FC<OfflineStorePortalPageProps> = ({
                   Only Admin-approved stores unlock full Store ERP & Billing functionality.
                 </p>
               </div>
-              <div className="flex gap-2">
-                <button type="button" onClick={loadData} className="btn btn-outline btn-sm" disabled={loading}>
+              <div className="flex flex-wrap items-center gap-2">
+                {lastSyncedAt && (
+                  <span style={{ fontSize: '0.72rem', color: '#059669', background: '#ECFDF5', padding: '0.25rem 0.6rem', borderRadius: '999px', fontWeight: 700 }}>
+                    ● Live Sync ({lastSyncedAt})
+                  </span>
+                )}
+                <button type="button" onClick={() => loadData(false)} className="btn btn-outline btn-sm" disabled={loading}>
                   <RefreshCw size={14} className={loading ? 'animate-spin' : ''} /> Refresh
                 </button>
                 <button
@@ -477,23 +546,73 @@ export const OfflineStorePortalPage: React.FC<OfflineStorePortalPageProps> = ({
           </div>
         )}
 
+        {/* Authentication Gate & Direct Google/Gmail Login Card when Signed Out */}
+        {!isAuthenticated && (
+          <div className="card" style={{ background: '#FFFFFF', borderRadius: '18px', padding: '2rem', border: '1.5px solid #CBD5E1', marginBottom: '1.5rem' }}>
+            <div style={{ maxWidth: '640px', margin: '0 auto', textAlign: 'center' }}>
+              <div style={{ width: '56px', height: '56px', borderRadius: '14px', background: '#FDF2F8', color: '#5B2C48', display: 'flex', alignItems: 'center', justifyContent: 'center', margin: '0 auto 1rem' }}>
+                <ShieldCheck size={28} />
+              </div>
+              <h2 style={{ fontSize: '1.45rem', fontWeight: 800, color: '#0B2348', marginBottom: '0.4rem' }}>
+                Sign In or Sign Up to Open Your Offline Store ERP Portal
+              </h2>
+              <p style={{ fontSize: '0.88rem', color: '#475569', lineHeight: 1.55, marginBottom: '1.25rem' }}>
+                Sign in directly with <strong>Google / Gmail</strong> or your registered email/password. Once signed in, you must <strong>complete &amp; submit your Business Profile &amp; KYC</strong> — all ERP modules unlock only after Super Admin approval.
+              </p>
+              <div className="flex flex-wrap justify-center gap-3">
+                <button
+                  type="button"
+                  onClick={handleDirectGoogleSignIn}
+                  disabled={googleLoading}
+                  className="btn btn-outline btn-lg"
+                  style={{ background: '#FFFFFF', borderColor: '#CBD5E1', color: '#0F172A', fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: '0.55rem' }}
+                >
+                  <svg width="18" height="18" viewBox="0 0 24 24">
+                    <path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z" />
+                    <path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z" />
+                    <path fill="#FBBC05" d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.06H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.94l2.85-2.22.81-.63z" />
+                    <path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.06l3.66 2.84c.87-2.6 3.3-4.52 6.16-4.52z" />
+                  </svg>
+                  {googleLoading ? 'Connecting Google...' : 'Continue with Google (Gmail)'}
+                </button>
+                <button type="button" onClick={() => onRequireLogin('login', 'Sign in to access your Offline Store ERP Portal.')} className="btn btn-primary btn-lg" style={{ background: '#5B2C48' }}>
+                  <LogIn size={16} /> Sign In (Email / OTP)
+                </button>
+                <button type="button" onClick={() => onRequireLogin('register', 'Create your account to register & manage your Offline Store ERP.')} className="btn btn-secondary btn-lg">
+                  Create Account (Sign Up)
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Onboarding Banner when Signed In but Profile Not Yet Submitted */}
+        {isAuthenticated && stores.length === 0 && (
+          <div style={{ background: '#EFF6FF', border: '1.5px solid #93C5FD', color: '#1E3A8A', padding: '1rem 1.25rem', borderRadius: '14px', marginBottom: '1.25rem', display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
+            <AlertTriangle size={22} color="#2563EB" style={{ flexShrink: 0 }} />
+            <div>
+              <div style={{ fontWeight: 800, fontSize: '0.96rem' }}>
+                Action Required: Complete &amp; Submit Your Offline Store Profile ({userEmail})
+              </div>
+              <div style={{ fontSize: '0.82rem', marginTop: '0.2rem' }}>
+                You are signed in. Complete your store business details, GST/PAN, address, and KYC documents below. Full ERP dashboard access unlocks automatically as soon as Kogniti Minds Super Admin approves your application.
+              </div>
+            </div>
+          </div>
+        )}
+
         {/* Offline Store Registration Form */}
-        {(showForm || !isAuthenticated) && (
+        {isAuthenticated && showForm && (
           <div className="card" style={{ background: '#FFFFFF', borderRadius: '18px', padding: '1.75rem' }}>
             <div className="flex flex-wrap items-center justify-between gap-3" style={{ marginBottom: '1.25rem', borderBottom: '1px solid #E2E8F0', paddingBottom: '1rem' }}>
               <div>
                 <h2 style={{ fontSize: '1.35rem', fontWeight: 800, margin: 0, color: '#0B2348' }}>
-                  {resubmitStoreId ? 'Update & Resubmit Store Application' : 'Offline Store Registration Form'}
+                  {resubmitStoreId ? 'Update & Resubmit Store Application' : 'Complete Your Offline Store Profile & KYC'}
                 </h2>
                 <p style={{ fontSize: '0.85rem', color: '#64748B', margin: '0.25rem 0 0' }}>
-                  Submit accurate KYC & business profile details for Kogniti Minds Admin review.
+                  Submit accurate KYC &amp; business profile details for Kogniti Minds Admin review.
                 </p>
               </div>
-              {!isAuthenticated && (
-                <button type="button" onClick={onRequireLogin} className="btn btn-primary btn-sm">
-                  <LogIn size={14} /> Sign In First
-                </button>
-              )}
             </div>
 
             <form onSubmit={handleSubmitApplication} style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>

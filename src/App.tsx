@@ -651,6 +651,16 @@ const MainApp: React.FC = () => {
       handleOpenB2BAuth('login');
       return;
     }
+    if (
+      b2bBusiness.profileComplete === false ||
+      !b2bBusiness.companyName?.trim() ||
+      !b2bBusiness.gstin?.trim() ||
+      b2bBusiness.status !== 'approved'
+    ) {
+      setActiveTab('b2b');
+      handleSetB2bTab('dashboard');
+      return;
+    }
     setIsB2BCheckout(true);
     handleSetActiveTab('checkout');
   };
@@ -994,7 +1004,12 @@ const MainApp: React.FC = () => {
               }
               setActiveTab('store-dashboard');
             }}
-            onRequireLogin={() => handleOpenAuth('login', 'Sign in or create an account to register & manage your Offline Store ERP.')}
+            onRequireLogin={(mode, notice) =>
+              handleOpenAuth(
+                mode || 'login',
+                notice || 'Sign in or create an account to register & manage your Offline Store ERP.'
+              )
+            }
           />
         )}
 
@@ -1216,6 +1231,7 @@ const MainApp: React.FC = () => {
                 openB2BAuthModal={() => handleOpenB2BAuth('login')}
                 onOpenRfqModal={handleOpenRfqModal}
                 onBuyNow={handleB2BBuyNow}
+                onOpenDashboard={() => handleSetB2bTab('dashboard')}
               />
             )}
 
@@ -1228,6 +1244,7 @@ const MainApp: React.FC = () => {
                 openB2BAuthModal={() => handleOpenB2BAuth('login')}
                 onOpenRfqModal={handleOpenRfqModal}
                 onBuyNow={handleB2BBuyNow}
+                onOpenDashboard={() => handleSetB2bTab('dashboard')}
               />
             )}
 

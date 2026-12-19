@@ -58,8 +58,8 @@ export const ErpManagement: React.FC = () => {
     setTimeout(() => setToast(null), 4000);
   };
 
-  const loadOverview = useCallback(async () => {
-    setLoading(true);
+  const loadOverview = useCallback(async (silent = false) => {
+    if (!silent) setLoading(true);
     try {
       const res = await erpService.adminGetOverview();
       setMetrics(res.metrics || {});
@@ -67,14 +67,24 @@ export const ErpManagement: React.FC = () => {
       setPlans(res.plans || []);
       setAuditLogs(res.auditLogs || []);
     } catch (err: any) {
-      notify(err?.message || 'Failed to load ERP Admin data.');
+      if (!silent) notify(err?.message || 'Failed to load ERP Admin data.');
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   }, []);
 
   useEffect(() => {
     loadOverview();
+  }, [loadOverview]);
+
+  useEffect(() => {
+    const onFocus = () => loadOverview(true);
+    const timer = window.setInterval(() => loadOverview(true), 10000);
+    window.addEventListener('focus', onFocus);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener('focus', onFocus);
+    };
   }, [loadOverview]);
 
   const handleDecision = async (storeId: string, decision: string) => {
@@ -146,7 +156,7 @@ export const ErpManagement: React.FC = () => {
               Verify store KYCs, approve/suspend tenants, configure subscription plans, and review platform audit trails.
             </p>
           </div>
-          <button type="button" onClick={loadOverview} className="btn btn-outline btn-sm" disabled={loading}>
+          <button type="button" onClick={() => loadOverview(false)} className="btn btn-outline btn-sm" disabled={loading}>
             <RefreshCw size={14} className={loading ? 'animate-spin' : ''} /> Sync Platform Metrics
           </button>
         </div>

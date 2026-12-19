@@ -117,9 +117,12 @@ export const StoreOwnerDashboardPage: React.FC<StoreOwnerDashboardPageProps> = (
     }
   }, [role, userEmail, userId, userName]);
 
-  const loadSessionAndStoreData = useCallback(async (overrideSid?: string) => {
-    setLoading(true);
+  const loadSessionAndStoreData = useCallback(async (overrideSid?: string, silent = false) => {
+    if (!silent) setLoading(true);
     try {
+      if (role !== 'guest' && userEmail) {
+        erpService.setActor({ email: userEmail, userId, name: userName });
+      }
       const sess = await erpService.getSession();
       const approved = (sess.stores || []).filter((s) => s.status === 'approved');
       setStores(approved);
@@ -127,7 +130,7 @@ export const StoreOwnerDashboardPage: React.FC<StoreOwnerDashboardPageProps> = (
 
       const sid = overrideSid || selectedStoreId || approved[0]?.store_id || '';
       if (!sid || !approved.some((s) => s.store_id === sid)) {
-        setLoading(false);
+        if (!silent) setLoading(false);
         return;
       }
       setSelectedStoreId(sid);
@@ -156,14 +159,25 @@ export const StoreOwnerDashboardPage: React.FC<StoreOwnerDashboardPageProps> = (
       if (can('settings')) jobs.push(erpService.getSettings(sid).then((d) => setSettingsData(d.settings)).catch(() => {}));
       await Promise.all(jobs);
     } catch (err: any) {
-      showToast(err?.message || 'Error loading store ERP data.');
+      if (!silent) showToast(err?.message || 'Error loading store ERP data.');
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   }, [selectedStoreId, dashPeriod]);
 
   useEffect(() => {
     loadSessionAndStoreData();
+  }, [loadSessionAndStoreData]);
+
+  // Real-time background polling for live multi-user & KPI sync
+  useEffect(() => {
+    const onFocus = () => loadSessionAndStoreData(undefined, true);
+    const timer = window.setInterval(() => loadSessionAndStoreData(undefined, true), 8000);
+    window.addEventListener('focus', onFocus);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener('focus', onFocus);
+    };
   }, [loadSessionAndStoreData]);
 
   const activeStore: (OfflineStore & { myRoleKey?: string; myRoleLabel?: string; myPermissions?: any }) | undefined = stores.find((s) => s.store_id === selectedStoreId);
@@ -238,6 +252,9 @@ export const StoreOwnerDashboardPage: React.FC<StoreOwnerDashboardPageProps> = (
             >
               <Bell size={14} /> Alerts {unreadCount > 0 ? `(${unreadCount})` : ''}
             </button>
+            <span style={{ fontSize: '0.68rem', background: 'rgba(16,185,129,0.22)', color: '#6EE7B7', padding: '0.2rem 0.55rem', borderRadius: '999px', fontWeight: 700 }}>
+              ● Live Real-Time
+            </span>
             <button type="button" onClick={() => loadSessionAndStoreData()} className="btn btn-outline-darkbg btn-xs" disabled={loading}>
               <RefreshCw size={13} className={loading ? 'animate-spin' : ''} /> Refresh
             </button>

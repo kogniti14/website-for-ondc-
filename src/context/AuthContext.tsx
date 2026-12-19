@@ -5,11 +5,89 @@ import { storageService } from '../services/storageService';
 import { firebaseAuthService } from '../services/firebaseAuthService';
 import { isFirebaseConfigured } from '../services/firebase';
 import { emailOtpService } from '../services/emailOtpService';
+import { dataSyncBus } from '../services/dataSyncBus';
 import {
   MASTER_SUPER_ADMIN,
   isSuperAdminIdentifier,
   adminDbService,
 } from '../services/adminDbService';
+
+/**
+ * Verifies whether a B2B entity has genuinely completed its business profile
+ * (never relying on Google sign-in placeholder defaults).
+ */
+export function isB2BProfileComplete(biz: B2BBusiness | null | undefined): boolean {
+  if (!biz) return false;
+  if (biz.profileComplete === false) return false;
+  const hasCompany = Boolean(biz.companyName && biz.companyName.trim().length >= 2);
+  const hasContact = Boolean(biz.contactPerson && biz.contactPerson.trim().length >= 2);
+  const hasEmail = Boolean(biz.businessEmail && biz.businessEmail.includes('@'));
+  const hasMobile = Boolean(biz.mobile && biz.mobile.replace(/\D/g, '').length >= 10);
+  const hasGstin = Boolean(biz.gstin && biz.gstin.trim().length >= 15);
+  const hasPan = Boolean(biz.pan && biz.pan.trim().length >= 10);
+  const hasAddr = Boolean(
+    biz.billingAddress?.street?.trim() &&
+      biz.billingAddress?.city?.trim() &&
+      biz.billingAddress?.pincode?.trim()
+  );
+  return hasCompany && hasContact && hasEmail && hasMobile && hasGstin && hasPan && hasAddr;
+}
+
+function buildGoogleWorkspacePendingBiz(
+  email: string,
+  name: string,
+  fbUser: { uid: string; phoneNumber?: string | null; photoURL?: string | null }
+): B2BBusiness {
+  return {
+    id: `biz_${Date.now()}`,
+    companyName: '',
+    contactPerson: name,
+    businessEmail: email,
+    mobile: fbUser.phoneNumber || '',
+    gstin: '',
+    pan: '',
+    businessType: 'Corporate Office',
+    status: 'pending',
+    profileComplete: false,
+    statusReason:
+      'Signed in via Google Workspace. Please complete your B2B business profile, GSTIN/PAN, billing address, and upload KYC documents for Admin approval.',
+    creditLimit: 0,
+    paymentTerms: 'Prepaid',
+    registeredAt: new Date().toISOString(),
+    firebaseUid: fbUser.uid,
+    authProvider: 'firebase_google',
+    avatarUrl: fbUser.photoURL || undefined,
+    accountManager: {
+      name: 'Rohan Saxena',
+      email: 'rohan.saxena@kognitiminds.com',
+      phone: '+91 99100 88221',
+      designation: 'Institutional Onboarding Lead',
+    },
+    billingAddress: {
+      id: `baddr_${Date.now()}`,
+      fullName: name,
+      phone: fbUser.phoneNumber || '',
+      street: '',
+      city: '',
+      state: 'Uttar Pradesh',
+      pincode: '',
+      addressType: 'work',
+      isDefault: true,
+    },
+    shippingAddress: {
+      id: `saddr_${Date.now()}`,
+      fullName: name,
+      phone: fbUser.phoneNumber || '',
+      street: '',
+      city: '',
+      state: 'Uttar Pradesh',
+      pincode: '',
+      addressType: 'work',
+      isDefault: true,
+    },
+    documents: [],
+  };
+}
 
 export interface AuthContextType {
   role: UserRole;
@@ -210,55 +288,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           const businesses = storageService.getB2BBusinesses();
           let biz = businesses.find((b) => b.businessEmail.toLowerCase() === email.toLowerCase());
           if (!biz) {
-            const domain = email.split('@')[1] || 'enterprise.com';
-            const companyGuess = domain.split('.')[0].toUpperCase() + ' Pvt Ltd';
-            biz = {
-              id: `biz_${Date.now()}`,
-              companyName: companyGuess,
-              contactPerson: name,
-              businessEmail: email,
-              mobile: res.user.phoneNumber || '+91 98000 00000',
-              gstin: '09AALCK4750F1ZC',
-              pan: 'AALCK4750F',
-              businessType: 'Corporate Office',
-              status: 'pending',
-              statusReason: 'Signed in via Google Workspace. Complete verification profile.',
-              creditLimit: 0,
-              paymentTerms: 'Prepaid',
-              registeredAt: new Date().toISOString(),
-              firebaseUid: res.user.uid,
-              authProvider: 'firebase_google',
-              avatarUrl: photoURL,
-              accountManager: {
-                name: 'Rohan Saxena',
-                email: 'rohan.saxena@kognitiminds.com',
-                phone: '+91 99100 88221',
-                designation: 'Institutional Onboarding Lead',
-              },
-              billingAddress: {
-                id: `baddr_${Date.now()}`,
-                fullName: companyGuess,
-                phone: '+91 98000 00000',
-                street: 'Commercial Zone',
-                city: 'Noida',
-                state: 'Uttar Pradesh',
-                pincode: '201306',
-                addressType: 'work',
-                isDefault: true,
-              },
-              shippingAddress: {
-                id: `saddr_${Date.now()}`,
-                fullName: companyGuess,
-                phone: '+91 98000 00000',
-                street: 'Commercial Zone',
-                city: 'Noida',
-                state: 'Uttar Pradesh',
-                pincode: '201306',
-                addressType: 'work',
-                isDefault: true,
-              },
-              documents: [],
-            };
+            biz = buildGoogleWorkspacePendingBiz(email, name, res.user);
           } else {
             biz.firebaseUid = res.user.uid;
             biz.authProvider = 'firebase_google';
@@ -277,6 +307,36 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
     }).catch(() => {});
   }, []);
+
+  // Real-time subscription + periodic sync for B2B approval/profile status changes
+  useEffect(() => {
+    if (!b2bBusiness?.id) return;
+    const targetId = b2bBusiness.id;
+    const targetEmail = b2bBusiness.businessEmail?.toLowerCase();
+
+    const unsub = dataSyncBus.subscribe('b2b_businesses', (list: B2BBusiness[]) => {
+      if (!Array.isArray(list)) return;
+      const match = list.find(
+        (b) => b.id === targetId || (targetEmail && b.businessEmail?.toLowerCase() === targetEmail)
+      );
+      if (match) setB2bBusiness(match);
+    });
+
+    const syncFromServer = () => {
+      storageService.hydrateFromServer(true).catch(() => {});
+    };
+    const timer =
+      b2bBusiness.status !== 'approved' || b2bBusiness.profileComplete === false
+        ? window.setInterval(syncFromServer, 10000)
+        : null;
+    window.addEventListener('focus', syncFromServer);
+
+    return () => {
+      unsub();
+      if (timer) window.clearInterval(timer);
+      window.removeEventListener('focus', syncFromServer);
+    };
+  }, [b2bBusiness?.id, b2bBusiness?.businessEmail, b2bBusiness?.status, b2bBusiness?.profileComplete]);
 
   const refreshUserData = () => {
     if (b2cUser) {
@@ -947,56 +1007,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       const businesses = storageService.getB2BBusinesses();
       let biz = businesses.find((b) => b.businessEmail.toLowerCase() === email.toLowerCase());
       if (!biz) {
-        // Create initial pending B2B profile from Google
-        const domain = email.split('@')[1] || 'enterprise.com';
-        const companyGuess = domain.split('.')[0].toUpperCase() + ' Pvt Ltd';
-        biz = {
-          id: `biz_${Date.now()}`,
-          companyName: companyGuess,
-          contactPerson: name,
-          businessEmail: email,
-          mobile: res.user.phoneNumber || '+91 98000 00000',
-          gstin: '09AALCK4750F1ZC',
-          pan: 'AALCK4750F',
-          businessType: 'Corporate Office',
-          status: 'pending',
-          statusReason: 'Signed in via Google Workspace. Complete verification profile.',
-          creditLimit: 0,
-          paymentTerms: 'Prepaid',
-          registeredAt: new Date().toISOString(),
-          firebaseUid: res.user.uid,
-          authProvider: 'firebase_google',
-          avatarUrl: photoURL,
-          accountManager: {
-            name: 'Rohan Saxena',
-            email: 'rohan.saxena@kognitiminds.com',
-            phone: '+91 99100 88221',
-            designation: 'Institutional Onboarding Lead',
-          },
-          billingAddress: {
-            id: `baddr_${Date.now()}`,
-            fullName: companyGuess,
-            phone: '+91 98000 00000',
-            street: 'Commercial Zone',
-            city: 'Noida',
-            state: 'Uttar Pradesh',
-            pincode: '201306',
-            addressType: 'work',
-            isDefault: true,
-          },
-          shippingAddress: {
-            id: `saddr_${Date.now()}`,
-            fullName: companyGuess,
-            phone: '+91 98000 00000',
-            street: 'Commercial Zone',
-            city: 'Noida',
-            state: 'Uttar Pradesh',
-            pincode: '201306',
-            addressType: 'work',
-            isDefault: true,
-          },
-          documents: [],
-        };
+        biz = buildGoogleWorkspacePendingBiz(email, name, res.user);
       } else {
         biz.firebaseUid = res.user.uid;
         biz.authProvider = 'firebase_google';

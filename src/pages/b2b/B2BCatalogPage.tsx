@@ -15,7 +15,7 @@ import {
 import { Product, Category } from '../../types';
 import { CATEGORIES } from '../../data/mockProducts';
 import { CategoryComingSoon } from '../../components/common/CategoryComingSoon';
-import { useAuth } from '../../context/AuthContext';
+import { useAuth, isB2BProfileComplete } from '../../context/AuthContext';
 import { useCart } from '../../context/CartContext';
 
 interface B2BCatalogPageProps {
@@ -26,6 +26,7 @@ interface B2BCatalogPageProps {
   openB2BAuthModal: () => void;
   onOpenRfqModal: (product: Product) => void;
   onBuyNow?: (product: Product) => void;
+  onOpenDashboard?: () => void;
 }
 
 export const B2BCatalogPage: React.FC<B2BCatalogPageProps> = ({
@@ -36,13 +37,17 @@ export const B2BCatalogPage: React.FC<B2BCatalogPageProps> = ({
   openB2BAuthModal,
   onOpenRfqModal,
   onBuyNow,
+  onOpenDashboard,
 }) => {
   const categoryList = categories && categories.length > 0 ? categories : CATEGORIES;
   const { role, b2bBusiness } = useAuth();
   const { addToB2BCart } = useCart();
 
-  const isApproved = role === 'b2b' && b2bBusiness?.status === 'approved';
-  const isPending = role === 'b2b' && b2bBusiness?.status === 'pending';
+  const isB2BSignedIn = role === 'b2b' && !!b2bBusiness;
+  const isProfileComplete = isB2BProfileComplete(b2bBusiness);
+  const isApproved = isB2BSignedIn && isProfileComplete && b2bBusiness?.status === 'approved';
+  const isPending = isB2BSignedIn && isProfileComplete && b2bBusiness?.status !== 'approved';
+  const isIncompleteProfile = isB2BSignedIn && !isProfileComplete;
 
   const [search, setSearch] = useState('');
   const [selectedCategory, setSelectedCategory] = useState('All');
@@ -109,12 +114,16 @@ export const B2BCatalogPage: React.FC<B2BCatalogPageProps> = ({
               )}
               <div>
                 <div style={{ fontWeight: 800, fontSize: '0.98rem', color: '#FFFFFF' }}>
-                  {isPending
+                  {isIncompleteProfile
+                    ? `Complete B2B Profile Required (${b2bBusiness?.businessEmail})`
+                    : isPending
                     ? `Account Under Verification: ${b2bBusiness?.companyName}`
                     : 'Wholesale Pricing & MOQ Slabs Protected'}
                 </div>
                 <div style={{ fontSize: '0.82rem', color: '#CBD5E1', marginTop: '0.2rem' }}>
-                  {isPending
+                  {isIncompleteProfile
+                    ? 'You signed in via Google Workspace. Please complete your B2B company details, GSTIN/PAN & KYC documents in Business Dashboard before ordering.'
+                    : isPending
                     ? 'Your GST registration documents are being verified by our compliance team (SLA: 24h). Wholesale purchasing will unlock once approved.'
                     : 'Confidential B2B prices and tiered slabs are visible only to verified business accounts. Register with GSTIN to unlock wholesale access.'}
                 </div>
@@ -123,11 +132,11 @@ export const B2BCatalogPage: React.FC<B2BCatalogPageProps> = ({
 
             {!isPending && (
               <button
-                onClick={openB2BAuthModal}
+                onClick={isIncompleteProfile && onOpenDashboard ? onOpenDashboard : openB2BAuthModal}
                 className="btn btn-amber btn-sm"
                 style={{ flexShrink: 0, borderRadius: 'var(--radius-full)' }}
               >
-                Sign In / Register Entity <ArrowRight size={14} />
+                {isIncompleteProfile ? 'Open Dashboard & Complete Profile' : 'Sign In / Register Entity'} <ArrowRight size={14} />
               </button>
             )}
           </div>

@@ -21,6 +21,8 @@ interface ErpLineItemsBuilderProps {
   onChange: (items: DraftLineItem[]) => void;
   priceTier?: 'selling_price' | 'wholesale_price' | 'retail_price';
   isInterstate?: boolean;
+  shippingCharge?: number;
+  amountPaid?: number;
 }
 
 export const ErpLineItemsBuilder: React.FC<ErpLineItemsBuilderProps> = ({
@@ -29,6 +31,8 @@ export const ErpLineItemsBuilder: React.FC<ErpLineItemsBuilderProps> = ({
   onChange,
   priceTier = 'selling_price',
   isInterstate = false,
+  shippingCharge = 0,
+  amountPaid,
 }) => {
   const addLine = () => {
     const first = products[0];
@@ -209,10 +213,25 @@ export const ErpLineItemsBuilder: React.FC<ErpLineItemsBuilderProps> = ({
         <span style={{ color: '#475569' }}>
           Tax Regime: <strong>{isInterstate ? 'Interstate (IGST)' : 'Intrastate (CGST + SGST)'}</strong>
         </span>
-        <div className="flex gap-4">
+        <div className="flex flex-wrap gap-4">
           <span>Taxable: <strong>₹{totals.taxable.toFixed(2)}</strong></span>
-          <span>GST: <strong>₹{totals.gst.toFixed(2)}</strong></span>
-          <span style={{ color: '#0B2348', fontSize: '0.92rem' }}>Items Total: <strong>₹{totals.total.toFixed(2)}</strong></span>
+          {isInterstate ? (
+            <span>IGST: <strong>₹{totals.gst.toFixed(2)}</strong></span>
+          ) : (
+            <>
+              <span>CGST: <strong>₹{(totals.gst / 2).toFixed(2)}</strong></span>
+              <span>SGST: <strong>₹{(totals.gst / 2).toFixed(2)}</strong></span>
+            </>
+          )}
+          {shippingCharge > 0 && <span>Shipping: <strong>₹{Number(shippingCharge).toFixed(2)}</strong></span>}
+          <span style={{ color: '#0B2348', fontSize: '0.92rem' }}>
+            Grand Total: <strong>₹{(totals.total + (Number(shippingCharge) || 0)).toFixed(2)}</strong>
+          </span>
+          {typeof amountPaid === 'number' && amountPaid > 0 && (
+            <span style={{ color: '#D97706' }}>
+              Balance Due: <strong>₹{Math.max(0, totals.total + (Number(shippingCharge) || 0) - amountPaid).toFixed(2)}</strong>
+            </span>
+          )}
         </div>
       </div>
     </div>
