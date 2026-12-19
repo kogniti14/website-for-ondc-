@@ -146,7 +146,10 @@ export const OfflineStorePortalPage: React.FC<OfflineStorePortalPageProps> = ({
   useEffect(() => {
     if (!isAuthenticated) return;
     const onFocus = () => loadData(true);
-    const timer = window.setInterval(() => loadData(true), 6000);
+    const timer = window.setInterval(() => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      loadData(true);
+    }, 4000);
     window.addEventListener('focus', onFocus);
     return () => {
       window.clearInterval(timer);

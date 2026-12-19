@@ -172,7 +172,10 @@ export const StoreOwnerDashboardPage: React.FC<StoreOwnerDashboardPageProps> = (
   // Real-time background polling for live multi-user & KPI sync
   useEffect(() => {
     const onFocus = () => loadSessionAndStoreData(undefined, true);
-    const timer = window.setInterval(() => loadSessionAndStoreData(undefined, true), 8000);
+    const timer = window.setInterval(() => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      loadSessionAndStoreData(undefined, true);
+    }, 5000);
     window.addEventListener('focus', onFocus);
     return () => {
       window.clearInterval(timer);

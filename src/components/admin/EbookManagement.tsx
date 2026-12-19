@@ -106,8 +106,8 @@ export const EbookManagement: React.FC = () => {
     setTimeout(() => setNotice(null), 5000);
   };
 
-  const loadOverview = async () => {
-    setLoading(true);
+  const loadOverview = async (silent = false) => {
+    if (!silent) setLoading(true);
     try {
       const res = await ebookService.getAdminOverview();
       setBooks(res.books || []);
@@ -118,14 +118,24 @@ export const EbookManagement: React.FC = () => {
       if (res.settings) setSettings(res.settings);
       if (res.analytics) setAnalytics(res.analytics);
     } catch (err: any) {
-      showToast('error', err?.message || 'Unable to load E-Books Admin overview.');
+      if (!silent) showToast('error', err?.message || 'Unable to load E-Books Admin overview.');
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   };
 
   useEffect(() => {
-    loadOverview();
+    loadOverview(false);
+    const timer = window.setInterval(() => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      loadOverview(true);
+    }, 6000);
+    const onFocus = () => loadOverview(true);
+    window.addEventListener('focus', onFocus);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener('focus', onFocus);
+    };
   }, []);
 
   const openBookEditor = (book?: Ebook) => {
@@ -333,7 +343,7 @@ export const EbookManagement: React.FC = () => {
 
         <div className="flex flex-wrap gap-2">
           <button
-            onClick={loadOverview}
+            onClick={() => loadOverview(false)}
             className="btn btn-sm"
             style={{ background: 'rgba(255,255,255,0.14)', color: '#FFFFFF', border: '1px solid rgba(255,255,255,0.25)', borderRadius: '8px' }}
           >

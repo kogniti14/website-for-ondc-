@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   Activity,
   Users,
@@ -60,6 +60,16 @@ export const LiveTrafficPanel: React.FC<LiveTrafficPanelProps> = ({
   onRefreshNow,
 }) => {
   const [portalFilter, setPortalFilter] = useState<string>('ALL');
+  const [tickOffset, setTickOffset] = useState<number>(0);
+
+  useEffect(() => {
+    setTickOffset(0);
+    if (!autoRefresh) return;
+    const t = window.setInterval(() => {
+      setTickOffset((s) => s + 1);
+    }, 1000);
+    return () => window.clearInterval(t);
+  }, [snapshot?.serverTimestamp, autoRefresh]);
 
   const visitorsRightNow = snapshot?.visitorsRightNow ?? 0;
   const activeLast60s = snapshot?.activeLast60s ?? 0;
@@ -173,7 +183,7 @@ export const LiveTrafficPanel: React.FC<LiveTrafficPanelProps> = ({
               }}
             >
               {autoRefresh ? <Pause size={13} /> : <Play size={13} />}
-              {autoRefresh ? 'Live 5s Sync ON' : 'Paused'}
+              {autoRefresh ? 'Live 2s Sync ON' : 'Paused'}
             </button>
             <button
               type="button"
@@ -724,11 +734,11 @@ export const LiveTrafficPanel: React.FC<LiveTrafficPanelProps> = ({
                         <div style={{ fontSize: '0.72rem', color: '#64748B' }}>{sess.location}</div>
                       </td>
                       <td style={{ padding: '0.7rem 0.75rem', textAlign: 'right' }}>
-                        <div style={{ fontWeight: 700, color: sess.secondsAgo <= 60 ? '#059669' : '#64748B' }}>
-                          {formatAgo(sess.secondsAgo)}
+                        <div style={{ fontWeight: 700, color: sess.secondsAgo + tickOffset <= 60 ? '#059669' : '#64748B' }}>
+                          {formatAgo(sess.secondsAgo + tickOffset)}
                         </div>
                         <div style={{ fontSize: '0.71rem', color: '#94A3B8', display: 'inline-flex', alignItems: 'center', gap: '0.2rem' }}>
-                          <Clock size={11} /> {formatDuration(sess.durationSeconds)} on site
+                          <Clock size={11} /> {formatDuration(sess.durationSeconds + tickOffset)} on site
                         </div>
                       </td>
                     </tr>

@@ -192,12 +192,37 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
   useEffect(() => {
     fetchLiveTrafficSnapshot(true);
     if (!liveTrafficAutoRefresh) return;
-    const intervalMs = activeTab === 'live_traffic' ? 5000 : 12000;
+    const intervalMs = activeTab === 'live_traffic' ? 2000 : 4000;
     const timer = window.setInterval(() => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
       fetchLiveTrafficSnapshot(false);
     }, intervalMs);
-    return () => window.clearInterval(timer);
+    const onFocus = () => fetchLiveTrafficSnapshot(false);
+    window.addEventListener('focus', onFocus);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener('focus', onFocus);
+    };
   }, [activeTab, liveTrafficAutoRefresh]);
+
+  // Global Real-Time Admin Synchronization (Orders, Users, B2B Approvals, RFQs, Tickets, Payments)
+  useEffect(() => {
+    const syncAdminCollections = () => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      storageService.hydrateFromServer(true).then(() => {
+        onRefresh();
+        setRazorpayTransactions(razorpayService.getTransactions());
+      }).catch(() => {});
+      supportTicketService.listTicketsForAdmin().catch(() => {});
+    };
+
+    const timer = window.setInterval(syncAdminCollections, 8000);
+    window.addEventListener('focus', syncAdminCollections);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener('focus', syncAdminCollections);
+    };
+  }, []);
 
   // Website Maintenance Mode State
   const [maintenanceConfig, setMaintenanceConfig] = useState<MaintenanceSettings>(() =>

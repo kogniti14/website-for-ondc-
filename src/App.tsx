@@ -264,17 +264,25 @@ const MainApp: React.FC = () => {
       if (document.visibilityState === 'visible') {
         liveTrafficService.sendPing(buildInput('heartbeat'));
       }
-    }, 20000);
+    }, 8000);
+
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        liveTrafficService.sendPing(buildInput('page_view'));
+      }
+    };
 
     const handleLeave = () => {
       liveTrafficService.sendPing(buildInput('leave'));
     };
 
+    document.addEventListener('visibilitychange', handleVisibility);
     window.addEventListener('beforeunload', handleLeave);
     window.addEventListener('pagehide', handleLeave);
 
     return () => {
       window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', handleVisibility);
       window.removeEventListener('beforeunload', handleLeave);
       window.removeEventListener('pagehide', handleLeave);
     };

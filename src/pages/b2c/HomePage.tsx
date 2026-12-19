@@ -128,7 +128,7 @@ export const HomePage: React.FC<HomePageProps> = ({
     });
 
     // Real-time background poll with jitter & visibility check (prevents thundering herd under 100+ concurrent users)
-    const pollMs = 30000 + Math.floor(Math.random() * 6000);
+    const pollMs = 10000 + Math.floor(Math.random() * 4000);
     const interval = setInterval(() => {
       if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
       updateMetricsLocal();

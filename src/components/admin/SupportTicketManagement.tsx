@@ -77,12 +77,16 @@ export const SupportTicketManagement: React.FC<SupportTicketManagementProps> = (
     const unsub = dataSyncBus.subscribe('support_tickets', (data: SupportTicket[]) => {
       if (Array.isArray(data)) setTickets(data);
     });
-    const timer = setInterval(() => {
+    const refreshTickets = () => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
       supportTicketService.listTicketsForAdmin().then((list) => setTickets(list)).catch(() => {});
-    }, 30000);
+    };
+    const timer = setInterval(refreshTickets, 6000);
+    window.addEventListener('focus', refreshTickets);
     return () => {
       unsub();
       clearInterval(timer);
+      window.removeEventListener('focus', refreshTickets);
     };
   }, []);
 

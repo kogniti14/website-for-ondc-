@@ -80,7 +80,10 @@ export const ErpManagement: React.FC = () => {
 
   useEffect(() => {
     const onFocus = () => loadOverview(true);
-    const timer = window.setInterval(() => loadOverview(true), 10000);
+    const timer = window.setInterval(() => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      loadOverview(true);
+    }, 5000);
     window.addEventListener('focus', onFocus);
     return () => {
       window.clearInterval(timer);

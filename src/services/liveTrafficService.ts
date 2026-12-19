@@ -191,7 +191,7 @@ class LiveTrafficService {
     if (cleanPath.toLowerCase().startsWith('/admin')) return;
 
     const now = Date.now();
-    if (input.eventType === 'heartbeat' && now - this.lastPingMs < 8000) {
+    if (input.eventType === 'heartbeat' && now - this.lastPingMs < 2500) {
       return;
     }
     this.lastPingMs = now;
