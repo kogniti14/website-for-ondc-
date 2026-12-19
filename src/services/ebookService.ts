@@ -237,7 +237,7 @@ class EbookService {
   }
 
   async uploadFile(payload: {
-    uploadType: 'private_pdf' | 'cover' | 'preview_pdf';
+    uploadType: 'private_pdf' | 'cover';
     ebookId?: string;
     fileName: string;
     base64: string;

@@ -140,7 +140,7 @@ const getSettings = () => {
 
 const sanitizeBookForPublic = (b) => {
   if (!b) return b;
-  const { privateFileMeta, ...rest } = b;
+  const { privateFileMeta, samplePreviewUrl, samplePreviewPages, ...rest } = b;
   return {
     ...rest,
     hasPrivateFile: Boolean(privateFileMeta?.storedName || privateFileMeta?.seedFileName),
@@ -581,20 +581,6 @@ const handleAction = async (req, res) => {
     const book = (persistentStore.getAll('ebooks') || []).find((b) => b.id === idOrSlug || b.slug === idOrSlug);
     if (!book || (book.isPublished === false && !isAdminAuthorized(req))) return res.status(404).json({ success: false, error: 'E-Book not found' });
     return res.json({ success: true, book: sanitizeBookForPublic(book) });
-  }
-
-  if (req.method === 'GET' && action === 'preview') {
-    const id = String(req.query.id || '');
-    const book = (persistentStore.getAll('ebooks') || []).find((b) => b.id === id || b.slug === id);
-    if (!book || !book.samplePreviewUrl) return res.status(404).json({ success: false, error: 'Preview unavailable' });
-    const rel = book.samplePreviewUrl.replace(/^\/+/, '').split('?')[0];
-    const fp = path.join(ROOT_DIR, 'public', rel);
-    if (fs.existsSync(fp)) {
-      res.setHeader('Content-Type', 'application/pdf');
-      res.setHeader('Content-Disposition', `inline; filename="${path.basename(fp)}"`);
-      return res.sendFile(fp);
-    }
-    return res.redirect(book.samplePreviewUrl);
   }
 
   if (req.method === 'POST' && action === 'create-order') {

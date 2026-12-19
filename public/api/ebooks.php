@@ -411,7 +411,7 @@ function sanitizeBookForPublic($book) {
     $hasPrivateFile = !empty($copy['privateFileMeta']['storedName']) || !empty($copy['privateFileMeta']['seedFileName']);
     $fileSize = $copy['privateFileMeta']['fileSize'] ?? 0;
     // CRITICAL SECURITY: Never expose private storage paths, internal filenames, or backup paths publicly
-    unset($copy['privateFileMeta']);
+    unset($copy['privateFileMeta'], $copy['samplePreviewUrl'], $copy['samplePreviewPages']);
     $copy['hasPrivateFile'] = $hasPrivateFile;
     $copy['fileSizeBytes'] = $fileSize;
     return $copy;
@@ -1196,39 +1196,6 @@ if ($method === 'GET' && $action === 'book') {
         jsonResponse(['success' => false, 'error' => 'E-Book not found'], 404);
     }
     jsonResponse(['success' => true, 'book' => $found]);
-}
-
-// C. PUBLIC SAMPLE PREVIEW STREAM
-if ($method === 'GET' && $action === 'preview') {
-    $id = trim((string)($_GET['id'] ?? ''));
-    $books = readCollection('ebooks', false);
-    $found = null;
-    foreach ($books as $b) {
-        if (($b['id'] ?? '') === $id || ($b['slug'] ?? '') === $id) {
-            $found = $b;
-            break;
-        }
-    }
-    if (!$found || empty($found['samplePreviewUrl'])) {
-        jsonResponse(['success' => false, 'error' => 'Sample preview not available'], 404);
-    }
-    $rel = ltrim(parse_url($found['samplePreviewUrl'], PHP_URL_PATH) ?: '', '/');
-    $candidates = [
-        dirname(__DIR__) . '/' . $rel,
-        dirname(__DIR__, 2) . '/public/' . $rel,
-        dirname(__DIR__, 2) . '/' . $rel,
-    ];
-    foreach ($candidates as $fp) {
-        if (file_exists($fp) && is_file($fp)) {
-            header('Content-Type: application/pdf');
-            header('Content-Disposition: inline; filename="' . basename($fp) . '"');
-            header('Content-Length: ' . filesize($fp));
-            readfile($fp);
-            exit;
-        }
-    }
-    header('Location: ' . $found['samplePreviewUrl']);
-    exit;
 }
 
 // D. CREATE CHECKOUT ORDER (SERVER-SIDE PRICE & GST CALCULATION + RAZORPAY ORDER)

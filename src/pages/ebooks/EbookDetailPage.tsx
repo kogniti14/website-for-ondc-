@@ -2,7 +2,6 @@ import React, { useState, useEffect } from 'react';
 import {
   ArrowLeft,
   BookOpen,
-  Eye,
   ShoppingBag,
   ShieldCheck,
   FileText,
@@ -19,7 +18,6 @@ import {
 import { Ebook, EbookSettings } from '../../types';
 import { ebookService, calculateEbookTaxPreview } from '../../services/ebookService';
 import { useAuth } from '../../context/AuthContext';
-import { EbookPreviewModal } from '../../components/ebooks/EbookPreviewModal';
 import { EbookCheckoutModal } from '../../components/ebooks/EbookCheckoutModal';
 
 interface EbookDetailPageProps {
@@ -44,7 +42,6 @@ export const EbookDetailPage: React.FC<EbookDetailPageProps> = ({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  const [showPreview, setShowPreview] = useState(false);
   const [showCheckout, setShowCheckout] = useState(false);
   const [pendingBuyAfterAuth, setPendingBuyAfterAuth] = useState(false);
 
@@ -155,25 +152,8 @@ export const EbookDetailPage: React.FC<EbookDetailPageProps> = ({
                   maxWidth: '280px',
                   borderRadius: '12px',
                   boxShadow: '0 20px 36px rgba(15, 23, 42, 0.25)',
-                  marginBottom: '1.35rem',
                 }}
               />
-              <button
-                onClick={() => setShowPreview(true)}
-                className="btn btn-outline"
-                style={{
-                  width: '100%',
-                  maxWidth: '280px',
-                  justifyContent: 'center',
-                  borderColor: '#5B2C48',
-                  color: '#5B2C48',
-                  fontWeight: 700,
-                  borderRadius: '10px',
-                  background: '#FFFFFF',
-                }}
-              >
-                <Eye size={16} /> Read Sample Preview ({book.samplePreviewPages || 5} Pages)
-              </button>
             </div>
 
             {/* Right: Metadata, Price, GST & Buy Now */}
@@ -309,20 +289,6 @@ export const EbookDetailPage: React.FC<EbookDetailPageProps> = ({
                   >
                     <ShoppingBag size={18} /> Buy Now &amp; Download Instantly
                   </button>
-                  <button
-                    onClick={() => setShowPreview(true)}
-                    className="btn btn-outline"
-                    style={{
-                      borderColor: '#5B2C48',
-                      color: '#5B2C48',
-                      padding: '0.9rem 1.25rem',
-                      borderRadius: '10px',
-                      fontWeight: 700,
-                      background: '#FFFFFF',
-                    }}
-                  >
-                    <Eye size={18} /> Sample Preview
-                  </button>
                 </div>
               </div>
 
@@ -368,17 +334,6 @@ export const EbookDetailPage: React.FC<EbookDetailPageProps> = ({
           </div>
         </div>
       </div>
-
-      {showPreview && (
-        <EbookPreviewModal
-          book={book}
-          onClose={() => setShowPreview(false)}
-          onBuyNow={() => {
-            setShowPreview(false);
-            handleBuyNow();
-          }}
-        />
-      )}
 
       {showCheckout && (
         <EbookCheckoutModal

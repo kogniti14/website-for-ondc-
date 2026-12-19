@@ -164,8 +164,6 @@ export const EbookManagement: React.FC = () => {
         hsnSacCode: settings.defaultHsnSacCode,
         priceIncludesGst: settings.priceIncludesGst,
         coverImageUrl: '/ebooks/covers/gem-government-procurement-mastery-guide.svg',
-        samplePreviewUrl: '',
-        samplePreviewPages: 5,
         shortDescription: '',
         description: '',
         isPublished: true,
@@ -179,7 +177,7 @@ export const EbookManagement: React.FC = () => {
   };
 
   const handleUploadBookAsset = async (
-    uploadType: 'private_pdf' | 'cover' | 'preview_pdf',
+    uploadType: 'private_pdf' | 'cover',
     file: File
   ) => {
     if (!editingBook) return;
@@ -202,9 +200,6 @@ export const EbookManagement: React.FC = () => {
       } else if (uploadType === 'cover' && res.url) {
         setEditingBook((prev) => ({ ...prev, coverImageUrl: res.url }));
         showToast('success', 'Book cover image uploaded.');
-      } else if (uploadType === 'preview_pdf' && res.url) {
-        setEditingBook((prev) => ({ ...prev, samplePreviewUrl: res.url }));
-        showToast('success', 'Sample preview PDF uploaded.');
       }
     } catch (err: any) {
       showToast('error', err?.message || 'Upload failed.');
@@ -994,14 +989,6 @@ export const EbookManagement: React.FC = () => {
                   type="file"
                   accept="image/*"
                   onChange={(e) => e.target.files?.[0] && handleUploadBookAsset('cover', e.target.files[0])}
-                />
-              </div>
-              <div>
-                <label className="form-label">Sample Preview PDF (Public Excerpt)</label>
-                <input
-                  type="file"
-                  accept="application/pdf"
-                  onChange={(e) => e.target.files?.[0] && handleUploadBookAsset('preview_pdf', e.target.files[0])}
                 />
               </div>
             </div>

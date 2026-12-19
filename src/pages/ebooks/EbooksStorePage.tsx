@@ -5,7 +5,6 @@ import {
   Sparkles,
   Award,
   TrendingUp,
-  Eye,
   ShoppingBag,
   FileText,
   ShieldCheck,
@@ -18,7 +17,6 @@ import {
 import { Ebook, EbookCategory, EbookSettings } from '../../types';
 import { ebookService } from '../../services/ebookService';
 import { useAuth } from '../../context/AuthContext';
-import { EbookPreviewModal } from '../../components/ebooks/EbookPreviewModal';
 import { EbookCheckoutModal } from '../../components/ebooks/EbookCheckoutModal';
 
 interface EbooksStorePageProps {
@@ -49,7 +47,6 @@ export const EbooksStorePage: React.FC<EbooksStorePageProps> = ({
   const [badgeFilter, setBadgeFilter] = useState<'all' | 'bestseller' | 'new' | 'featured'>('all');
   const [sortBy, setSortBy] = useState<'featured' | 'price_asc' | 'price_desc'>('featured');
 
-  const [previewBook, setPreviewBook] = useState<Ebook | null>(null);
   const [checkoutBook, setCheckoutBook] = useState<Ebook | null>(null);
   const [pendingBuyBook, setPendingBuyBook] = useState<Ebook | null>(null);
 
@@ -581,35 +578,21 @@ export const EbooksStorePage: React.FC<EbooksStorePageProps> = ({
                     </div>
 
                     {/* Actions */}
-                    <div className="grid" style={{ gridTemplateColumns: '1fr 1fr', gap: '0.55rem' }}>
-                      <button
-                        onClick={() => setPreviewBook(book)}
-                        className="btn btn-outline btn-sm"
-                        style={{
-                          justifyContent: 'center',
-                          borderColor: '#CBD5E1',
-                          color: '#334155',
-                          fontWeight: 700,
-                          borderRadius: '9px',
-                        }}
-                      >
-                        <Eye size={14} /> Preview
-                      </button>
-                      <button
-                        onClick={() => handleBuyNow(book)}
-                        className="btn btn-sm"
-                        style={{
-                          justifyContent: 'center',
-                          background: '#5B2C48',
-                          color: '#FFFFFF',
-                          border: 'none',
-                          fontWeight: 700,
-                          borderRadius: '9px',
-                        }}
-                      >
-                        <ShoppingBag size={14} /> Buy Now
-                      </button>
-                    </div>
+                    <button
+                      onClick={() => handleBuyNow(book)}
+                      className="btn btn-sm"
+                      style={{
+                        width: '100%',
+                        justifyContent: 'center',
+                        background: '#5B2C48',
+                        color: '#FFFFFF',
+                        border: 'none',
+                        fontWeight: 700,
+                        borderRadius: '9px',
+                      }}
+                    >
+                      <ShoppingBag size={14} /> Buy Now
+                    </button>
 
                     <button
                       onClick={() => onOpenBookDetail(book)}
@@ -637,17 +620,6 @@ export const EbooksStorePage: React.FC<EbooksStorePageProps> = ({
           </div>
         )}
       </div>
-
-      {previewBook && (
-        <EbookPreviewModal
-          book={previewBook}
-          onClose={() => setPreviewBook(null)}
-          onBuyNow={(b) => {
-            setPreviewBook(null);
-            handleBuyNow(b);
-          }}
-        />
-      )}
 
       {checkoutBook && (
         <EbookCheckoutModal
