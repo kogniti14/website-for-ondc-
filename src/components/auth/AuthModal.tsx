@@ -939,7 +939,9 @@ export const AuthModal: React.FC<AuthModalProps> = ({ initialMode = 'login', not
                     <Phone size={16} style={{ position: 'absolute', left: '12px', top: '13px', color: 'var(--slate-400)' }} />
                     <input
                       type="tel"
-                      placeholder="98765 43210"
+                      name="auth_register_mobile"
+                      autoComplete="off"
+                      placeholder="Enter 10-digit mobile number"
                       value={phone}
                       maxLength={10}
                       onChange={(e) => setPhone(e.target.value)}

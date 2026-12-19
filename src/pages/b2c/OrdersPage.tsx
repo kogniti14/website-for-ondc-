@@ -186,14 +186,14 @@ export const OrdersPage: React.FC<OrdersPageProps> = ({ orders, setActiveTab }) 
         setSupportInfo(res.data);
       } else {
         setSupportInfo({
-          phone: '+91 98111 22334',
+          phone: '+91 99316 48595',
           email: 'support@kognitiminds.com',
           uri: 'https://kognitiminds.com/contact',
         });
       }
     } catch {
       setSupportInfo({
-        phone: '+91 98111 22334',
+        phone: '+91 99316 48595',
         email: 'support@kognitiminds.com',
         uri: 'https://kognitiminds.com/contact',
       });
@@ -960,8 +960,8 @@ export const OrdersPage: React.FC<OrdersPageProps> = ({ orders, setActiveTab }) 
             <div style={{ display: 'flex', flexDirection: 'column', gap: '0.85rem', marginBottom: '1.5rem', fontSize: '0.9rem' }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
                 <span style={{ fontWeight: 600, color: 'var(--slate-700)', minWidth: '80px' }}>Helpline:</span>
-                <a href={`tel:${supportInfo?.phone || '+919811122334'}`} style={{ color: 'var(--primary)', fontWeight: 700 }}>
-                  {supportInfo?.phone || '+91 98111 22334'}
+                <a href={`tel:${supportInfo?.phone || '+919931648595'}`} style={{ color: 'var(--primary)', fontWeight: 700 }}>
+                  {supportInfo?.phone || '+91 99316 48595'}
                 </a>
               </div>
               <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>

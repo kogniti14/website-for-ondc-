@@ -1426,7 +1426,9 @@ export const B2BAuthModal: React.FC<B2BAuthModalProps> = ({ onClose, onSuccess, 
                     <label className="form-label" style={{ color: '#CBD5E1' }}>Direct Contact Mobile *</label>
                     <input
                       type="tel"
-                      placeholder="98123 45678"
+                      name="b2b_register_mobile"
+                      autoComplete="off"
+                      placeholder="Enter 10-digit mobile number"
                       value={mobile}
                       maxLength={10}
                       onChange={(e) => setMobile(e.target.value)}

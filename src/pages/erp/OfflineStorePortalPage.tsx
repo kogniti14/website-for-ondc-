@@ -86,7 +86,7 @@ export const OfflineStorePortalPage: React.FC<OfflineStorePortalPageProps> = ({
     business_name: '',
     owner_name: userName,
     owner_email: userEmail,
-    mobile: userPhone,
+    mobile: '',
     address: '',
     state: 'Uttar Pradesh',
     district: '',
@@ -109,7 +109,6 @@ export const OfflineStorePortalPage: React.FC<OfflineStorePortalPageProps> = ({
         ...f,
         owner_name: f.owner_name || userName,
         owner_email: f.owner_email || userEmail,
-        mobile: f.mobile || userPhone,
       }));
     } else {
       erpService.setActor(null);
@@ -634,7 +633,7 @@ export const OfflineStorePortalPage: React.FC<OfflineStorePortalPageProps> = ({
                 </div>
                 <div>
                   <label className="form-label">Mobile Number *</label>
-                  <input className="form-input" required value={form.mobile} onChange={(e) => setForm({ ...form, mobile: e.target.value })} placeholder="10-digit mobile number" />
+                  <input type="tel" name="erp_store_mobile" autoComplete="off" className="form-input" required value={form.mobile} onChange={(e) => setForm({ ...form, mobile: e.target.value })} placeholder="Enter 10-digit mobile number" />
                 </div>
               </div>
 

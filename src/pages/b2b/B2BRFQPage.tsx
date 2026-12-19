@@ -48,7 +48,7 @@ export const B2BRFQPage: React.FC<B2BRFQPageProps> = ({
   const [companyName, setCompanyName] = useState(b2bBusiness?.companyName || '');
   const [contactPerson, setContactPerson] = useState(b2bBusiness?.contactPerson || '');
   const [email, setEmail] = useState(b2bBusiness?.businessEmail || '');
-  const [phone, setPhone] = useState(b2bBusiness?.mobile || '');
+  const [phone, setPhone] = useState('');
   const [gstin, setGstin] = useState(b2bBusiness?.gstin || '');
   const [deliveryLocation, setDeliveryLocation] = useState(
     b2bBusiness?.shippingAddress ? `${b2bBusiness.shippingAddress.city}, ${b2bBusiness.shippingAddress.state}` : ''
@@ -482,9 +482,11 @@ export const B2BRFQPage: React.FC<B2BRFQPageProps> = ({
                   <label className="form-label" style={{ color: '#CBD5E1' }}>Phone Number *</label>
                   <input
                     type="tel"
+                    name="rfq_contact_mobile"
+                    autoComplete="off"
                     value={phone}
                     onChange={(e) => setPhone(e.target.value)}
-                    placeholder="98111 22334"
+                    placeholder="Enter 10-digit mobile number"
                     className="form-input"
                     style={{ background: 'rgba(255, 255, 255, 0.05)', borderColor: 'rgba(255, 255, 255, 0.2)', color: '#FFF' }}
                     required

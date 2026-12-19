@@ -74,11 +74,7 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({
       ? b2bBusiness?.businessEmail || ''
       : b2cUser?.email || ''
   );
-  const [customerPhone, setCustomerPhone] = useState(
-    isB2B
-      ? b2bBusiness?.mobile || ''
-      : b2cUser?.phone || ''
-  );
+  const [customerPhone, setCustomerPhone] = useState('');
 
   // Business Details (Required for B2B, Optional for B2C)
   const [companyName, setCompanyName] = useState(b2bBusiness?.companyName || '');
@@ -116,7 +112,6 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({
     if (isB2B && b2bBusiness) {
       setCustomerName(b2bBusiness.contactPerson || b2bBusiness.companyName || '');
       setCustomerEmail(b2bBusiness.businessEmail || '');
-      setCustomerPhone(b2bBusiness.mobile || '');
       setCompanyName(b2bBusiness.companyName || '');
       setGstin(b2bBusiness.gstin || '');
       if (b2bBusiness.shippingAddress) {
@@ -130,7 +125,6 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({
     } else if (!isB2B && b2cUser) {
       setCustomerName(b2cUser.name || '');
       setCustomerEmail(b2cUser.email || '');
-      setCustomerPhone(b2cUser.phone || '');
       if (b2cUser.addresses && b2cUser.addresses.length > 0) {
         const def = b2cUser.addresses.find((a) => a.isDefault) || b2cUser.addresses[0];
         setStreet(def.street);
@@ -829,6 +823,9 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({
                     <label className="form-label">Mobile Number *</label>
                     <input
                       type="tel"
+                      name="checkout_mobile_b2c"
+                      autoComplete="off"
+                      placeholder="Enter 10-digit mobile number"
                       value={customerPhone}
                       onChange={(e) => setCustomerPhone(e.target.value)}
                       className="form-input"
@@ -889,9 +886,11 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({
                     <label className="form-label">Direct Mobile / WhatsApp *</label>
                     <input
                       type="tel"
+                      name="checkout_mobile_b2b"
+                      autoComplete="off"
                       value={customerPhone}
                       onChange={(e) => setCustomerPhone(e.target.value)}
-                      placeholder="e.g. 9876543210"
+                      placeholder="Enter 10-digit mobile number"
                       className="form-input"
                       required
                     />

@@ -395,7 +395,7 @@ export const ErpCustomersTab: React.FC<{
               <div className="grid" style={{ gridTemplateColumns: '1fr 1fr', gap: '0.75rem' }}>
                 <div><label className="form-label">Customer Name *</label><input className="form-input" required value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} /></div>
                 <div><label className="form-label">Company Name</label><input className="form-input" value={form.company_name} onChange={(e) => setForm({ ...form, company_name: e.target.value })} /></div>
-                <div><label className="form-label">Mobile Number *</label><input className="form-input" required value={form.mobile} onChange={(e) => setForm({ ...form, mobile: e.target.value })} /></div>
+                <div><label className="form-label">Mobile Number *</label><input type="tel" name="erp_customer_mobile" autoComplete="off" className="form-input" placeholder="Enter 10-digit mobile number" required value={form.mobile} onChange={(e) => setForm({ ...form, mobile: e.target.value })} /></div>
                 <div><label className="form-label">Email Address</label><input type="email" className="form-input" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} /></div>
                 <div><label className="form-label">Customer Type</label>
                   <select className="form-select" value={form.customer_type} onChange={(e) => setForm({ ...form, customer_type: e.target.value as any })}>

@@ -83,7 +83,7 @@ export const ProformaInvoiceModal: React.FC<ProformaInvoiceModalProps> = ({
   // Client Details
   const customerName = order?.businessName || quotation?.businessName || 'Valued Commercial Client';
   const customerEmail = quotation?.email || order?.billingAddress?.fullName || 'procurement@client.com';
-  const customerPhone = quotation?.phone || order?.billingAddress?.phone || '+91 99999 00000';
+  const customerPhone = quotation?.phone || order?.billingAddress?.phone || '';
   const customerGstin = order?.gstin || quotation?.gstin || 'Unregistered / Consumer';
 
   const billingAddress = order?.billingAddress || quotation?.billingAddress || {

@@ -48,9 +48,7 @@ export const EbookCheckoutModal: React.FC<EbookCheckoutModalProps> = ({
     b2cUser?.name || b2bBusiness?.contactPerson || b2bBusiness?.companyName || ''
   );
   const [customerEmail, setCustomerEmail] = useState(activeAccountEmail);
-  const [customerPhone, setCustomerPhone] = useState(
-    b2cUser?.phone || b2bBusiness?.mobile || ''
-  );
+  const [customerPhone, setCustomerPhone] = useState('');
   const [street, setStreet] = useState(
     b2cUser?.addresses?.[0]?.street || b2bBusiness?.billingAddress?.street || ''
   );
@@ -83,7 +81,6 @@ export const EbookCheckoutModal: React.FC<EbookCheckoutModalProps> = ({
     if (b2cUser || b2bBusiness) {
       setCustomerName((prev) => prev || b2cUser?.name || b2bBusiness?.contactPerson || b2bBusiness?.companyName || '');
       if (activeAccountEmail) setCustomerEmail(activeAccountEmail);
-      setCustomerPhone((prev) => prev || b2cUser?.phone || b2bBusiness?.mobile || '');
       setStreet((prev) => prev || b2cUser?.addresses?.[0]?.street || b2bBusiness?.billingAddress?.street || '');
       setCity((prev) => prev || b2cUser?.addresses?.[0]?.city || b2bBusiness?.billingAddress?.city || '');
       setStateName((prev) => prev || b2cUser?.addresses?.[0]?.state || b2bBusiness?.billingAddress?.state || 'Uttar Pradesh');
@@ -629,11 +626,13 @@ export const EbookCheckoutModal: React.FC<EbookCheckoutModalProps> = ({
                       <label className="form-label">Mobile Number *</label>
                       <input
                         type="tel"
+                        name="ebook_customer_mobile"
+                        autoComplete="off"
                         className="form-input"
                         value={customerPhone}
                         onChange={(e) => setCustomerPhone(e.target.value)}
                         required
-                        placeholder="+91 98765 43210"
+                        placeholder="Enter 10-digit mobile number"
                       />
                     </div>
                   </div>

@@ -102,7 +102,7 @@ const SEED_B2B_QUOTATIONS: B2BQuotation[] = [
     businessName: 'EduTech Solutions Private Limited',
     contactPerson: 'Vikram Malhotra',
     email: 'procurement@edutech.in',
-    phone: '+91 98111 22334',
+    phone: '+91 99316 48595',
     productId: 'km-inst-pallet-a4',
     productName: 'Kogniti Institutional Bulk Pallet: 75 GSM Agro Copier Paper (40 Cartons / 200 Reams)',
     sku: 'KM-INST-PLT40',

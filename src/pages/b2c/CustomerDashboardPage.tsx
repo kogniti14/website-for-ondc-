@@ -62,7 +62,7 @@ export const CustomerDashboardPage: React.FC<CustomerDashboardPageProps> = ({
     const created: B2CAddress = {
       id: `addr_${Date.now()}`,
       fullName: b2cUser?.name || 'Customer',
-      phone: b2cUser?.phone || '+91 98765 00000',
+      phone: b2cUser?.phone || '',
       street: newStreet,
       city: newCity,
       state: newState,
@@ -226,7 +226,9 @@ export const CustomerDashboardPage: React.FC<CustomerDashboardPageProps> = ({
                 <div>
                   <label className="form-label">Mobile Number</label>
                   <div style={{ fontWeight: 600, fontSize: '0.95rem', color: 'var(--slate-900)' }}>
-                    {b2cUser?.phone || '+91 98765 43210'}
+                    {b2cUser?.phone && !['+91 98765 00000', '+91 98000 00000', '+91 98000 11223', '+91 98765 43210'].includes(b2cUser.phone)
+                      ? b2cUser.phone
+                      : 'Not provided'}
                   </div>
                 </div>
                 <div>

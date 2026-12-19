@@ -37,7 +37,7 @@ export const CheckoutInitPage: React.FC<CheckoutInitPageProps> = ({
       setIsInitializing(true);
       const deliveryAddress = {
         name: b2cUser?.name || 'Authorized Buyer',
-        phone: b2cUser?.phone || '9999988888',
+        phone: b2cUser?.phone || '',
         addressLine1: 'Corporate Sector 104',
         city: 'Noida',
         state: 'Uttar Pradesh',

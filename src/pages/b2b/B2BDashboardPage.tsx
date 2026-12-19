@@ -74,7 +74,7 @@ export const B2BDashboardPage: React.FC<B2BDashboardPageProps> = ({
     tradeName: b2bBusiness?.tradeName || '',
     contactPerson: b2bBusiness?.contactPerson || '',
     designation: b2bBusiness?.designation || 'Procurement Authority',
-    mobile: b2bBusiness?.mobile || '',
+    mobile: '',
     businessType: (b2bBusiness?.businessType || 'Corporate Office') as B2BBusiness['businessType'],
     gstin: b2bBusiness?.gstin || '',
     pan: b2bBusiness?.pan || '',
@@ -109,7 +109,7 @@ export const B2BDashboardPage: React.FC<B2BDashboardPageProps> = ({
       tradeName: b2bBusiness.tradeName || '',
       contactPerson: b2bBusiness.contactPerson || '',
       designation: b2bBusiness.designation || 'Procurement Authority',
-      mobile: b2bBusiness.mobile || '',
+      mobile: b2bBusiness.mobile && !['+91 98000 00000', '+91 98765 00000', '+91 98765 43210'].includes(b2bBusiness.mobile) ? b2bBusiness.mobile : '',
       businessType: (b2bBusiness.businessType || 'Corporate Office') as B2BBusiness['businessType'],
       gstin: b2bBusiness.gstin || '',
       pan: b2bBusiness.pan || '',
@@ -303,7 +303,7 @@ export const B2BDashboardPage: React.FC<B2BDashboardPageProps> = ({
       orderNumber: ord.orderNumber,
       customerName: ord.businessName,
       customerEmail: b2bBusiness?.businessEmail || 'accounts@kognitiminds.com',
-      customerPhone: ord.billingAddress?.phone || b2bBusiness?.mobile || WHATSAPP_NUMBER,
+      customerPhone: ord.billingAddress?.phone || b2bBusiness?.mobile || '',
       description: `B2B Commercial Order #${ord.orderNumber} Settlement`,
       isB2B: true,
       onSuccess: (response) => {
@@ -1954,7 +1954,7 @@ export const B2BDashboardPage: React.FC<B2BDashboardPageProps> = ({
                       </div>
                       <div>
                         <label className="form-label" style={{ color: '#CBD5E1' }}>Mobile Number *</label>
-                        <input className="form-input" required value={profileForm.mobile} onChange={(e) => setProfileForm({ ...profileForm, mobile: e.target.value })} placeholder="10-digit mobile" style={{ background: 'rgba(255,255,255,0.06)', color: '#FFF', borderColor: 'rgba(255,255,255,0.18)' }} />
+                        <input type="tel" name="b2b_profile_mobile" autoComplete="off" className="form-input" required value={profileForm.mobile} onChange={(e) => setProfileForm({ ...profileForm, mobile: e.target.value })} placeholder="Enter 10-digit mobile number" style={{ background: 'rgba(255,255,255,0.06)', color: '#FFF', borderColor: 'rgba(255,255,255,0.18)' }} />
                       </div>
                       <div>
                         <label className="form-label" style={{ color: '#CBD5E1' }}>Indian GSTIN * (15 chars)</label>

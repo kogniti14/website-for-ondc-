@@ -81,10 +81,9 @@ export const SupportPage: React.FC<SupportPageProps> = ({ setActiveTab, onOpenAu
     if (isAuthenticated) {
       if (!name && accountName) setName(accountName);
       if (accountEmail) setEmail(accountEmail);
-      if (!phone && accountPhone) setPhone(accountPhone);
       setShowLoginPopup(false);
     }
-  }, [isAuthenticated, accountName, accountEmail, accountPhone]);
+  }, [isAuthenticated, accountName, accountEmail]);
 
   const loadMyTickets = async () => {
     if (!isAuthenticated || !accountEmail || !accountId) {
@@ -700,9 +699,11 @@ export const SupportPage: React.FC<SupportPageProps> = ({ setActiveTab, onOpenAu
                     </label>
                     <input
                       type="tel"
+                      name="support_contact_number"
+                      autoComplete="off"
                       value={phone}
                       onChange={(e) => setPhone(e.target.value)}
-                      placeholder="e.g. +91 99999 88888"
+                      placeholder="Enter 10-digit mobile number"
                       style={{ width: '100%', padding: '0.65rem 0.85rem', borderRadius: '8px', border: '1px solid #CBD5E1', fontSize: '0.9rem' }}
                     />
                   </div>

@@ -11180,9 +11180,11 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
                     <label className="form-label">Phone / Mobile *</label>
                     <input
                       type="tel"
+                      name="admin_quote_mobile"
+                      autoComplete="off"
                       value={quoteContactPhone}
                       onChange={(e) => setQuoteContactPhone(e.target.value)}
-                      placeholder="e.g. 9876543210"
+                      placeholder="Enter 10-digit mobile number"
                       className="form-input"
                       required
                     />
@@ -11723,9 +11725,11 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
                     <label className="form-label">Mobile Number (Login Identifier) *</label>
                     <input
                       type="tel"
+                      name="admin_manual_order_mobile"
+                      autoComplete="off"
                       value={manualOrderMobile}
                       onChange={(e) => setManualOrderMobile(e.target.value)}
-                      placeholder="e.g. 9876543210"
+                      placeholder="Enter 10-digit mobile number"
                       className="form-input"
                       required
                     />

@@ -494,7 +494,7 @@ export const ErpTeamTab: React.FC<{
           <div className="grid" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '0.75rem' }}>
             <div><label className="form-label">Full Name *</label><input className="form-input" required value={fullName} onChange={(e) => setFullName(e.target.value)} /></div>
             <div><label className="form-label">Email Address *</label><input type="email" className="form-input" required value={email} onChange={(e) => setEmail(e.target.value)} /></div>
-            <div><label className="form-label">Mobile Number</label><input className="form-input" value={mobile} onChange={(e) => setMobile(e.target.value)} /></div>
+            <div><label className="form-label">Mobile Number</label><input type="tel" name="erp_team_mobile" autoComplete="off" className="form-input" placeholder="Enter 10-digit mobile number" value={mobile} onChange={(e) => setMobile(e.target.value)} /></div>
             <div><label className="form-label">Assigned Role</label>
               <select className="form-select" value={roleKey} onChange={(e) => setRoleKey(e.target.value)}>
                 <option value="store_manager">Store Manager</option>
