@@ -15,6 +15,7 @@ import {
 import { Product, B2BQuotation } from '../../types';
 import { useAuth, isB2BProfileComplete } from '../../context/AuthContext';
 import { storageService } from '../../services/storageService';
+import { NumericInput } from '../../components/common/NumericInput';
 
 interface B2BRFQPageProps {
   products: Product[];
@@ -412,11 +413,11 @@ export const B2BRFQPage: React.FC<B2BRFQPageProps> = ({
                       </span>
                     )}
                   </div>
-                  <input
-                    type="number"
+                  <NumericInput
                     min={currentProduct?.b2bMoq || 1}
+                    allowDecimal={false}
                     value={requestedQty}
-                    onChange={(e) => setRequestedQty(Number(e.target.value))}
+                    onValueChange={setRequestedQty}
                     className="form-input"
                     style={{ background: 'rgba(255, 255, 255, 0.05)', borderColor: 'rgba(255, 255, 255, 0.2)', color: '#FFF' }}
                     required
@@ -425,10 +426,11 @@ export const B2BRFQPage: React.FC<B2BRFQPageProps> = ({
 
                 <div className="form-group" style={{ marginBottom: 0 }}>
                   <label className="form-label" style={{ color: '#CBD5E1' }}>Target Unit Price Budget (₹ Excl. GST)</label>
-                  <input
-                    type="number"
+                  <NumericInput
+                    min={0}
+                    emptyWhenZero
                     value={targetUnitPrice}
-                    onChange={(e) => setTargetUnitPrice(Number(e.target.value))}
+                    onValueChange={setTargetUnitPrice}
                     className="form-input"
                     style={{ background: 'rgba(255, 255, 255, 0.05)', borderColor: 'rgba(255, 255, 255, 0.2)', color: '#FFF' }}
                   />

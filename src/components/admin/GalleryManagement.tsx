@@ -32,6 +32,7 @@ import { galleryService } from '../../services/galleryService';
 import { useAuth } from '../../context/AuthContext';
 import { CategoryManager } from './CategoryManager';
 import { BulkActionBar } from './BulkActionBar';
+import { NumericInput } from '../common/NumericInput';
 
 interface GalleryManagementProps {
   onPreviewStory?: (story: GalleryStory) => void;
@@ -1162,11 +1163,11 @@ export const GalleryManagement: React.FC<GalleryManagementProps> = ({ onPreviewS
                 {/* Priority / Display Order */}
                 <div className="form-group">
                   <label className="form-label">Display Order (1 = Top)</label>
-                  <input
-                    type="number"
+                  <NumericInput
                     min={1}
+                    allowDecimal={false}
                     value={formDisplayOrder}
-                    onChange={(e) => setFormDisplayOrder(Math.max(1, parseInt(e.target.value) || 1))}
+                    onValueChange={(v) => setFormDisplayOrder(Math.max(1, v))}
                     className="form-input"
                   />
                 </div>

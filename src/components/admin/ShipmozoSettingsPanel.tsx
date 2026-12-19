@@ -18,6 +18,7 @@ import {
   ShipmozoShipmentRecord,
   ShipmozoWarehouse,
 } from '../../services/shipmozoService';
+import { NumericInput } from '../common/NumericInput';
 
 interface ShipmozoSettingsPanelProps {
   currentAdminName?: string;
@@ -322,11 +323,11 @@ export const ShipmozoSettingsPanel: React.FC<ShipmozoSettingsPanelProps> = () =>
                     ))}
                   </select>
                 ) : (
-                  <input
-                    type="number"
+                  <NumericInput
+                    allowDecimal={false}
                     className="form-input"
                     value={settings.warehouseId}
-                    onChange={(e) => setSettings((prev) => ({ ...prev, warehouseId: Number(e.target.value) || 80432 }))}
+                    onValueChange={(v) => setSettings((prev) => ({ ...prev, warehouseId: v }))}
                   />
                 )}
               </div>
@@ -334,38 +335,38 @@ export const ShipmozoSettingsPanel: React.FC<ShipmozoSettingsPanelProps> = () =>
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '0.6rem' }}>
                 <div>
                   <label style={{ fontSize: '0.72rem', fontWeight: 700, display: 'block' }}>Wt/Unit (g)</label>
-                  <input
-                    type="number"
+                  <NumericInput
+                    min={1}
                     className="form-input"
                     value={settings.defaultWeightGrams}
-                    onChange={(e) => setSettings((p) => ({ ...p, defaultWeightGrams: Number(e.target.value) || 1000 }))}
+                    onValueChange={(v) => setSettings((p) => ({ ...p, defaultWeightGrams: v }))}
                   />
                 </div>
                 <div>
                   <label style={{ fontSize: '0.72rem', fontWeight: 700, display: 'block' }}>Length (cm)</label>
-                  <input
-                    type="number"
+                  <NumericInput
+                    min={1}
                     className="form-input"
                     value={settings.defaultLengthCm}
-                    onChange={(e) => setSettings((p) => ({ ...p, defaultLengthCm: Number(e.target.value) || 30 }))}
+                    onValueChange={(v) => setSettings((p) => ({ ...p, defaultLengthCm: v }))}
                   />
                 </div>
                 <div>
                   <label style={{ fontSize: '0.72rem', fontWeight: 700, display: 'block' }}>Width (cm)</label>
-                  <input
-                    type="number"
+                  <NumericInput
+                    min={1}
                     className="form-input"
                     value={settings.defaultWidthCm}
-                    onChange={(e) => setSettings((p) => ({ ...p, defaultWidthCm: Number(e.target.value) || 22 }))}
+                    onValueChange={(v) => setSettings((p) => ({ ...p, defaultWidthCm: v }))}
                   />
                 </div>
                 <div>
                   <label style={{ fontSize: '0.72rem', fontWeight: 700, display: 'block' }}>Height (cm)</label>
-                  <input
-                    type="number"
+                  <NumericInput
+                    min={1}
                     className="form-input"
                     value={settings.defaultHeightCm}
-                    onChange={(e) => setSettings((p) => ({ ...p, defaultHeightCm: Number(e.target.value) || 6 }))}
+                    onValueChange={(v) => setSettings((p) => ({ ...p, defaultHeightCm: v }))}
                   />
                 </div>
               </div>
@@ -417,18 +418,19 @@ export const ShipmozoSettingsPanel: React.FC<ShipmozoSettingsPanelProps> = () =>
                 onChange={(e) => setRateDestPin(e.target.value)}
                 placeholder="Dest Pincode"
               />
-              <input
-                type="number"
+              <NumericInput
+                min={0}
                 className="form-input"
                 value={rateWeight}
-                onChange={(e) => setRateWeight(e.target.value)}
+                onValueChange={(v) => setRateWeight(String(v))}
                 placeholder="Weight (g)"
               />
-              <input
-                type="number"
+              <NumericInput
+                min={0}
+                emptyWhenZero
                 className="form-input"
                 value={rateAmount}
-                onChange={(e) => setRateAmount(e.target.value)}
+                onValueChange={(v) => setRateAmount(String(v))}
                 placeholder="Amount ₹"
               />
               <button type="submit" disabled={rateLoading} className="btn btn-secondary">

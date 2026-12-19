@@ -22,6 +22,7 @@ import { storageService } from '../../services/storageService';
 import { companyMasterService } from '../../services/companyMasterService';
 import { B2COrder, B2BOrder } from '../../types';
 import { getTelUrl, getWhatsAppUrl, getWhatsAppDisplayNumber } from '../../config/whatsappConfig';
+import { NumericInput } from '../../components/common/NumericInput';
 
 interface GstInputCreditPageProps {
   setActiveTab: (tab: string) => void;
@@ -386,12 +387,11 @@ export const GstInputCreditPage: React.FC<GstInputCreditPageProps> = ({
                 <span style={{ position: 'absolute', left: '12px', top: '50%', transform: 'translateY(-50%)', fontWeight: 700, color: '#64748B' }}>
                   ₹
                 </span>
-                <input
-                  type="number"
-                  min="1000"
-                  step="500"
+                <NumericInput
+                  min={0}
+                  emptyWhenZero
                   value={purchaseAmount}
-                  onChange={(e) => setPurchaseAmount(Math.max(0, Number(e.target.value)))}
+                  onValueChange={(v) => setPurchaseAmount(Math.max(0, v))}
                   style={{
                     width: '100%',
                     padding: '0.65rem 1rem 0.65rem 2rem',

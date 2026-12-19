@@ -22,6 +22,7 @@ import { GalleryCategory, CertificationCategory } from '../../types';
 import { galleryService } from '../../services/galleryService';
 import { certificationService } from '../../services/certificationService';
 import { BulkActionBar } from './BulkActionBar';
+import { NumericInput } from '../common/NumericInput';
 
 interface CategoryManagerProps {
   type: 'gallery' | 'certification';
@@ -959,11 +960,11 @@ export const CategoryManager: React.FC<CategoryManagerProps> = ({
                 <label className="form-label" style={{ fontWeight: 700, fontSize: '0.85rem' }}>
                   Display Order Priority
                 </label>
-                <input
-                  type="number"
+                <NumericInput
                   min={1}
+                  allowDecimal={false}
                   value={formDisplayOrder}
-                  onChange={(e) => setFormDisplayOrder(Number(e.target.value))}
+                  onValueChange={setFormDisplayOrder}
                   className="form-input"
                 />
               </div>

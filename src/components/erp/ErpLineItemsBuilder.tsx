@@ -1,6 +1,7 @@
 import React from 'react';
 import { Plus, Trash2 } from 'lucide-react';
 import { ErpProduct } from '../../types';
+import { NumericInput } from '../common/NumericInput';
 
 export interface DraftLineItem {
   product_id: string;
@@ -100,6 +101,31 @@ export const ErpLineItemsBuilder: React.FC<ErpLineItemsBuilderProps> = ({
         </button>
       </div>
 
+      {/* Desktop Column Headers so every box is unmistakably labeled */}
+      <div
+        className="hide-on-mobile"
+        style={{
+          display: 'grid',
+          gridTemplateColumns: 'minmax(180px, 2fr) 90px 78px 98px 75px 78px 95px 36px',
+          gap: '0.45rem',
+          padding: '0 0.5rem 0.35rem',
+          fontSize: '0.7rem',
+          fontWeight: 800,
+          color: '#475569',
+          textTransform: 'uppercase',
+          letterSpacing: '0.03em',
+        }}
+      >
+        <div>Product / Service *</div>
+        <div>HSN / SAC</div>
+        <div>Qty *</div>
+        <div>Unit Rate (₹) *</div>
+        <div>Disc %</div>
+        <div>GST %</div>
+        <div style={{ textAlign: 'right' }}>Line Total</div>
+        <div style={{ textAlign: 'center' }}>Del</div>
+      </div>
+
       <div style={{ display: 'flex', flexDirection: 'column', gap: '0.55rem' }}>
         {items.map((it, idx) => {
           const lineBase = (it.quantity || 0) * (it.unit_price || 0);
@@ -108,18 +134,16 @@ export const ErpLineItemsBuilder: React.FC<ErpLineItemsBuilderProps> = ({
           return (
             <div
               key={idx}
-              className="grid"
+              className="km-erp-line-row"
               style={{
-                gridTemplateColumns: 'minmax(180px, 2fr) 85px 75px 90px 75px 75px 95px 34px',
-                gap: '0.45rem',
-                alignItems: 'center',
                 background: '#FFFFFF',
-                padding: '0.5rem',
+                padding: '0.55rem',
                 borderRadius: '8px',
                 border: '1px solid #E2E8F0',
               }}
             >
               <div>
+                <div className="show-on-mobile-only" style={{ fontSize: '0.68rem', fontWeight: 700, color: '#64748B', marginBottom: '0.2rem' }}>Product / Service</div>
                 <select
                   className="form-select"
                   style={{ padding: '0.35rem 0.5rem', fontSize: '0.8rem' }}
@@ -138,61 +162,79 @@ export const ErpLineItemsBuilder: React.FC<ErpLineItemsBuilderProps> = ({
                     type="text"
                     className="form-input"
                     style={{ marginTop: '0.3rem', padding: '0.3rem 0.5rem', fontSize: '0.78rem' }}
-                    placeholder="Custom item name"
+                    placeholder="Enter custom item / service name"
                     value={it.name}
                     onChange={(e) => updateLine(idx, { name: e.target.value })}
                   />
                 )}
               </div>
-              <input
-                type="text"
-                className="form-input"
-                style={{ padding: '0.35rem 0.45rem', fontSize: '0.78rem' }}
-                placeholder="HSN"
-                value={it.hsn_sac}
-                onChange={(e) => updateLine(idx, { hsn_sac: e.target.value })}
-              />
-              <input
-                type="number"
-                step="0.01"
-                min="0.01"
-                className="form-input"
-                style={{ padding: '0.35rem 0.45rem', fontSize: '0.8rem' }}
-                placeholder="Qty"
-                value={it.quantity}
-                onChange={(e) => updateLine(idx, { quantity: Number(e.target.value) })}
-              />
-              <input
-                type="number"
-                step="0.01"
-                min="0"
-                className="form-input"
-                style={{ padding: '0.35rem 0.45rem', fontSize: '0.8rem' }}
-                placeholder="Rate"
-                value={it.unit_price}
-                onChange={(e) => updateLine(idx, { unit_price: Number(e.target.value) })}
-              />
-              <input
-                type="number"
-                min="0"
-                max="100"
-                className="form-input"
-                style={{ padding: '0.35rem 0.45rem', fontSize: '0.8rem' }}
-                placeholder="Disc%"
-                value={it.discount_percent}
-                onChange={(e) => updateLine(idx, { discount_percent: Number(e.target.value) })}
-              />
-              <select
-                className="form-select"
-                style={{ padding: '0.35rem 0.35rem', fontSize: '0.78rem' }}
-                value={it.gst_rate}
-                onChange={(e) => updateLine(idx, { gst_rate: Number(e.target.value) })}
-              >
-                {[0, 5, 12, 18, 28].map((r) => (
-                  <option key={r} value={r}>{r}%</option>
-                ))}
-              </select>
+              <div>
+                <div className="show-on-mobile-only" style={{ fontSize: '0.68rem', fontWeight: 700, color: '#64748B', marginBottom: '0.2rem' }}>HSN / SAC</div>
+                <input
+                  type="text"
+                  className="form-input"
+                  style={{ padding: '0.35rem 0.45rem', fontSize: '0.78rem' }}
+                  placeholder="HSN Code"
+                  title="HSN / SAC Code"
+                  value={it.hsn_sac}
+                  onChange={(e) => updateLine(idx, { hsn_sac: e.target.value })}
+                />
+              </div>
+              <div>
+                <div className="show-on-mobile-only" style={{ fontSize: '0.68rem', fontWeight: 700, color: '#64748B', marginBottom: '0.2rem' }}>Quantity</div>
+                <NumericInput
+                  min={0.01}
+                  className="form-input"
+                  style={{ padding: '0.35rem 0.45rem', fontSize: '0.8rem' }}
+                  placeholder="Qty"
+                  title="Quantity"
+                  value={it.quantity}
+                  onValueChange={(val) => updateLine(idx, { quantity: val })}
+                />
+              </div>
+              <div>
+                <div className="show-on-mobile-only" style={{ fontSize: '0.68rem', fontWeight: 700, color: '#64748B', marginBottom: '0.2rem' }}>Unit Rate (₹)</div>
+                <NumericInput
+                  min={0}
+                  emptyWhenZero
+                  className="form-input"
+                  style={{ padding: '0.35rem 0.45rem', fontSize: '0.8rem' }}
+                  placeholder="Rate ₹"
+                  title="Unit Selling Rate (₹)"
+                  value={it.unit_price}
+                  onValueChange={(val) => updateLine(idx, { unit_price: val })}
+                />
+              </div>
+              <div>
+                <div className="show-on-mobile-only" style={{ fontSize: '0.68rem', fontWeight: 700, color: '#64748B', marginBottom: '0.2rem' }}>Discount %</div>
+                <NumericInput
+                  min={0}
+                  max={100}
+                  emptyWhenZero
+                  className="form-input"
+                  style={{ padding: '0.35rem 0.45rem', fontSize: '0.8rem' }}
+                  placeholder="0%"
+                  title="Discount Percentage (%)"
+                  value={it.discount_percent}
+                  onValueChange={(val) => updateLine(idx, { discount_percent: Math.min(100, val) })}
+                />
+              </div>
+              <div>
+                <div className="show-on-mobile-only" style={{ fontSize: '0.68rem', fontWeight: 700, color: '#64748B', marginBottom: '0.2rem' }}>GST Rate</div>
+                <select
+                  className="form-select"
+                  style={{ padding: '0.35rem 0.35rem', fontSize: '0.78rem' }}
+                  title="GST Rate (%)"
+                  value={it.gst_rate}
+                  onChange={(e) => updateLine(idx, { gst_rate: Number(e.target.value) })}
+                >
+                  {[0, 5, 12, 18, 28].map((r) => (
+                    <option key={r} value={r}>{r}% GST</option>
+                  ))}
+                </select>
+              </div>
               <div style={{ fontWeight: 800, fontSize: '0.82rem', textAlign: 'right', color: '#0B2348' }}>
+                <span className="show-on-mobile-only" style={{ fontSize: '0.68rem', color: '#64748B', marginRight: '0.35rem' }}>Total:</span>
                 ₹{lineTotal.toFixed(2)}
               </div>
               <button
@@ -201,6 +243,7 @@ export const ErpLineItemsBuilder: React.FC<ErpLineItemsBuilderProps> = ({
                 className="btn btn-outline btn-xs"
                 style={{ color: '#DC2626', borderColor: '#FECDD3', padding: '0.3rem' }}
                 disabled={items.length <= 1}
+                title="Remove Item Row"
               >
                 <Trash2 size={13} />
               </button>

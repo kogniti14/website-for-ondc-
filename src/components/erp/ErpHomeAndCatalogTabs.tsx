@@ -26,6 +26,7 @@ import {
 } from '../../types';
 import { erpService } from '../../services/erpService';
 import { INDIAN_STATES_GST } from '../../services/ebookService';
+import { NumericInput } from '../common/NumericInput';
 
 export const ErpHomeTab: React.FC<{
   data: any;
@@ -407,7 +408,7 @@ export const ErpCustomersTab: React.FC<{
                     {INDIAN_STATES_GST.map((s) => <option key={s.code} value={s.name}>{s.name} ({s.code})</option>)}
                   </select>
                 </div>
-                <div><label className="form-label">Opening Balance (₹)</label><input type="number" className="form-input" disabled={Boolean(editing)} value={form.opening_balance} onChange={(e) => setForm({ ...form, opening_balance: Number(e.target.value) })} /></div>
+                <div><label className="form-label">Opening Balance (₹)</label><NumericInput emptyWhenZero className="form-input" disabled={Boolean(editing)} value={form.opening_balance} onValueChange={(v) => setForm({ ...form, opening_balance: v })} /></div>
               </div>
               <div><label className="form-label">Billing Address</label><input className="form-input" value={form.billing_address} onChange={(e) => setForm({ ...form, billing_address: e.target.value })} /></div>
               <div><label className="form-label">Shipping Address</label><input className="form-input" value={form.shipping_address} onChange={(e) => setForm({ ...form, shipping_address: e.target.value })} /></div>
@@ -691,14 +692,14 @@ export const ErpInventoryTab: React.FC<{
                     {[0, 5, 12, 18, 28].map((r) => <option key={r} value={r}>{r}% GST</option>)}
                   </select>
                 </div>
-                <div><label className="form-label">Purchase Price (₹)</label><input type="number" step="0.01" className="form-input" value={form.purchase_price} onChange={(e) => setForm({ ...form, purchase_price: Number(e.target.value) })} /></div>
-                <div><label className="form-label">Selling / Retail Price (₹)</label><input type="number" step="0.01" className="form-input" value={form.selling_price} onChange={(e) => setForm({ ...form, selling_price: Number(e.target.value), retail_price: Number(e.target.value) })} /></div>
-                <div><label className="form-label">Wholesale Price (₹)</label><input type="number" step="0.01" className="form-input" value={form.wholesale_price} onChange={(e) => setForm({ ...form, wholesale_price: Number(e.target.value) })} /></div>
+                <div><label className="form-label">Purchase Price (₹)</label><NumericInput emptyWhenZero min={0} className="form-input" value={form.purchase_price} onValueChange={(v) => setForm({ ...form, purchase_price: v })} /></div>
+                <div><label className="form-label">Selling / Retail Price (₹)</label><NumericInput emptyWhenZero min={0} className="form-input" value={form.selling_price} onValueChange={(v) => setForm({ ...form, selling_price: v, retail_price: v })} /></div>
+                <div><label className="form-label">Wholesale Price (₹)</label><NumericInput emptyWhenZero min={0} className="form-input" value={form.wholesale_price} onValueChange={(v) => setForm({ ...form, wholesale_price: v })} /></div>
                 <div><label className="form-label">Unit (PCS/BOX/KG/REAM)</label><input className="form-input" value={form.unit} onChange={(e) => setForm({ ...form, unit: e.target.value })} /></div>
                 {!editing && form.item_type === 'product' && (
-                  <div><label className="form-label">Opening Stock</label><input type="number" step="0.01" className="form-input" value={form.opening_stock} onChange={(e) => setForm({ ...form, opening_stock: Number(e.target.value) })} /></div>
+                  <div><label className="form-label">Opening Stock</label><NumericInput emptyWhenZero min={0} className="form-input" value={form.opening_stock} onValueChange={(v) => setForm({ ...form, opening_stock: v })} /></div>
                 )}
-                <div><label className="form-label">Minimum Stock Alert</label><input type="number" className="form-input" value={form.min_stock_alert} onChange={(e) => setForm({ ...form, min_stock_alert: Number(e.target.value) })} /></div>
+                <div><label className="form-label">Minimum Stock Alert</label><NumericInput min={0} className="form-input" value={form.min_stock_alert} onValueChange={(v) => setForm({ ...form, min_stock_alert: v })} /></div>
               </div>
               <div className="flex justify-end gap-2">
                 <button type="button" onClick={() => setModalOpen(false)} className="btn btn-outline btn-sm">Cancel</button>
@@ -723,7 +724,7 @@ export const ErpInventoryTab: React.FC<{
                 <option value="stock_out">Stock Out (- Deduct Damaged/Used)</option>
                 <option value="adjustment">Manual Delta Adjustment (+/-)</option>
               </select>
-              <input type="number" step="0.01" className="form-input" required value={stockModal.quantity} onChange={(e) => setStockModal({ ...stockModal, quantity: Number(e.target.value) })} placeholder="Quantity" />
+              <NumericInput min={0.01} className="form-input" required value={stockModal.quantity} onValueChange={(v) => setStockModal({ ...stockModal, quantity: v })} placeholder="Quantity" />
               <input className="form-input" value={stockModal.notes} onChange={(e) => setStockModal({ ...stockModal, notes: e.target.value })} placeholder="Reason / Reference" />
               <div className="flex justify-end gap-2">
                 <button type="button" onClick={() => setStockModal(null)} className="btn btn-outline btn-sm">Cancel</button>

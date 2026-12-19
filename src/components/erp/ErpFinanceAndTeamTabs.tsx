@@ -28,6 +28,7 @@ import {
   ErpPermissionAction,
 } from '../../types';
 import { erpService } from '../../services/erpService';
+import { NumericInput } from '../common/NumericInput';
 import { INDIAN_STATES_GST } from '../../services/ebookService';
 
 const EXPENSE_CATEGORIES = [
@@ -129,7 +130,7 @@ export const ErpExpensesTab: React.FC<{
               <div><label className="form-label">Vendor / Supplier Name *</label><input className="form-input" required value={form.vendor_name} onChange={(e) => setForm({ ...form, vendor_name: e.target.value })} /></div>
               <div><label className="form-label">Vendor GSTIN (for ITC)</label><input className="form-input" maxLength={15} style={{ textTransform: 'uppercase' }} value={form.vendor_gstin} onChange={(e) => setForm({ ...form, vendor_gstin: e.target.value.toUpperCase() })} /></div>
               <div><label className="form-label">Expense Date</label><input type="date" className="form-input" value={form.expense_date} onChange={(e) => setForm({ ...form, expense_date: e.target.value })} /></div>
-              <div><label className="form-label">Taxable Amount (₹) *</label><input type="number" step="0.01" className="form-input" required value={form.taxable_amount} onChange={(e) => setForm({ ...form, taxable_amount: Number(e.target.value) })} /></div>
+              <div><label className="form-label">Taxable Amount (₹) *</label><NumericInput emptyWhenZero min={0.01} className="form-input" required value={form.taxable_amount} onValueChange={(v) => setForm({ ...form, taxable_amount: v })} /></div>
               <div><label className="form-label">GST Rate (%)</label>
                 <select className="form-select" value={form.gst_rate} onChange={(e) => setForm({ ...form, gst_rate: Number(e.target.value) })}>
                   {[0, 5, 12, 18, 28].map((r) => <option key={r} value={r}>{r}%</option>)}
@@ -247,7 +248,7 @@ export const ErpTimeTrackingTab: React.FC<{
                 >
                   <Play size={14} /> Start Live Timer
                 </button>
-                <input type="number" step="0.5" min="0.5" className="form-input" style={{ width: '75px' }} value={manualHours} onChange={(e) => setManualHours(Number(e.target.value))} />
+                <NumericInput min={0.5} className="form-input" style={{ width: '75px' }} value={manualHours} onValueChange={setManualHours} />
                 <button
                   type="button"
                   onClick={async () => {
@@ -269,7 +270,7 @@ export const ErpTimeTrackingTab: React.FC<{
           <h3 style={{ margin: '0 0 0.75rem', fontSize: '1.05rem', fontWeight: 800 }}>Projects ({projects.length})</h3>
           <div className="flex gap-2" style={{ marginBottom: '0.75rem' }}>
             <input className="form-input" placeholder="New project name" value={projName} onChange={(e) => setProjName(e.target.value)} />
-            <input type="number" className="form-input" style={{ width: '90px' }} placeholder="₹/hr" value={projRate} onChange={(e) => setProjRate(Number(e.target.value))} />
+            <NumericInput min={0} emptyWhenZero className="form-input" style={{ width: '90px' }} placeholder="₹/hr" value={projRate} onValueChange={setProjRate} />
             <button
               type="button"
               onClick={async () => {

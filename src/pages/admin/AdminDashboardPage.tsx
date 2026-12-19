@@ -78,6 +78,7 @@ import { OrderAlertSettingsPanel } from '../../components/admin/OrderAlertSettin
 import { ShipmozoSettingsPanel } from '../../components/admin/ShipmozoSettingsPanel';
 import { shipmozoService } from '../../services/shipmozoService';
 import { supportTicketService } from '../../services/supportTicketService';
+import { NumericInput } from '../../components/common/NumericInput';
 import { certificationService } from '../../services/certificationService';
 import { testimonialService } from '../../services/testimonialService';
 import { galleryService } from '../../services/galleryService';
@@ -9006,10 +9007,10 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
             <form onSubmit={handleSubmitAdminQuote}>
               <div className="form-group">
                 <label className="form-label">Quoted Unit Rate (₹ Excl. 18% GST)</label>
-                <input
-                  type="number"
+                <NumericInput
                   value={quotePrice}
-                  onChange={(e) => setQuotePrice(Number(e.target.value))}
+                  onValueChange={setQuotePrice}
+                  emptyWhenZero
                   className="form-input"
                   required
                 />
@@ -9105,40 +9106,41 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
                 </div>
                 <div className="form-group">
                   <label className="form-label">B2C MRP (₹)</label>
-                  <input
-                    type="number"
+                  <NumericInput
                     value={editingProduct.b2cMrp}
-                    onChange={(e) => setEditingProduct({ ...editingProduct, b2cMrp: Number(e.target.value) })}
+                    onValueChange={(v) => setEditingProduct({ ...editingProduct, b2cMrp: v })}
+                    emptyWhenZero
                     className="form-input"
                     required
                   />
                 </div>
                 <div className="form-group">
                   <label className="form-label">B2C Sale Price (₹)</label>
-                  <input
-                    type="number"
+                  <NumericInput
                     value={editingProduct.b2cPrice}
-                    onChange={(e) => setEditingProduct({ ...editingProduct, b2cPrice: Number(e.target.value) })}
+                    onValueChange={(v) => setEditingProduct({ ...editingProduct, b2cPrice: v })}
+                    emptyWhenZero
                     className="form-input"
                     required
                   />
                 </div>
                 <div className="form-group">
                   <label className="form-label">B2B Wholesale Price (₹)</label>
-                  <input
-                    type="number"
+                  <NumericInput
                     value={editingProduct.b2bWholesalePrice}
-                    onChange={(e) => setEditingProduct({ ...editingProduct, b2bWholesalePrice: Number(e.target.value) })}
+                    onValueChange={(v) => setEditingProduct({ ...editingProduct, b2bWholesalePrice: v })}
+                    emptyWhenZero
                     className="form-input"
                     required
                   />
                 </div>
                 <div className="form-group">
                   <label className="form-label">B2B MOQ (Units)</label>
-                  <input
-                    type="number"
+                  <NumericInput
+                    min={1}
+                    allowDecimal={false}
                     value={editingProduct.b2bMoq}
-                    onChange={(e) => setEditingProduct({ ...editingProduct, b2bMoq: Number(e.target.value) })}
+                    onValueChange={(v) => setEditingProduct({ ...editingProduct, b2bMoq: v })}
                     className="form-input"
                     required
                   />
@@ -9208,16 +9210,15 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
                       <label className="form-label" style={{ fontWeight: 700 }}>
                         Available Inventory Quantity (Units) *
                       </label>
-                      <input
-                        type="number"
+                      <NumericInput
                         min={0}
+                        allowDecimal={false}
                         value={editingProduct.stock ?? 2400}
-                        onChange={(e) => {
-                          const val = Math.max(0, parseInt(e.target.value, 10) || 0);
+                        onValueChange={(val) => {
                           setEditingProduct({
                             ...editingProduct,
-                            stock: val,
-                            stockQuantity: val,
+                            stock: Math.max(0, val),
+                            stockQuantity: Math.max(0, val),
                           });
                         }}
                         className="form-input"
@@ -9233,14 +9234,14 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
                         <label className="form-label" style={{ fontWeight: 700 }}>
                           Low Stock Urgency Threshold (Units)
                         </label>
-                        <input
-                          type="number"
+                        <NumericInput
                           min={1}
+                          allowDecimal={false}
                           value={editingProduct.lowStockThreshold ?? 50}
-                          onChange={(e) =>
+                          onValueChange={(val) =>
                             setEditingProduct({
                               ...editingProduct,
-                              lowStockThreshold: Math.max(1, parseInt(e.target.value, 10) || 50),
+                              lowStockThreshold: Math.max(1, val),
                             })
                           }
                           className="form-input"
@@ -10570,12 +10571,12 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
                   <label className="form-label">
                     Discount Value {couponTypeInput === 'percent' ? '(%)' : '(₹)'} *
                   </label>
-                  <input
-                    type="number"
-                    min="1"
+                  <NumericInput
+                    min={1}
                     max={couponTypeInput === 'percent' ? 100 : 100000}
+                    emptyWhenZero
                     value={couponValueInput}
-                    onChange={(e) => setCouponValueInput(Number(e.target.value))}
+                    onValueChange={setCouponValueInput}
                     className="form-input"
                     required
                   />
@@ -10585,11 +10586,11 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
               <div className="grid" style={{ gridTemplateColumns: '1fr 1fr', gap: '1rem' }}>
                 <div className="form-group">
                   <label className="form-label">Min Cart Value (₹) *</label>
-                  <input
-                    type="number"
-                    min="0"
+                  <NumericInput
+                    min={0}
+                    emptyWhenZero
                     value={couponMinOrderInput}
-                    onChange={(e) => setCouponMinOrderInput(Number(e.target.value))}
+                    onValueChange={setCouponMinOrderInput}
                     className="form-input"
                     required
                   />
@@ -10767,12 +10768,11 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
               <div className="grid" style={{ gridTemplateColumns: '1fr 1fr', gap: '1rem', marginBottom: '1rem' }}>
                 <div className="form-group" style={{ marginBottom: 0 }}>
                   <label className="form-label">Payment Amount Received (₹) *</label>
-                  <input
-                    type="number"
-                    min="1"
-                    step="0.01"
+                  <NumericInput
+                    min={1}
+                    emptyWhenZero
                     value={offlinePaymentAmount}
-                    onChange={(e) => setOfflinePaymentAmount(Number(e.target.value))}
+                    onValueChange={setOfflinePaymentAmount}
                     className="form-input"
                     required
                   />
@@ -11157,13 +11157,13 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
                               />
                             </td>
                             <td style={{ padding: '0.5rem' }}>
-                              <input
-                                type="number"
-                                min="1"
+                              <NumericInput
+                                min={1}
+                                allowDecimal={false}
                                 value={item.quantity}
-                                onChange={(e) => {
+                                onValueChange={(v) => {
                                   const upd = [...quoteLineItems];
-                                  upd[idx].quantity = Math.max(1, Number(e.target.value));
+                                  upd[idx].quantity = Math.max(0, v);
                                   setQuoteLineItems(upd);
                                 }}
                                 className="form-input"
@@ -11172,13 +11172,13 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
                               />
                             </td>
                             <td style={{ padding: '0.5rem' }}>
-                              <input
-                                type="number"
-                                min="0"
+                              <NumericInput
+                                min={0}
+                                emptyWhenZero
                                 value={item.unitPrice}
-                                onChange={(e) => {
+                                onValueChange={(v) => {
                                   const upd = [...quoteLineItems];
-                                  upd[idx].unitPrice = Math.max(0, Number(e.target.value));
+                                  upd[idx].unitPrice = Math.max(0, v);
                                   setQuoteLineItems(upd);
                                 }}
                                 className="form-input"
@@ -11187,14 +11187,14 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
                               />
                             </td>
                             <td style={{ padding: '0.5rem' }}>
-                              <input
-                                type="number"
-                                min="0"
-                                max="100"
+                              <NumericInput
+                                min={0}
+                                max={100}
+                                emptyWhenZero
                                 value={item.discountPercent}
-                                onChange={(e) => {
+                                onValueChange={(v) => {
                                   const upd = [...quoteLineItems];
-                                  upd[idx].discountPercent = Math.min(100, Math.max(0, Number(e.target.value)));
+                                  upd[idx].discountPercent = Math.min(100, Math.max(0, v));
                                   setQuoteLineItems(upd);
                                 }}
                                 className="form-input"
@@ -11259,21 +11259,21 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
                   </div>
                   <div className="form-group" style={{ marginBottom: 0 }}>
                     <label className="form-label">Shipping / Freight Charges (₹)</label>
-                    <input
-                      type="number"
-                      min="0"
+                    <NumericInput
+                      min={0}
+                      emptyWhenZero
                       value={quoteShippingFee}
-                      onChange={(e) => setQuoteShippingFee(Number(e.target.value))}
+                      onValueChange={setQuoteShippingFee}
                       className="form-input"
                     />
                   </div>
                   <div className="form-group" style={{ marginBottom: 0 }}>
                     <label className="form-label">Quotation Validity (Days)</label>
-                    <input
-                      type="number"
-                      min="1"
+                    <NumericInput
+                      min={1}
+                      allowDecimal={false}
                       value={quoteProposalValidDays}
-                      onChange={(e) => setQuoteProposalValidDays(Number(e.target.value))}
+                      onValueChange={setQuoteProposalValidDays}
                       className="form-input"
                     />
                   </div>
@@ -11688,14 +11688,13 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
                               </div>
                             </td>
                             <td style={{ padding: '0.5rem 0.75rem' }}>
-                              <input
-                                type="number"
+                              <NumericInput
                                 min={1}
+                                allowDecimal={false}
                                 value={item.quantity}
-                                onChange={(e) => {
-                                  const val = Math.max(1, parseInt(e.target.value) || 1);
+                                onValueChange={(val) => {
                                   const updated = [...manualOrderLineItems];
-                                  updated[idx].quantity = val;
+                                  updated[idx].quantity = Math.max(0, val);
                                   setManualOrderLineItems(updated);
                                 }}
                                 className="form-input"
@@ -11703,12 +11702,11 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
                               />
                             </td>
                             <td style={{ padding: '0.5rem 0.75rem' }}>
-                              <input
-                                type="number"
+                              <NumericInput
                                 min={0}
+                                emptyWhenZero
                                 value={item.unitPrice}
-                                onChange={(e) => {
-                                  const val = parseFloat(e.target.value) || 0;
+                                onValueChange={(val) => {
                                   const updated = [...manualOrderLineItems];
                                   updated[idx].unitPrice = val;
                                   setManualOrderLineItems(updated);
@@ -11718,15 +11716,14 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
                               />
                             </td>
                             <td style={{ padding: '0.5rem 0.75rem' }}>
-                              <input
-                                type="number"
+                              <NumericInput
                                 min={0}
                                 max={100}
+                                emptyWhenZero
                                 value={item.discountPercent}
-                                onChange={(e) => {
-                                  const val = Math.min(100, Math.max(0, parseFloat(e.target.value) || 0));
+                                onValueChange={(val) => {
                                   const updated = [...manualOrderLineItems];
-                                  updated[idx].discountPercent = val;
+                                  updated[idx].discountPercent = Math.min(100, Math.max(0, val));
                                   setManualOrderLineItems(updated);
                                 }}
                                 className="form-input"
@@ -11812,11 +11809,11 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
 
                   <div className="form-group" style={{ marginBottom: 0 }}>
                     <label className="form-label">Freight / Shipping Charges (₹)</label>
-                    <input
-                      type="number"
+                    <NumericInput
                       min={0}
+                      emptyWhenZero
                       value={manualOrderShippingFee}
-                      onChange={(e) => setManualOrderShippingFee(parseFloat(e.target.value) || 0)}
+                      onValueChange={setManualOrderShippingFee}
                       className="form-input"
                       style={{ fontSize: '0.82rem' }}
                     />
@@ -11827,11 +11824,11 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
                   <div className="grid" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '1rem', marginTop: '0.75rem', background: '#FFFFFF', padding: '1rem', borderRadius: '6px', border: '1px solid var(--border-color)' }}>
                     <div className="form-group" style={{ marginBottom: 0 }}>
                       <label className="form-label">Amount Paid Upfront (₹) *</label>
-                      <input
-                        type="number"
+                      <NumericInput
                         min={0}
+                        emptyWhenZero
                         value={manualOrderUpfrontPaid}
-                        onChange={(e) => setManualOrderUpfrontPaid(parseFloat(e.target.value) || 0)}
+                        onValueChange={setManualOrderUpfrontPaid}
                         placeholder="e.g. 50000"
                         className="form-input"
                         style={{ fontSize: '0.82rem', fontWeight: 700 }}
@@ -12083,14 +12080,13 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
                               </select>
                             </td>
                             <td style={{ padding: '0.5rem 0.75rem' }}>
-                              <input
-                                type="number"
+                              <NumericInput
                                 min={1}
+                                allowDecimal={false}
                                 value={item.quantity}
-                                onChange={(e) => {
-                                  const val = Math.max(1, parseInt(e.target.value) || 1);
+                                onValueChange={(val) => {
                                   const updated = [...reviseQuoteItems];
-                                  updated[idx].quantity = val;
+                                  updated[idx].quantity = Math.max(0, val);
                                   setReviseQuoteItems(updated);
                                 }}
                                 className="form-input"
@@ -12098,12 +12094,11 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
                               />
                             </td>
                             <td style={{ padding: '0.5rem 0.75rem' }}>
-                              <input
-                                type="number"
+                              <NumericInput
                                 min={0}
+                                emptyWhenZero
                                 value={item.unitPrice}
-                                onChange={(e) => {
-                                  const val = parseFloat(e.target.value) || 0;
+                                onValueChange={(val) => {
                                   const updated = [...reviseQuoteItems];
                                   updated[idx].unitPrice = val;
                                   setReviseQuoteItems(updated);
@@ -12113,15 +12108,14 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
                               />
                             </td>
                             <td style={{ padding: '0.5rem 0.75rem' }}>
-                              <input
-                                type="number"
+                              <NumericInput
                                 min={0}
                                 max={100}
+                                emptyWhenZero
                                 value={item.discountPercent}
-                                onChange={(e) => {
-                                  const val = Math.min(100, Math.max(0, parseFloat(e.target.value) || 0));
+                                onValueChange={(val) => {
                                   const updated = [...reviseQuoteItems];
-                                  updated[idx].discountPercent = val;
+                                  updated[idx].discountPercent = Math.min(100, Math.max(0, val));
                                   setReviseQuoteItems(updated);
                                 }}
                                 className="form-input"
@@ -12153,11 +12147,11 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
               <div className="grid" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '1rem', marginBottom: '1.25rem' }}>
                 <div className="form-group" style={{ marginBottom: 0 }}>
                   <label className="form-label">Freight / Shipping Charges (₹)</label>
-                  <input
-                    type="number"
+                  <NumericInput
                     min={0}
+                    emptyWhenZero
                     value={reviseShippingCharges}
-                    onChange={(e) => setReviseShippingCharges(parseFloat(e.target.value) || 0)}
+                    onValueChange={setReviseShippingCharges}
                     className="form-input"
                     style={{ fontSize: '0.82rem' }}
                   />

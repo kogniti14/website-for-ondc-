@@ -26,6 +26,7 @@ import {
 } from '../../types';
 import { erpService } from '../../services/erpService';
 import { ErpLineItemsBuilder, DraftLineItem } from './ErpLineItemsBuilder';
+import { NumericInput } from '../common/NumericInput';
 
 const defaultRow = (products: ErpProduct[]): DraftLineItem => {
   const first = products[0];
@@ -56,7 +57,7 @@ export const ErpQuotesTab: React.FC<{
   onToast: (m: string) => void;
 }> = ({ store, customers, products, quotes, onRefresh, onPreviewDoc, onToast }) => {
   const [creating, setCreating] = useState(false);
-  const [customerId, setCustomerId] = useState(customers[0]?.id || '');
+  const [customerId, setCustomerId] = useState('');
   const [validUntil, setValidUntil] = useState(new Date(Date.now() + 15 * 86400000).toISOString().slice(0, 10));
   const [shipping, setShipping] = useState(0);
   const [notes, setNotes] = useState('');
@@ -89,7 +90,7 @@ export const ErpQuotesTab: React.FC<{
         <h3 style={{ margin: 0, fontSize: '1.15rem', fontWeight: 800, display: 'flex', alignItems: 'center', gap: '0.45rem' }}>
           <FileText size={18} color="#5B2C48" /> Quotations &amp; Estimates ({quotes.length})
         </h3>
-        <button type="button" onClick={() => { setCustomerId(customers[0]?.id || ''); setItems([defaultRow(products)]); setCreating(!creating); }} className="btn btn-primary btn-sm">
+        <button type="button" onClick={() => { setCustomerId(''); setItems([defaultRow(products)]); setCreating(!creating); }} className="btn btn-primary btn-sm">
           <Plus size={14} /> {creating ? 'Close Builder' : 'New Quotation'}
         </button>
       </div>
@@ -105,7 +106,7 @@ export const ErpQuotesTab: React.FC<{
               </select>
             </div>
             <div><label className="form-label">Valid Until</label><input type="date" className="form-input" value={validUntil} onChange={(e) => setValidUntil(e.target.value)} /></div>
-            <div><label className="form-label">Shipping Charge (₹)</label><input type="number" className="form-input" value={shipping} onChange={(e) => setShipping(Number(e.target.value))} /></div>
+            <div><label className="form-label">Shipping Charge (₹)</label><NumericInput emptyWhenZero min={0} className="form-input" placeholder="0" value={shipping} onValueChange={setShipping} /></div>
           </div>
           <ErpLineItemsBuilder products={products} items={items} onChange={setItems} isInterstate={isInterstate} shippingCharge={shipping} />
           <input className="form-input" value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Terms / Quote notes..." />
@@ -167,7 +168,7 @@ export const ErpInvoicesTab: React.FC<{
   onToast: (m: string) => void;
 }> = ({ store, customers, products, invoices, onRefresh, onPreviewDoc, onStartCreditNote, onToast }) => {
   const [creating, setCreating] = useState(false);
-  const [customerId, setCustomerId] = useState(customers[0]?.id || '');
+  const [customerId, setCustomerId] = useState('');
   const [invoiceType, setInvoiceType] = useState<'tax' | 'retail' | 'wholesale'>('tax');
   const [dueDate, setDueDate] = useState(new Date(Date.now() + 15 * 86400000).toISOString().slice(0, 10));
   const [shipping, setShipping] = useState(0);
@@ -207,7 +208,7 @@ export const ErpInvoicesTab: React.FC<{
         <h3 style={{ margin: 0, fontSize: '1.15rem', fontWeight: 800, display: 'flex', alignItems: 'center', gap: '0.45rem' }}>
           <Receipt size={18} color="#5B2C48" /> Tax, Retail &amp; Wholesale Invoices ({invoices.length})
         </h3>
-        <button type="button" onClick={() => { setCustomerId(customers[0]?.id || ''); setItems([defaultRow(products)]); setCreating(!creating); }} className="btn btn-primary btn-sm">
+        <button type="button" onClick={() => { setCustomerId(''); setItems([defaultRow(products)]); setCreating(!creating); }} className="btn btn-primary btn-sm">
           <Plus size={14} /> {creating ? 'Close Builder' : 'Create Invoice'}
         </button>
       </div>
@@ -231,8 +232,8 @@ export const ErpInvoicesTab: React.FC<{
               </select>
             </div>
             <div><label className="form-label">Due Date</label><input type="date" className="form-input" value={dueDate} onChange={(e) => setDueDate(e.target.value)} /></div>
-            <div><label className="form-label">Shipping (₹)</label><input type="number" className="form-input" value={shipping} onChange={(e) => setShipping(Number(e.target.value))} /></div>
-            <div><label className="form-label">Amount Paid Now (₹)</label><input type="number" step="0.01" className="form-input" value={initPayAmt} onChange={(e) => setInitPayAmt(Number(e.target.value))} /></div>
+            <div><label className="form-label">Shipping (₹)</label><NumericInput emptyWhenZero min={0} className="form-input" placeholder="0" value={shipping} onValueChange={setShipping} /></div>
+            <div><label className="form-label">Amount Paid Now (₹)</label><NumericInput emptyWhenZero min={0} className="form-input" placeholder="0" value={initPayAmt} onValueChange={setInitPayAmt} /></div>
             <div><label className="form-label">Payment Mode</label>
               <select className="form-select" value={initPayMode} onChange={(e) => setInitPayMode(e.target.value as any)}>
                 <option value="Cash">Cash</option><option value="UPI">UPI</option><option value="Bank Transfer">Bank Transfer</option><option value="Card">Card</option>
@@ -304,7 +305,7 @@ export const ErpRecurringTab: React.FC<{
 }> = ({ store, customers, products, templates, onRefresh, onToast }) => {
   const [creating, setCreating] = useState(false);
   const [templateName, setTemplateName] = useState('');
-  const [customerId, setCustomerId] = useState(customers[0]?.id || '');
+  const [customerId, setCustomerId] = useState('');
   const [frequency, setFrequency] = useState<'daily' | 'weekly' | 'monthly' | 'yearly'>('monthly');
   const [nextRunDate, setNextRunDate] = useState(new Date().toISOString().slice(0, 10));
   const [items, setItems] = useState<DraftLineItem[]>(() => [defaultRow(products)]);
@@ -344,7 +345,7 @@ export const ErpRecurringTab: React.FC<{
           >
             <Play size={14} /> Run Due Templates Now
           </button>
-          <button type="button" onClick={() => { setCustomerId(customers[0]?.id || ''); setItems([defaultRow(products)]); setCreating(!creating); }} className="btn btn-primary btn-sm">
+          <button type="button" onClick={() => { setCustomerId(''); setItems([defaultRow(products)]); setCreating(!creating); }} className="btn btn-primary btn-sm">
             <Plus size={14} /> New Recurring Template
           </button>
         </div>
@@ -418,7 +419,7 @@ export const ErpChallansTab: React.FC<{
   onToast: (m: string) => void;
 }> = ({ store, customers, products, challans, onRefresh, onPreviewDoc, onToast }) => {
   const [creating, setCreating] = useState(false);
-  const [customerId, setCustomerId] = useState(customers[0]?.id || '');
+  const [customerId, setCustomerId] = useState('');
   const [transportName, setTransportName] = useState('');
   const [vehicleNumber, setVehicleNumber] = useState('');
   const [deliveryAddress, setDeliveryAddress] = useState('');
@@ -446,7 +447,7 @@ export const ErpChallansTab: React.FC<{
         <h3 style={{ margin: 0, fontSize: '1.15rem', fontWeight: 800, display: 'flex', alignItems: 'center', gap: '0.45rem' }}>
           <Truck size={18} color="#5B2C48" /> Delivery Challans ({challans.length})
         </h3>
-        <button type="button" onClick={() => { setCustomerId(customers[0]?.id || ''); setItems([defaultRow(products)]); setCreating(!creating); }} className="btn btn-primary btn-sm">
+        <button type="button" onClick={() => { setCustomerId(''); setItems([defaultRow(products)]); setCreating(!creating); }} className="btn btn-primary btn-sm">
           <Plus size={14} /> New Delivery Challan
         </button>
       </div>
@@ -522,7 +523,7 @@ export const ErpPaymentsTab: React.FC<{
   onToast: (m: string) => void;
 }> = ({ store, customers, invoices, payments, onRefresh, onPreviewDoc, onToast }) => {
   const [creating, setCreating] = useState(false);
-  const [customerId, setCustomerId] = useState(customers[0]?.id || '');
+  const [customerId, setCustomerId] = useState('');
   const [amount, setAmount] = useState(0);
   const [mode, setMode] = useState<'Cash' | 'UPI' | 'Bank Transfer' | 'Cheque' | 'Card'>('UPI');
   const [refNo, setRefNo] = useState('');
@@ -555,7 +556,7 @@ export const ErpPaymentsTab: React.FC<{
         <h3 style={{ margin: 0, fontSize: '1.15rem', fontWeight: 800, display: 'flex', alignItems: 'center', gap: '0.45rem' }}>
           <IndianRupee size={18} color="#5B2C48" /> Payments Received &amp; Receipts ({payments.length})
         </h3>
-        <button type="button" onClick={() => { setCustomerId(customers[0]?.id || ''); setCreating(!creating); }} className="btn btn-primary btn-sm">
+        <button type="button" onClick={() => { setCustomerId(''); setCreating(!creating); }} className="btn btn-primary btn-sm">
           <Plus size={14} /> Record Payment
         </button>
       </div>
@@ -575,7 +576,7 @@ export const ErpPaymentsTab: React.FC<{
                 {openCustInvoices.map((i) => <option key={i.id} value={i.id}>{i.invoice_number} (Due: ₹{i.balance_due})</option>)}
               </select>
             </div>
-            <div><label className="form-label">Amount Received (₹) *</label><input type="number" step="0.01" min="0.01" className="form-input" required value={amount} onChange={(e) => setAmount(Number(e.target.value))} /></div>
+            <div><label className="form-label">Amount Received (₹) *</label><NumericInput emptyWhenZero min={0.01} className="form-input" required placeholder="0.00" value={amount} onValueChange={setAmount} /></div>
             <div><label className="form-label">Payment Mode</label>
               <select className="form-select" value={mode} onChange={(e) => setMode(e.target.value as any)}>
                 <option value="Cash">Cash</option><option value="UPI">UPI</option><option value="Bank Transfer">Bank Transfer</option><option value="Cheque">Cheque</option><option value="Card">Card</option>

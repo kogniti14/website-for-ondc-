@@ -19,6 +19,7 @@ import {
 import { erpService } from '../../services/erpService';
 import { OfflineStore, SubscriptionPlan, ErpAuditLog, ErpModuleKey } from '../../types';
 import { useAuth } from '../../context/AuthContext';
+import { NumericInput } from '../common/NumericInput';
 
 const MODULE_LABELS: { key: ErpModuleKey; label: string }[] = [
   { key: 'dashboard', label: 'Dashboard' },
@@ -518,27 +519,27 @@ export const ErpManagement: React.FC = () => {
               <div className="grid" style={{ gridTemplateColumns: '1fr 1fr', gap: '0.75rem' }}>
                 <div>
                   <label className="form-label">Monthly Price (₹)</label>
-                  <input type="number" className="form-input" value={editingPlan.priceMonthlyInr} onChange={(e) => setEditingPlan({ ...editingPlan, priceMonthlyInr: Number(e.target.value) })} />
+                  <NumericInput min={0} emptyWhenZero className="form-input" value={editingPlan.priceMonthlyInr} onValueChange={(v) => setEditingPlan({ ...editingPlan, priceMonthlyInr: v })} />
                 </div>
                 <div>
                   <label className="form-label">Yearly Price (₹)</label>
-                  <input type="number" className="form-input" value={editingPlan.priceYearlyInr} onChange={(e) => setEditingPlan({ ...editingPlan, priceYearlyInr: Number(e.target.value) })} />
+                  <NumericInput min={0} emptyWhenZero className="form-input" value={editingPlan.priceYearlyInr} onValueChange={(v) => setEditingPlan({ ...editingPlan, priceYearlyInr: v })} />
                 </div>
                 <div>
                   <label className="form-label">Max Team Members (Max 5)</label>
-                  <input type="number" max={5} min={0} className="form-input" value={editingPlan.maxTeamMembersPerStore} onChange={(e) => setEditingPlan({ ...editingPlan, maxTeamMembersPerStore: Math.min(5, Number(e.target.value)) })} />
+                  <NumericInput max={5} min={0} allowDecimal={false} className="form-input" value={editingPlan.maxTeamMembersPerStore} onValueChange={(v) => setEditingPlan({ ...editingPlan, maxTeamMembersPerStore: Math.min(5, v) })} />
                 </div>
                 <div>
                   <label className="form-label">Invoices/Month (-1 = Unlimited)</label>
-                  <input type="number" className="form-input" value={editingPlan.monthlyInvoiceLimit} onChange={(e) => setEditingPlan({ ...editingPlan, monthlyInvoiceLimit: Number(e.target.value) })} />
+                  <NumericInput allowNegative allowDecimal={false} className="form-input" value={editingPlan.monthlyInvoiceLimit} onValueChange={(v) => setEditingPlan({ ...editingPlan, monthlyInvoiceLimit: v })} />
                 </div>
                 <div>
                   <label className="form-label">Max Inventory SKUs (-1 = Unlim)</label>
-                  <input type="number" className="form-input" value={editingPlan.maxInventoryItems} onChange={(e) => setEditingPlan({ ...editingPlan, maxInventoryItems: Number(e.target.value) })} />
+                  <NumericInput allowNegative allowDecimal={false} className="form-input" value={editingPlan.maxInventoryItems} onValueChange={(v) => setEditingPlan({ ...editingPlan, maxInventoryItems: v })} />
                 </div>
                 <div>
                   <label className="form-label">Storage Limit (MB)</label>
-                  <input type="number" className="form-input" value={editingPlan.storageLimitMb} onChange={(e) => setEditingPlan({ ...editingPlan, storageLimitMb: Number(e.target.value) })} />
+                  <NumericInput min={0} allowDecimal={false} className="form-input" value={editingPlan.storageLimitMb} onValueChange={(v) => setEditingPlan({ ...editingPlan, storageLimitMb: v })} />
                 </div>
               </div>
               <div className="flex justify-end gap-2">

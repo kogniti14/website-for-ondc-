@@ -35,6 +35,7 @@ import {
   EbookDownloadLog,
 } from '../../types';
 import { ebookService } from '../../services/ebookService';
+import { NumericInput } from '../common/NumericInput';
 import { getProductionApiUrl } from '../../services/apiConfig';
 import { EbookInvoiceModal } from '../ebooks/EbookInvoiceModal';
 
@@ -837,14 +838,12 @@ export const EbookManagement: React.FC = () => {
           <div className="grid" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(230px, 1fr))', gap: '1rem' }}>
             <div className="form-group">
               <label className="form-label">Default GST Rate (%)</label>
-              <input
-                type="number"
-                step="0.01"
+              <NumericInput
                 min={0}
                 max={28}
                 className="form-input"
                 value={settings.defaultGstRate}
-                onChange={(e) => setSettings({ ...settings, defaultGstRate: Number(e.target.value) })}
+                onValueChange={(v) => setSettings({ ...settings, defaultGstRate: v })}
               />
             </div>
             <div className="form-group">
@@ -876,22 +875,22 @@ export const EbookManagement: React.FC = () => {
             </div>
             <div className="form-group">
               <label className="form-label">Download Link Expiry (Minutes)</label>
-              <input
-                type="number"
+              <NumericInput
                 min={5}
+                allowDecimal={false}
                 className="form-input"
                 value={settings.downloadLinkExpiryMinutes}
-                onChange={(e) => setSettings({ ...settings, downloadLinkExpiryMinutes: Number(e.target.value) })}
+                onValueChange={(v) => setSettings({ ...settings, downloadLinkExpiryMinutes: v })}
               />
             </div>
             <div className="form-group">
               <label className="form-label">Max Downloads / Hour (Rate Limit)</label>
-              <input
-                type="number"
+              <NumericInput
                 min={5}
+                allowDecimal={false}
                 className="form-input"
                 value={settings.maxDownloadsPerHour}
-                onChange={(e) => setSettings({ ...settings, maxDownloadsPerHour: Number(e.target.value) })}
+                onValueChange={(v) => setSettings({ ...settings, maxDownloadsPerHour: v })}
               />
             </div>
           </div>
@@ -967,15 +966,15 @@ export const EbookManagement: React.FC = () => {
               </div>
               <div className="form-group">
                 <label className="form-label">Regular Price (MRP ₹) *</label>
-                <input type="number" className="form-input" required min={1} value={editingBook.mrp || 0} onChange={(e) => setEditingBook({ ...editingBook, mrp: Number(e.target.value) })} />
+                <NumericInput className="form-input" required min={1} emptyWhenZero value={editingBook.mrp || 0} onValueChange={(v) => setEditingBook({ ...editingBook, mrp: v })} />
               </div>
               <div className="form-group">
                 <label className="form-label">Discounted Selling Price (₹) *</label>
-                <input type="number" className="form-input" required min={1} value={editingBook.sellingPrice || 0} onChange={(e) => setEditingBook({ ...editingBook, sellingPrice: Number(e.target.value) })} />
+                <NumericInput className="form-input" required min={1} emptyWhenZero value={editingBook.sellingPrice || 0} onValueChange={(v) => setEditingBook({ ...editingBook, sellingPrice: v })} />
               </div>
               <div className="form-group">
                 <label className="form-label">GST Rate (%)</label>
-                <input type="number" step="0.01" min={0} max={28} className="form-input" value={editingBook.gstRate ?? 0} onChange={(e) => setEditingBook({ ...editingBook, gstRate: Number(e.target.value) })} />
+                <NumericInput min={0} max={28} emptyWhenZero className="form-input" value={editingBook.gstRate ?? 0} onValueChange={(v) => setEditingBook({ ...editingBook, gstRate: v })} />
               </div>
               <div className="form-group">
                 <label className="form-label">HSN / SAC Code</label>
@@ -983,7 +982,7 @@ export const EbookManagement: React.FC = () => {
               </div>
               <div className="form-group">
                 <label className="form-label">Pages</label>
-                <input type="number" className="form-input" value={editingBook.pages || 100} onChange={(e) => setEditingBook({ ...editingBook, pages: Number(e.target.value) })} />
+                <NumericInput min={1} allowDecimal={false} className="form-input" value={editingBook.pages || 100} onValueChange={(v) => setEditingBook({ ...editingBook, pages: v })} />
               </div>
               <div className="form-group">
                 <label className="form-label">Language</label>

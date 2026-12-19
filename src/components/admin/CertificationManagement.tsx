@@ -39,6 +39,7 @@ import {
 import { dataSyncBus } from '../../services/dataSyncBus';
 import { CategoryManager } from './CategoryManager';
 import { BulkActionBar } from './BulkActionBar';
+import { NumericInput } from '../common/NumericInput';
 
 export const CertificationManagement: React.FC = () => {
   const { currentAdminUser, isSuperAdmin, isAdmin } = useAuth();
@@ -2369,10 +2370,11 @@ export const CertificationManagement: React.FC = () => {
                   <label className="form-label" style={{ fontSize: '0.78rem' }}>
                     Display Order
                   </label>
-                  <input
-                    type="number"
+                  <NumericInput
+                    min={1}
+                    allowDecimal={false}
                     value={formDisplayOrder}
-                    onChange={(e) => setFormDisplayOrder(Number(e.target.value))}
+                    onValueChange={setFormDisplayOrder}
                     className="form-input"
                     style={{ fontSize: '0.85rem' }}
                   />
