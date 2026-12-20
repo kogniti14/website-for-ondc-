@@ -32,7 +32,7 @@ import {
   EbookAnalytics,
   EbookDownloadLog,
 } from '../../types';
-import { ebookService } from '../../services/ebookService';
+import { ebookService, resolveEbookCoverUrl, getEbookFallbackCoverDataUri } from '../../services/ebookService';
 import { NumericInput } from '../common/NumericInput';
 import { getProductionApiUrl } from '../../services/apiConfig';
 import { EbookInvoiceModal } from '../ebooks/EbookInvoiceModal';
@@ -529,7 +529,17 @@ export const EbookManagement: React.FC = () => {
                   <tr key={b.id} style={{ borderBottom: '1px solid #F1F5F9' }}>
                     <td style={{ padding: '0.75rem 0.7rem' }}>
                       <div className="flex items-center gap-3">
-                        <img src={b.coverImageUrl} alt={b.title} style={{ width: '42px', height: '58px', objectFit: 'cover', borderRadius: '6px' }} />
+                        <img
+                          src={resolveEbookCoverUrl(b.coverImageUrl, b.id, b.title, b.categoryName)}
+                          alt={b.title}
+                          onError={(e) => {
+                            const img = e.currentTarget;
+                            if (img.dataset.fallbackApplied === '1') return;
+                            img.dataset.fallbackApplied = '1';
+                            img.src = getEbookFallbackCoverDataUri(b.title, b.categoryName);
+                          }}
+                          style={{ width: '42px', height: '58px', objectFit: 'cover', borderRadius: '6px' }}
+                        />
                         <div>
                           <div style={{ fontWeight: 800, color: '#0B2348' }}>{b.title}</div>
                           <div style={{ fontSize: '0.74rem', color: '#64748B' }}>{b.author} • {b.pages}p</div>

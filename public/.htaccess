@@ -183,6 +183,23 @@ Options -Indexes -MultiViews
   RewriteRule ^(api/ondc|ondc|api)?/?$ api/ondc-gateway.php [QSA,L]
   RewriteRule ^ondc/on_search_sample/?$ api/ondc-gateway.php?action=on_search_sample [QSA,L]
 
+  # 2. Direct Static Upload & E-Book Cover Serving (BEFORE SPA route rewrites)
+  RewriteCond %{DOCUMENT_ROOT}/dist/ebooks/covers/$1 -f
+  RewriteRule ^ebooks/covers/([^/]+)$ dist/ebooks/covers/$1 [L]
+  RewriteCond %{DOCUMENT_ROOT}/public/ebooks/covers/$1 -f
+  RewriteRule ^ebooks/covers/([^/]+)$ public/ebooks/covers/$1 [L]
+  RewriteCond %{REQUEST_FILENAME} -f
+  RewriteRule ^ebooks/covers/([^/]+)$ ebooks/covers/$1 [L]
+  RewriteRule ^ebooks/covers/([^/]+)$ api/ebooks.php?action=cover&file=$1 [QSA,L]
+
+  RewriteCond %{DOCUMENT_ROOT}/uploads/$1 -f
+  RewriteRule ^uploads/(.*)$ uploads/$1 [L]
+  RewriteCond %{DOCUMENT_ROOT}/public/uploads/$1 -f
+  RewriteRule ^uploads/(.*)$ public/uploads/$1 [L]
+  RewriteCond %{DOCUMENT_ROOT}/dist/uploads/$1 -f
+  RewriteRule ^uploads/(.*)$ dist/uploads/$1 [L]
+  RewriteRule ^uploads/ebooks_covers/([^/]+)$ api/ebooks.php?action=cover&file=$1 [QSA,L]
+
   # 3. Human browser navigation (GET / HEAD)
   # Internal callback routes -> Redirect to dedicated Admin SPA Workbench
   RewriteCond %{REQUEST_METHOD} ^(GET|HEAD)$
@@ -190,19 +207,18 @@ Options -Indexes -MultiViews
 
   # Human browser navigation -> Load SPA (dist/index.html if in repo root mode, or index.html if in dist mode)
   RewriteCond %{REQUEST_METHOD} ^(GET|HEAD)$
+  RewriteCond %{REQUEST_URI} !\.(js|css|png|jpe?g|gif|ico|svg|webp|woff|woff2|ttf|eot|pdf|zip|json)$ [NC]
   RewriteCond %{DOCUMENT_ROOT}/dist/index.html -f
   RewriteRule ^(search|select|init|confirm|status|track|track-order|tracking|cancel|cancel-order|update|rating|review|support|contact|help|products|shop|deals|offers|new-arrivals|innovations|product(/.*)?|category(/.*)?|ebooks(/.*)?|ebook(/.*)?|digital-publications|my-library|offline-stores|store-register|store-dashboard(/.*)?|story(/.*)?|certification(/.*)?|b2b(/.*)?|b2b-overview|wholesale-catalog|b2b-catalog|b2b-deals|rfq|b2b-rfq|business-dashboard|b2b-dashboard|b2b-cart|b2b-checkout|b2b-stories|b2b-compliance|success-stories|stories|certifications|certifications-compliance|compliance|business-login|business-register|gst-input-credit|gst-credit|itc-calculator|login|register|admin(/.*)?|wishlist|my-wishlist|cart|checkout|orders|my-orders|account(/.*)?|my-account|customer-dashboard|terms|terms-and-conditions|privacy|privacy-policy|refund|refund-policy|shipping|shipping-policy)/?$ dist/index.html [L]
 
   RewriteCond %{REQUEST_METHOD} ^(GET|HEAD)$
+  RewriteCond %{REQUEST_URI} !\.(js|css|png|jpe?g|gif|ico|svg|webp|woff|woff2|ttf|eot|pdf|zip|json)$ [NC]
   RewriteRule ^(search|select|init|confirm|status|track|track-order|tracking|cancel|cancel-order|update|rating|review|support|contact|help|products|shop|deals|offers|new-arrivals|innovations|product(/.*)?|category(/.*)?|ebooks(/.*)?|ebook(/.*)?|digital-publications|my-library|offline-stores|store-register|store-dashboard(/.*)?|story(/.*)?|certification(/.*)?|b2b(/.*)?|b2b-overview|wholesale-catalog|b2b-catalog|b2b-deals|rfq|b2b-rfq|business-dashboard|b2b-dashboard|b2b-cart|b2b-checkout|b2b-stories|b2b-compliance|success-stories|stories|certifications|certifications-compliance|compliance|business-login|business-register|gst-input-credit|gst-credit|itc-calculator|login|register|admin(/.*)?|wishlist|my-wishlist|cart|checkout|orders|my-orders|account(/.*)?|my-account|customer-dashboard|terms|terms-and-conditions|privacy|privacy-policy|refund|refund-policy|shipping|shipping-policy)/?$ index.html [L]
 
   # Root GET route -> dist/index.html if in repo root mode
   RewriteCond %{REQUEST_METHOD} ^(GET|HEAD)$
   RewriteCond %{DOCUMENT_ROOT}/dist/index.html -f
   RewriteRule ^$ dist/index.html [L]
-
-  # 2. Direct Static Upload Serving
-  RewriteRule ^uploads/(.*)$ uploads/$1 [L]
 
   # Direct /assets/* resolution for repo root mode
   RewriteCond %{DOCUMENT_ROOT}/dist/assets/$1 -f

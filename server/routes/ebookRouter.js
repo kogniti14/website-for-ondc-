@@ -18,8 +18,9 @@ const STORAGE_DIR = path.join(ROOT_DIR, 'data', 'storage');
 const PRIVATE_PDF_DIR = path.join(STORAGE_DIR, 'ebooks_private');
 const BACKUP_PDF_DIR = path.join(STORAGE_DIR, 'ebooks_backups');
 const INVOICE_PDF_DIR = path.join(STORAGE_DIR, 'ebooks_invoices');
+const COVERS_DIR = path.join(STORAGE_DIR, 'ebooks_covers');
 
-for (const d of [STORAGE_DIR, PRIVATE_PDF_DIR, BACKUP_PDF_DIR, INVOICE_PDF_DIR]) {
+for (const d of [STORAGE_DIR, PRIVATE_PDF_DIR, BACKUP_PDF_DIR, INVOICE_PDF_DIR, COVERS_DIR]) {
   if (!fs.existsSync(d)) fs.mkdirSync(d, { recursive: true });
 }
 
@@ -583,6 +584,38 @@ const handleAction = async (req, res) => {
     return res.json({ success: true, book: sanitizeBookForPublic(book) });
   }
 
+  if (req.method === 'GET' && action === 'cover') {
+    const file = path.basename(String(req.query.file || '').trim());
+    const bookId = String(req.query.bookId || req.query.id || '').trim();
+    const mimeByExt = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.svg': 'image/svg+xml', '.gif': 'image/gif' };
+    if (file) {
+      for (const fp of [
+        path.join(COVERS_DIR, file),
+        path.join(ROOT_DIR, 'public', 'uploads', 'ebooks_covers', file),
+        path.join(ROOT_DIR, 'uploads', 'ebooks_covers', file),
+        path.join(ROOT_DIR, 'dist', 'uploads', 'ebooks_covers', file),
+        path.join(ROOT_DIR, 'public', 'ebooks', 'covers', file),
+      ]) {
+        if (fs.existsSync(fp) && fs.statSync(fp).size > 0) {
+          res.setHeader('Content-Type', mimeByExt[path.extname(fp).toLowerCase()] || 'application/octet-stream');
+          return res.sendFile(fp);
+        }
+      }
+    }
+    const books = persistentStore.getAll('ebooks') || [];
+    const matched = books.find((b) => (bookId && (b.id === bookId || b.slug === bookId)) || (file && String(b.coverImageUrl || '').includes(file)));
+    if (matched?.slug) {
+      const slugSvg = path.join(ROOT_DIR, 'public', 'ebooks', 'covers', `${matched.slug}.svg`);
+      if (fs.existsSync(slugSvg)) {
+        res.setHeader('Content-Type', 'image/svg+xml');
+        return res.sendFile(slugSvg);
+      }
+    }
+    const title = String(matched?.title || 'Kogniti Minds Digital Publication').slice(0, 64);
+    res.setHeader('Content-Type', 'image/svg+xml');
+    return res.send(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 840" width="600" height="840"><rect width="600" height="840" rx="24" fill="#5B2C48"/><text x="64" y="180" fill="#FDE68A" font-family="Arial,sans-serif" font-size="18" font-weight="bold">KOGNITI MINDS PRESS</text><text x="64" y="250" fill="#FFFFFF" font-family="Arial,sans-serif" font-size="28" font-weight="bold">${title.replace(/[<>&]/g, '')}</text></svg>`);
+  }
+
   if (req.method === 'POST' && action === 'create-order') {
     const { ebookId, customerName, customerEmail, customerPhone, customerId = '', billingAddress = {}, customerGstin = '' } = body;
     if (!ebookId || !customerName || !customerEmail || !customerPhone) {
@@ -949,11 +982,16 @@ const handleAction = async (req, res) => {
     const sub = uploadType === 'cover' ? 'ebooks_covers' : 'ebooks_previews';
     const ext = path.extname(fileName).replace('.', '') || (uploadType === 'cover' ? 'png' : 'pdf');
     const pubName = `${sub}_${Date.now()}.${ext}`;
+    if (uploadType === 'cover') {
+      fs.mkdirSync(COVERS_DIR, { recursive: true });
+      fs.writeFileSync(path.join(COVERS_DIR, pubName), buf);
+    }
     for (const root of [path.join(ROOT_DIR, 'public', 'uploads', sub), path.join(ROOT_DIR, 'uploads', sub), path.join(ROOT_DIR, 'dist', 'uploads', sub)]) {
       fs.mkdirSync(root, { recursive: true });
       fs.writeFileSync(path.join(root, pubName), buf);
     }
-    return res.json({ success: true, uploadType, url: `/uploads/${sub}/${pubName}` });
+    const url = uploadType === 'cover' ? `/api/ebooks.php?action=cover&file=${encodeURIComponent(pubName)}${ebookId ? `&bookId=${encodeURIComponent(ebookId)}` : ''}` : `/uploads/${sub}/${pubName}`;
+    return res.json({ success: true, uploadType, url });
   }
 
   if (req.method === 'POST' && action === 'admin-restore-backup') {

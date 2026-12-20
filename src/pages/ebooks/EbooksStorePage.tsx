@@ -15,7 +15,7 @@ import {
   CheckCircle2,
 } from 'lucide-react';
 import { Ebook, EbookCategory, EbookSettings } from '../../types';
-import { ebookService } from '../../services/ebookService';
+import { ebookService, resolveEbookCoverUrl, getEbookFallbackCoverDataUri } from '../../services/ebookService';
 import { useAuth } from '../../context/AuthContext';
 import { EbookCheckoutModal } from '../../components/ebooks/EbookCheckoutModal';
 
@@ -422,13 +422,23 @@ export const EbooksStorePage: React.FC<EbooksStorePageProps> = ({
                     }}
                   >
                     <img
-                      src={book.coverImageUrl}
+                      src={resolveEbookCoverUrl(book.coverImageUrl, book.id, book.title, book.categoryName)}
                       alt={book.title}
+                      loading="eager"
+                      onError={(e) => {
+                        const img = e.currentTarget;
+                        if (img.dataset.fallbackApplied === '1') return;
+                        img.dataset.fallbackApplied = '1';
+                        img.src = getEbookFallbackCoverDataUri(book.title, book.categoryName);
+                      }}
                       style={{
-                        width: '175px',
-                        height: '245px',
+                        width: '100%',
+                        maxWidth: '175px',
+                        aspectRatio: '5 / 7',
+                        height: 'auto',
                         objectFit: 'cover',
                         borderRadius: '10px',
+                        display: 'block',
                         boxShadow: '0 14px 26px rgba(15, 23, 42, 0.22)',
                       }}
                     />

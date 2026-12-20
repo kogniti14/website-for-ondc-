@@ -18,7 +18,7 @@ import {
 import confetti from 'canvas-confetti';
 import { Ebook, EbookInvoice, EbookOrder, EbookSettings } from '../../types';
 import { useAuth } from '../../context/AuthContext';
-import { ebookService, INDIAN_STATES_GST, calculateEbookTaxPreview } from '../../services/ebookService';
+import { ebookService, INDIAN_STATES_GST, calculateEbookTaxPreview, resolveEbookCoverUrl, getEbookFallbackCoverDataUri } from '../../services/ebookService';
 import { razorpayService } from '../../services/razorpayService';
 import { PolicyModal } from '../common/PolicyModal';
 import { EbookReaderModal } from './EbookReaderModal';
@@ -506,8 +506,14 @@ export const EbookCheckoutModal: React.FC<EbookCheckoutModalProps> = ({
                 }}
               >
                 <img
-                  src={book.coverImageUrl}
+                  src={resolveEbookCoverUrl(book.coverImageUrl, book.id, book.title, book.categoryName)}
                   alt={book.title}
+                  onError={(e) => {
+                    const img = e.currentTarget;
+                    if (img.dataset.fallbackApplied === '1') return;
+                    img.dataset.fallbackApplied = '1';
+                    img.src = getEbookFallbackCoverDataUri(book.title, book.categoryName);
+                  }}
                   style={{ width: '48px', height: '66px', objectFit: 'cover', borderRadius: '6px', flexShrink: 0 }}
                 />
                 <div style={{ minWidth: 0 }}>
@@ -719,8 +725,14 @@ export const EbookCheckoutModal: React.FC<EbookCheckoutModalProps> = ({
                   <div>
                     <div className="flex items-center gap-3" style={{ marginBottom: '1rem', paddingBottom: '0.85rem', borderBottom: '1px solid rgba(91, 44, 72, 0.14)' }}>
                       <img
-                        src={book.coverImageUrl}
+                        src={resolveEbookCoverUrl(book.coverImageUrl, book.id, book.title, book.categoryName)}
                         alt={book.title}
+                        onError={(e) => {
+                          const img = e.currentTarget;
+                          if (img.dataset.fallbackApplied === '1') return;
+                          img.dataset.fallbackApplied = '1';
+                          img.src = getEbookFallbackCoverDataUri(book.title, book.categoryName);
+                        }}
                         style={{ width: '54px', height: '74px', objectFit: 'cover', borderRadius: '6px', boxShadow: '0 4px 10px rgba(0,0,0,0.12)' }}
                       />
                       <div style={{ minWidth: 0 }}>

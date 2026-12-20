@@ -13,6 +13,38 @@ import {
 } from '../types';
 import { getProductionApiUrl, getAdminAuthHeaders, isLocalhost } from './apiConfig';
 
+export const getEbookFallbackCoverDataUri = (title: string = 'Kogniti Minds Digital Publication', category: string = 'E-Book PDF'): string => {
+  const safeTitle = (title || 'Kogniti Minds E-Book').replace(/[<>&"']/g, '').slice(0, 56);
+  const safeCat = (category || 'DIGITAL PUBLICATION').replace(/[<>&"']/g, '').slice(0, 32).toUpperCase();
+  const words = safeTitle.split(/\s+/);
+  const lines: string[] = [];
+  let current = '';
+  for (const w of words) {
+    if ((current + ' ' + w).trim().length > 18 && current) {
+      lines.push(current.trim());
+      current = w;
+    } else {
+      current = (current + ' ' + w).trim();
+    }
+  }
+  if (current) lines.push(current.trim());
+  const titleTspans = lines.slice(0, 4).map((ln, idx) => `<tspan x="36" dy="${idx === 0 ? 0 : 28}">${ln}</tspan>`).join('');
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 504" width="360" height="504"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#5B2C48"/><stop offset="60%" stop-color="#3B1A30"/><stop offset="100%" stop-color="#0B2348"/></linearGradient></defs><rect width="360" height="504" rx="16" fill="url(#g)"/><rect x="18" y="18" width="324" height="468" rx="12" fill="none" stroke="rgba(255,255,255,0.22)" stroke-width="1.5"/><rect x="36" y="42" width="168" height="24" rx="12" fill="rgba(255,255,255,0.14)"/><text x="48" y="58" fill="#FDE68A" font-family="Arial,sans-serif" font-size="10" font-weight="bold">KOGNITI MINDS PRESS</text><text x="36" y="102" fill="#CBD5E1" font-family="Arial,sans-serif" font-size="11" font-weight="bold">${safeCat}</text><text x="36" y="156" fill="#FFFFFF" font-family="Arial,sans-serif" font-size="22" font-weight="bold">${titleTspans}</text><rect x="36" y="392" width="84" height="4" rx="2" fill="#F59E0B"/><text x="36" y="432" fill="#F8FAFC" font-family="Arial,sans-serif" font-size="13" font-weight="bold">Verified PDF Edition</text><text x="36" y="454" fill="#94A3B8" font-family="Arial,sans-serif" font-size="11">www.kognitiminds.com</text></svg>`;
+  return `data:image/svg+xml;charset=UTF-8,${encodeURIComponent(svg)}`;
+};
+
+export const resolveEbookCoverUrl = (coverUrl?: string, bookId?: string, title?: string, category?: string): string => {
+  const clean = (coverUrl || '').trim();
+  if (!clean) return getEbookFallbackCoverDataUri(title, category);
+  if (clean.startsWith('data:') || clean.startsWith('http://') || clean.startsWith('https://')) return clean;
+  if (clean.startsWith('/uploads/ebooks_covers/')) {
+    const fileName = clean.split('/').pop()?.split('?')[0] || '';
+    const apiPath = `/api/ebooks.php?action=cover&file=${encodeURIComponent(fileName)}${bookId ? `&bookId=${encodeURIComponent(bookId)}` : ''}`;
+    return getProductionApiUrl(apiPath);
+  }
+  return getProductionApiUrl(clean.startsWith('/') ? clean : `/${clean}`);
+};
+
 export const INDIAN_STATES_GST: Array<{ name: string; code: string }> = [
   { name: 'Andhra Pradesh', code: '37' },
   { name: 'Arunachal Pradesh', code: '12' },

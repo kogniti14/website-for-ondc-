@@ -65,9 +65,10 @@ $STORAGE_DIR = getStorageDir();
 $PRIVATE_PDF_DIR = $STORAGE_DIR . '/ebooks_private';
 $BACKUP_PDF_DIR = $STORAGE_DIR . '/ebooks_backups';
 $INVOICE_PDF_DIR = $STORAGE_DIR . '/ebooks_invoices';
+$COVERS_DIR = $STORAGE_DIR . '/ebooks_covers';
 $LOCK_DIR = $STORAGE_DIR . '/.locks';
 
-foreach ([$PRIVATE_PDF_DIR, $BACKUP_PDF_DIR, $INVOICE_PDF_DIR, $LOCK_DIR] as $d) {
+foreach ([$PRIVATE_PDF_DIR, $BACKUP_PDF_DIR, $INVOICE_PDF_DIR, $COVERS_DIR, $LOCK_DIR] as $d) {
     if (!file_exists($d)) {
         @mkdir($d, 0755, true);
     }
@@ -405,6 +406,30 @@ function getEbookSettings() {
     return is_array($saved) ? array_merge($defaults, $saved) : $defaults;
 }
 
+function resolveBookCoverForClient($book) {
+    global $COVERS_DIR;
+    if (!is_array($book)) return '';
+    $raw = trim((string)($book['coverImageUrl'] ?? ''));
+    if ($raw === '') {
+        $slug = preg_replace('/[^a-zA-Z0-9_-]/', '', (string)($book['slug'] ?? ''));
+        return $slug ? "/api/ebooks.php?action=cover&file=" . rawurlencode($slug . '.svg') . "&bookId=" . rawurlencode((string)($book['id'] ?? '')) : '/api/ebooks.php?action=cover&bookId=' . rawurlencode((string)($book['id'] ?? ''));
+    }
+    if (strpos($raw, '/uploads/ebooks_covers/') !== false) {
+        $fileName = basename(parse_url($raw, PHP_URL_PATH) ?: '');
+        $bid = (string)($book['id'] ?? '');
+        if ($fileName !== '' && file_exists($COVERS_DIR . '/' . $fileName)) {
+            return '/api/ebooks.php?action=cover&file=' . rawurlencode($fileName) . ($bid ? '&bookId=' . rawurlencode($bid) : '');
+        }
+        $pubCandidate = dirname(__DIR__) . '/uploads/ebooks_covers/' . $fileName;
+        if ($fileName !== '' && file_exists($pubCandidate)) {
+            return $raw;
+        }
+        // Fallback through persistent cover handler so missing deploy uploads never 404
+        return '/api/ebooks.php?action=cover&file=' . rawurlencode($fileName) . ($bid ? '&bookId=' . rawurlencode($bid) : '');
+    }
+    return $raw;
+}
+
 function sanitizeBookForPublic($book) {
     if (!is_array($book)) return $book;
     $copy = $book;
@@ -412,6 +437,7 @@ function sanitizeBookForPublic($book) {
     $fileSize = $copy['privateFileMeta']['fileSize'] ?? 0;
     // CRITICAL SECURITY: Never expose private storage paths, internal filenames, or backup paths publicly
     unset($copy['privateFileMeta'], $copy['samplePreviewUrl'], $copy['samplePreviewPages']);
+    $copy['coverImageUrl'] = resolveBookCoverForClient($copy);
     $copy['hasPrivateFile'] = $hasPrivateFile;
     $copy['fileSizeBytes'] = $fileSize;
     return $copy;
@@ -1198,6 +1224,100 @@ if ($method === 'GET' && $action === 'book') {
     jsonResponse(['success' => true, 'book' => $found]);
 }
 
+// B2. PERSISTENT E-BOOK COVER IMAGE SERVER (Resilient across Hostinger deploys & mobile)
+if ($method === 'GET' && $action === 'cover') {
+    $file = basename(trim((string)($_GET['file'] ?? '')));
+    $bookId = trim((string)($_GET['bookId'] ?? $_GET['id'] ?? ''));
+    $publicDir = dirname(__DIR__);
+    $rootDir = dirname($publicDir);
+
+    $serveFile = function($fp) {
+        $ext = strtolower(pathinfo($fp, PATHINFO_EXTENSION));
+        $mimeMap = [
+            'png' => 'image/png',
+            'jpg' => 'image/jpeg',
+            'jpeg' => 'image/jpeg',
+            'webp' => 'image/webp',
+            'svg' => 'image/svg+xml',
+            'gif' => 'image/gif',
+        ];
+        $mime = $mimeMap[$ext] ?? 'application/octet-stream';
+        header('Content-Type: ' . $mime);
+        header('Cache-Control: public, max-age=604800, stale-while-revalidate=86400');
+        header('Content-Length: ' . filesize($fp));
+        readfile($fp);
+        exit;
+    };
+
+    if ($file !== '') {
+        $candidates = [
+            $COVERS_DIR . '/' . $file,
+            $publicDir . '/uploads/ebooks_covers/' . $file,
+            $rootDir . '/uploads/ebooks_covers/' . $file,
+            $rootDir . '/public/uploads/ebooks_covers/' . $file,
+            $rootDir . '/dist/uploads/ebooks_covers/' . $file,
+            $publicDir . '/ebooks/covers/' . $file,
+            $rootDir . '/public/ebooks/covers/' . $file,
+            $rootDir . '/dist/ebooks/covers/' . $file,
+        ];
+        foreach ($candidates as $cand) {
+            if (is_file($cand) && filesize($cand) > 0) {
+                $serveFile($cand);
+            }
+        }
+    }
+
+    // Lookup matching book for slug SVG fallback or branded dynamic SVG cover
+    $books = readCollection('ebooks', false);
+    $matchedBook = null;
+    foreach ($books as $b) {
+        if ($bookId !== '' && (($b['id'] ?? '') === $bookId || ($b['slug'] ?? '') === $bookId)) {
+            $matchedBook = $b;
+            break;
+        }
+        if ($file !== '' && strpos((string)($b['coverImageUrl'] ?? ''), $file) !== false) {
+            $matchedBook = $b;
+            break;
+        }
+    }
+
+    if ($matchedBook && !empty($matchedBook['slug'])) {
+        $slugSvg = preg_replace('/[^a-zA-Z0-9_-]/', '', (string)$matchedBook['slug']) . '.svg';
+        foreach ([
+            $publicDir . '/ebooks/covers/' . $slugSvg,
+            $rootDir . '/public/ebooks/covers/' . $slugSvg,
+            $rootDir . '/dist/ebooks/covers/' . $slugSvg,
+        ] as $svgCand) {
+            if (is_file($svgCand) && filesize($svgCand) > 0) {
+                $serveFile($svgCand);
+            }
+        }
+    }
+
+    // Last-resort branded SVG cover (never returns broken 404 HTML)
+    $coverTitle = htmlspecialchars(substr((string)($matchedBook['title'] ?? 'Kogniti Minds Digital Publication'), 0, 64), ENT_QUOTES, 'UTF-8');
+    $coverCat = htmlspecialchars(substr((string)($matchedBook['categoryName'] ?? 'DIGITAL EDITION'), 0, 38), ENT_QUOTES, 'UTF-8');
+    $coverAuthor = htmlspecialchars(substr((string)($matchedBook['author'] ?? 'Kogniti Minds Press'), 0, 42), ENT_QUOTES, 'UTF-8');
+    $svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 840" width="600" height="840">'
+        . '<defs><linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#5B2C48"/><stop offset="55%" stop-color="#3B1A30"/><stop offset="100%" stop-color="#0B2348"/></linearGradient></defs>'
+        . '<rect width="600" height="840" rx="24" fill="url(#bg)"/>'
+        . '<rect x="34" y="34" width="532" height="772" rx="18" fill="none" stroke="rgba(255,255,255,0.22)" stroke-width="2"/>'
+        . '<rect x="64" y="76" width="260" height="36" rx="18" fill="rgba(255,255,255,0.14)"/>'
+        . '<text x="84" y="100" fill="#FDE68A" font-family="Arial,sans-serif" font-size="14" font-weight="bold">KOGNITI MINDS PRESS</text>'
+        . '<text x="64" y="170" fill="#E2E8F0" font-family="Arial,sans-serif" font-size="17" font-weight="bold">' . $coverCat . '</text>'
+        . '<foreignObject x="64" y="210" width="472" height="340">'
+        . '<div xmlns="http://www.w3.org/1999/xhtml" style="color:#FFFFFF;font-family:Arial,sans-serif;font-size:38px;font-weight:800;line-height:1.25;">' . $coverTitle . '</div>'
+        . '</foreignObject>'
+        . '<rect x="64" y="640" width="140" height="5" rx="2.5" fill="#F59E0B"/>'
+        . '<text x="64" y="700" fill="#F8FAFC" font-family="Arial,sans-serif" font-size="20" font-weight="bold">' . $coverAuthor . '</text>'
+        . '<text x="64" y="740" fill="#CBD5E1" font-family="Arial,sans-serif" font-size="15">Verified PDF Edition • GST Compliant</text>'
+        . '</svg>';
+    header('Content-Type: image/svg+xml; charset=utf-8');
+    header('Cache-Control: public, max-age=3600');
+    echo $svg;
+    exit;
+}
+
 // D. CREATE CHECKOUT ORDER (SERVER-SIDE PRICE & GST CALCULATION + RAZORPAY ORDER)
 if ($method === 'POST' && $action === 'create-order') {
     $ebookId = trim((string)($body['ebookId'] ?? ''));
@@ -1881,6 +2001,7 @@ if ($method === 'GET' && $action === 'admin-overview') {
         $privExists = $stored !== '' && file_exists($PRIVATE_PDF_DIR . '/' . $stored);
         $seedExists = !empty($meta['seedFileName']) && file_exists(__DIR__ . '/seeds/ebooks_files/' . basename($meta['seedFileName']));
         $bkpExists = $backup !== '' && file_exists($BACKUP_PDF_DIR . '/' . $backup);
+        $b['coverImageUrl'] = resolveBookCoverForClient($b);
         $b['storageHealth'] = [
             'hasPrivatePdf' => $privExists || $seedExists,
             'hasBackup' => $bkpExists || $seedExists,
@@ -2108,6 +2229,10 @@ if ($method === 'POST' && $action === 'admin-upload-file') {
     }
 
     $safePubName = $subFolder . '_' . time() . '_' . bin2hex(random_bytes(3)) . '.' . $ext;
+    if ($uploadType === 'cover') {
+        if (!file_exists($COVERS_DIR)) @mkdir($COVERS_DIR, 0755, true);
+        @file_put_contents($COVERS_DIR . '/' . $safePubName, $binary, LOCK_EX);
+    }
     $publicDir = dirname(__DIR__); // /public or /dist
     $rootDir = dirname($publicDir);
     $dirs = [
@@ -2122,7 +2247,9 @@ if ($method === 'POST' && $action === 'admin-upload-file') {
             @file_put_contents($d . '/' . $safePubName, $binary, LOCK_EX);
         }
     }
-    $url = '/uploads/' . $subFolder . '/' . $safePubName;
+    $url = ($uploadType === 'cover')
+        ? ('/api/ebooks.php?action=cover&file=' . rawurlencode($safePubName) . (!empty($body['ebookId']) ? '&bookId=' . rawurlencode((string)$body['ebookId']) : ''))
+        : ('/uploads/' . $subFolder . '/' . $safePubName);
     jsonResponse(['success' => true, 'uploadType' => $uploadType, 'url' => $url]);
 }
 

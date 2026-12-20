@@ -16,7 +16,7 @@ import {
   Sparkles,
 } from 'lucide-react';
 import { Ebook, EbookSettings } from '../../types';
-import { ebookService, calculateEbookTaxPreview } from '../../services/ebookService';
+import { ebookService, calculateEbookTaxPreview, resolveEbookCoverUrl, getEbookFallbackCoverDataUri } from '../../services/ebookService';
 import { useAuth } from '../../context/AuthContext';
 import { EbookCheckoutModal } from '../../components/ebooks/EbookCheckoutModal';
 
@@ -145,11 +145,22 @@ export const EbookDetailPage: React.FC<EbookDetailPageProps> = ({
             {/* Left: Cover & Quick Preview */}
             <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', background: '#FAF5F8', borderRadius: '16px', padding: '2rem', border: '1px solid rgba(91, 44, 72, 0.12)' }}>
               <img
-                src={book.coverImageUrl}
+                src={resolveEbookCoverUrl(book.coverImageUrl, book.id, book.title, book.categoryName)}
                 alt={book.title}
+                loading="eager"
+                onError={(e) => {
+                  const img = e.currentTarget;
+                  if (img.dataset.fallbackApplied === '1') return;
+                  img.dataset.fallbackApplied = '1';
+                  img.src = getEbookFallbackCoverDataUri(book.title, book.categoryName);
+                }}
                 style={{
                   width: '100%',
                   maxWidth: '280px',
+                  aspectRatio: '5 / 7',
+                  height: 'auto',
+                  objectFit: 'cover',
+                  display: 'block',
                   borderRadius: '12px',
                   boxShadow: '0 20px 36px rgba(15, 23, 42, 0.25)',
                 }}

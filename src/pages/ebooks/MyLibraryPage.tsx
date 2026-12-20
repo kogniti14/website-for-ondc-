@@ -14,7 +14,7 @@ import {
   LogIn,
 } from 'lucide-react';
 import { EbookLibraryItem, EbookCustomerOrderEntry, EbookInvoice } from '../../types';
-import { ebookService } from '../../services/ebookService';
+import { ebookService, resolveEbookCoverUrl, getEbookFallbackCoverDataUri } from '../../services/ebookService';
 import { useAuth } from '../../context/AuthContext';
 import { EbookInvoiceModal } from '../../components/ebooks/EbookInvoiceModal';
 import { EbookReaderModal } from '../../components/ebooks/EbookReaderModal';
@@ -188,9 +188,15 @@ export const MyLibraryPage: React.FC<MyLibraryPageProps> = ({
                 }}
               >
                 <img
-                  src={item.ebook.coverImageUrl}
+                  src={resolveEbookCoverUrl(item.ebook.coverImageUrl, item.ebook.id, item.ebook.title, item.ebook.categoryName)}
                   alt={item.ebook.title}
-                  style={{ width: '78px', height: '110px', objectFit: 'cover', borderRadius: '8px', flexShrink: 0, boxShadow: '0 6px 14px rgba(0,0,0,0.15)' }}
+                  onError={(e) => {
+                    const img = e.currentTarget;
+                    if (img.dataset.fallbackApplied === '1') return;
+                    img.dataset.fallbackApplied = '1';
+                    img.src = getEbookFallbackCoverDataUri(item.ebook.title, item.ebook.categoryName);
+                  }}
+                  style={{ width: '78px', height: '110px', objectFit: 'cover', borderRadius: '8px', flexShrink: 0, display: 'block', boxShadow: '0 6px 14px rgba(0,0,0,0.15)' }}
                 />
                 <div style={{ flex: 1, minWidth: 0 }}>
                   <div style={{ fontSize: '0.68rem', fontWeight: 700, color: '#059669', display: 'inline-flex', alignItems: 'center', gap: '0.25rem', marginBottom: '0.25rem' }}>
