@@ -323,25 +323,112 @@ const dispatchResendEmail = async (to, subject, html, replyTo) => {
   }
 };
 
+const normalizeTypos = (text) => {
+  const rules = [
+    [/\b(logni|logn|lgin|loggin|singin|signin)\b/gi, 'login'],
+    [/\b(pasword|paswrd|pswd|passwrd|passwrod|pw)\b/gi, 'password'],
+    [/\b(pymnt|paymnt|pyment|pament|payemt|paiment|paymnet)\b/gi, 'payment'],
+    [/\b(deductd|dedcted|debitedd)\b/gi, 'deducted'],
+    [/\b(invocie|invoce|invoic|invoise)\b/gi, 'invoice'],
+    [/\b(recieve|recive|receve|rcev)\b/gi, 'receive'],
+    [/\b(recieved|recived|receved)\b/gi, 'received'],
+    [/\b(delivry|dlivery|delivary|delevry)\b/gi, 'delivery'],
+    [/\b(ordr|odrer|ordar)\b/gi, 'order'],
+    [/\b(ebuk|e-buk)\b/gi, 'ebook'],
+    [/\b(trackng|traking)\b/gi, 'tracking'],
+    [/\b(shpping|shiping)\b/gi, 'shipping'],
+    [/\b(refnd|refud)\b/gi, 'refund'],
+    [/\b(acount|accnt|accout)\b/gi, 'account'],
+    [/\b(nhi|nah|nai)\b/gi, 'nahi'],
+    [/\b(gya)\b/gi, 'gaya'],
+    [/\b(rha)\b/gi, 'raha'],
+    [/\b(kese|kaisa)\b/gi, 'kaise'],
+    [/\b(krna)\b/gi, 'karna'],
+    [/\b(kro|krdo)\b/gi, 'karo'],
+    [/\b(btao)\b/gi, 'batao'],
+    [/\b(chahie)\b/gi, 'chahiye'],
+    [/\b(smj|samaj|samjh)\b/gi, 'samajh'],
+    [/\b(waaps|wapas)\b/gi, 'waapas'],
+    [/\b(btaiye|btaye)\b/gi, 'bataiye'],
+    [/\b(nt\s+workng|nt\s+working|not\s+workng)\b/gi, 'not working'],
+    [/\bcut\s+gaya\b/gi, 'kat gaya'],
+    [/\bho\s+raha\s+h\b/gi, 'ho raha hai'],
+    [/\baa\s+raha\s+h\b/gi, 'aa raha hai'],
+  ];
+  let out = String(text || '');
+  for (const [re, rep] of rules) out = out.replace(re, rep);
+  return out;
+};
+
 const detectLanguage = (text, preferred = 'auto') => {
   if (['en', 'hi', 'hinglish'].includes(preferred)) return preferred;
   const raw = String(text || '');
+  const norm = normalizeTypos(raw);
   if (/[\u0900-\u097F]/.test(raw)) return 'hi';
-  const matches = raw.match(/\b(mera|meri|mere|kaha|kahan|paisa|paise|kat|gaya|gaye|nahi|nhi|chahiye|karo|kaise|kab|aaya|aayega|bhejo|batao|kitna|kitne|bhai|yaar|dikhao|galat|waapas|baat|khrab|samasya|madad|khata|abhi|hua|hoga|hain|hai|bhi|ho|kya|kyun|liye|kardo|karwa)\b/gi);
+  if (/\b(kat gaya|nahi ho raha|nahi aa raha|samajh nahi|dono par|kaise karu|paise kat|show nahi ho raha)\b/i.test(norm)) {
+    return 'hinglish';
+  }
+  const matches = norm.match(/\b(mera|meri|mere|kaha|kahan|paisa|paise|kat|gaya|gaye|nahi|chahiye|karo|karna|kaise|kab|aaya|aayega|bhejo|batao|bataiye|kitna|kitne|bhai|yaar|dikhao|galat|waapas|baat|khrab|samasya|madad|khata|abhi|hua|hoga|hain|hai|bhi|ho|kya|kyun|liye|kardo|karwa|raha|rahe|humara|humein|aap|aapka|samajh|dono|pehle|dikkat|pareshani)\b/gi);
   if (matches && matches.length >= 2) return 'hinglish';
   return 'en';
 };
 
 const detectSentiment = (text) => {
   const raw = String(text || '');
-  const q = raw.toLowerCase();
+  const q = normalizeTypos(raw).toLowerCase();
   const letters = (raw.match(/[A-Za-z]/g) || []).length;
   const upper = (raw.match(/[A-Z]/g) || []).length;
   const isShouting = letters >= 12 && upper / Math.max(1, letters) > 0.6;
-  if (isShouting || /(scam|fraud|cheat|worst|lut|bakwas|legal|consumer court|immediately|right now|still waiting|pathetic|useless)/i.test(q)) return 'urgent_angry';
-  if (/(charged twice|deducted|kat gaya|failed|nahi ho raha|pareshan|issue again|problem|error|broken|stuck|not working)/i.test(q)) return 'frustrated';
+  if (isShouting || /(scam|fraud|cheat|worst|lut|bakwas|legal|consumer court|immediately|right now|still waiting|pathetic|useless|fed up|disgusting|dhokha)/i.test(q)) return 'urgent_angry';
+  if (/(charged twice|deducted|kat gaya|failed|nahi ho raha|pareshan|issue again|problem|error|broken|stuck|not working|frustrat|annoy|irritat|dikkat)/i.test(q)) return 'frustrated';
+  if (/(confused|don't understand|dont understand|not sure how|samajh nahi|kaise karu|guide me|what should i do|step by step)/i.test(q)) return 'confused';
   if (/(where|kaha|delay|late|kab|help|please|check|status)/i.test(q)) return 'concerned';
   return 'calm';
+};
+
+const detectAlreadyTried = (normLower) =>
+  /(already tried|tried that|tried these|tried everything|did that already|done all that|cleared cache|cleared cookies|checked spam|checked junk|still not working|still stuck|abhi bhi nahi|pehle hi try|sab kar liya|kar chuka|check kar chuka|already checked)/i.test(
+    String(normLower || '')
+  );
+
+const buildEmpathyIntro = (sentiment, lang, alreadyTried = false) => {
+  const hi = lang === 'hinglish' || lang === 'hi';
+  if (alreadyTried) {
+    return hi
+      ? 'Samajh gaya, aap yeh steps pehle hi try kar chuke hain — main unhe repeat nahi karoonga. Seedha agla possible cause aur solution check karte hain.'
+      : 'I understand that you have already tried those steps. Let us avoid repeating them and look into the next possible cause right away.';
+  }
+  if (sentiment === 'frustrated') {
+    return hi
+      ? 'Main samajhta hoon yeh kaafi pareshani wali sthiti hai. Main dhyan se poori detail check karke aapko sahi solution deta hoon.'
+      : 'I understand how frustrating this situation can be. Let me carefully look into the issue and help you find the right solution.';
+  }
+  if (sentiment === 'confused') {
+    return hi
+      ? 'Koi baat nahi, main aapko bilkul aasan aur step-by-step tarike se guide karta hoon.'
+      : 'No problem at all. I will guide you through the process clearly, step by step.';
+  }
+  return '';
+};
+
+const detectSecondaryTopics = (normLower, primaryCat) => {
+  const topics = [];
+  if (primaryCat !== 'Invoice & GST Queries' && /\b(gst|gstin|invoice|tax invoice|bill)\b/i.test(normLower)) {
+    topics.push('Invoice & GST Queries');
+  }
+  if (primaryCat !== 'Website Technical Issues' && /\b(ebook|e-book|pdf download|library|read online)\b/i.test(normLower)) {
+    topics.push('Website Technical Issues');
+  }
+  if (primaryCat !== 'Delivery & Shipping Issues' && primaryCat !== 'Order Status' && /\b(delivery|tracking|track order|shipment|awb|kab aayega|order status|order show)\b/i.test(normLower)) {
+    topics.push('Delivery & Shipping Issues');
+  }
+  if (primaryCat !== 'Account & Login Issues' && /\b(otp|login|password)\b/i.test(normLower)) {
+    topics.push('Account & Login Issues');
+  }
+  if (primaryCat !== 'Product Information' && /\b(agroprint|notebook|stationery|copier paper|price|bulk quote|gsm)\b/i.test(normLower)) {
+    topics.push('Product Information');
+  }
+  return topics.slice(0, 2);
 };
 
 const validateGstinInfo = (gstin) => {
@@ -923,11 +1010,38 @@ const runDiagnostics = async (userText, conv, contextUser, req, preferredLang = 
   const tStart = Date.now();
   const settings = getSettings(false);
   const kbDocs = seedKbIfNeeded();
-  const q = String(userText || '').toLowerCase();
-  const lang = detectLanguage(userText, preferredLang);
-  const sentiment = detectSentiment(userText);
+  const normText = normalizeTypos(userText);
+  const q = String(normText || '').toLowerCase();
+  let lang = detectLanguage(normText, preferredLang);
+  if (lang === 'en' && ['hinglish', 'hi'].includes(conv.detectedLanguage) && q.trim().split(/\s+/).length <= 3 && /\b(otp|neither|both|email|mobile|password|yes|no|dono)\b/i.test(q)) {
+    lang = conv.detectedLanguage;
+  }
+  const sentiment = detectSentiment(normText);
+  const alreadyTried = detectAlreadyTried(q);
   conv.detectedLanguage = lang;
   conv.sentiment = sentiment;
+
+  const mem = conv.contextMemory && typeof conv.contextMemory === 'object'
+    ? {
+        activeTopic: '',
+        originalIssue: '',
+        awaitingClarification: '',
+        loginSubType: '',
+        otpChannelsFailed: [],
+        triedSteps: [],
+        ...conv.contextMemory,
+      }
+    : {
+        activeTopic: '',
+        originalIssue: '',
+        awaitingClarification: '',
+        loginSubType: '',
+        otpChannelsFailed: [],
+        triedSteps: [],
+      };
+  if (!mem.originalIssue && String(userText || '').trim().length >= 8) {
+    mem.originalIssue = String(userText).trim().slice(0, 240);
+  }
 
   const custEmail = String(contextUser?.email || conv.customerEmail || '').trim();
   const custId = String(contextUser?.id || conv.customerId || '').trim();
@@ -953,14 +1067,50 @@ const runDiagnostics = async (userText, conv, contextUser, req, preferredLang = 
   const qtyM = userText.match(/\b(\d{1,5})\s*(?:reams?|packs?|units?|pcs|pieces|notebooks?|boxes?|cartons?)\b/i);
   if (qtyM) entities.quantity = Math.max(1, Number(qtyM[1]));
 
-  const [issueCat, issueSub, dept] = classifyDept(userText, custRole);
+  let [issueCat, issueSub, dept] = classifyDept(normText, custRole);
+  let contextCarryMode = '';
+
+  if (mem.awaitingClarification === 'login_type' && /\b(otp|code|verification|password|pass|reset|forgot|bhul|error)\b/i.test(q)) {
+    issueCat = 'Account & Login Issues';
+    dept = 'Account & Registration Support';
+    if (/\b(otp|code|verification)\b/i.test(q)) {
+      mem.loginSubType = 'otp';
+      issueSub = 'Registration & OTP Delivery';
+      contextCarryMode = /\b(email|mail|mobile|phone|sms|both|neither|dono)\b/i.test(q) ? 'otp_diagnostics' : 'ask_otp_channel';
+    } else {
+      mem.loginSubType = 'password';
+      issueSub = 'Account Login & Access';
+      mem.awaitingClarification = '';
+    }
+  } else if ((mem.awaitingClarification === 'otp_channel' || mem.loginSubType === 'otp') && /\b(neither|both|none|dono|kisi|email|mail|mobile|phone|sms|not receiving|nahi aa raha)\b/i.test(q)) {
+    issueCat = 'Account & Login Issues';
+    issueSub = 'Registration & OTP Delivery';
+    dept = 'Account & Registration Support';
+    if (/\b(neither|both|none|dono|kisi)\b/i.test(q)) {
+      mem.otpChannelsFailed = ['email', 'mobile'];
+    } else {
+      const ch = [];
+      if (/\b(email|mail)\b/i.test(q)) ch.push('email');
+      if (/\b(mobile|phone|sms)\b/i.test(q)) ch.push('mobile');
+      mem.otpChannelsFailed = ch.length ? ch : ['email'];
+    }
+    mem.awaitingClarification = '';
+    contextCarryMode = 'otp_diagnostics';
+  } else if (alreadyTried && mem.activeTopic && issueCat === 'Other Issues') {
+    issueCat = mem.activeTopic;
+  } else if (issueCat === 'Other Issues' && mem.activeTopic && (entities.orderId || entities.transactionId || entities.email)) {
+    issueCat = mem.activeTopic;
+  }
+
+  if (issueCat !== 'Other Issues') mem.activeTopic = issueCat;
+
   if (!conv.issueCategory || conv.issueCategory === 'Other Issues' || issueCat !== 'Other Issues') {
     conv.issueCategory = issueCat;
     conv.issueSubcategory = issueSub;
     conv.department = dept;
   }
 
-  const criticalFlags = detectCritical(userText, custEmail, settings);
+  const criticalFlags = detectCritical(normText, custEmail, settings);
   if (criticalFlags.length) {
     conv.criticalFlags = [...new Set([...(conv.criticalFlags || []), ...criticalFlags])];
     conv.priority = 'critical';
@@ -976,14 +1126,18 @@ const runDiagnostics = async (userText, conv, contextUser, req, preferredLang = 
   let askSatisfaction = false;
   let autoTicket = null;
   let confidenceScore = 88;
+  let vagueLogin = false;
   const lookupEmail = custEmail || entities.email || '';
 
   if (sentiment === 'urgent_angry') {
     replyLines.push(
       lang === 'hinglish' || lang === 'hi'
-        ? 'Main aapki pareshani samajhta hoon aur isko **Top Priority** par verify kar raha hoon.'
-        : 'I completely understand your urgency and am checking this on **priority** for you.'
+        ? 'Main aapki pareshani aur urgency samajhta hoon — isko **Top Priority** par turant verify kar raha hoon.'
+        : 'I understand the importance and urgency of this issue. Let me prioritize the investigation right away.'
     );
+  } else {
+    const empIntro = buildEmpathyIntro(sentiment, lang, alreadyTried);
+    if (empIntro) replyLines.push(empIntro);
   }
 
   if (entities.gstin) {
@@ -1155,7 +1309,21 @@ const runDiagnostics = async (userText, conv, contextUser, req, preferredLang = 
     askSatisfaction = true;
     confidenceScore = 92;
     quickReplies = ['Yes, My Issue Is Resolved.', 'No, I Still Need Help.'];
-  } else if (issueCat === 'Account & Login Issues' && /\b(otp|verification code|resend|code not coming)\b|ओटीपी/i.test(q)) {
+  } else if (contextCarryMode === 'ask_otp_channel') {
+    mem.awaitingClarification = 'otp_channel';
+    mem.loginSubType = 'otp';
+    steps.push('Clarified login problem as OTP delivery and asked affected channel.');
+    actions.push({ tool: 'contextual_memory', status: 'verified', summary: 'Identified OTP login issue; clarifying channel' });
+    replyLines.push(
+      lang === 'hinglish' || lang === 'hi'
+        ? 'Samajh gaya — aapko login karte samay **OTP** mein dikkat aa rahi hai. Kya aapko OTP **registered email** par nahi aa raha, **mobile number** par, ya **dono par nahi**?'
+        : 'Got it — you are facing an **OTP issue** while trying to log in. Are you expecting the OTP on your **registered email**, your **mobile number**, or **both**?'
+    );
+    quickReplies = ['Email only', 'Mobile number only', 'Neither'];
+    confidenceScore = 90;
+  } else if (contextCarryMode === 'otp_diagnostics' || (issueCat === 'Account & Login Issues' && /\b(otp|verification code|resend|code not coming)\b|ओटीपी/i.test(q))) {
+    mem.loginSubType = 'otp';
+    mem.awaitingClarification = '';
     const resendKey = resolveVaultKey('RESEND_API_KEY');
     steps.push('Checked server transactional email & OTP delivery configuration.');
     actions.push({
@@ -1163,17 +1331,43 @@ const runDiagnostics = async (userText, conv, contextUser, req, preferredLang = 
       status: resendKey ? 'verified' : 'warning',
       summary: resendKey ? 'Resend email OTP service active' : 'RESEND_API_KEY not configured on server',
     });
+    const channelsFailed = Array.isArray(mem.otpChannelsFailed) ? mem.otpChannelsFailed : [];
+    const channelAck =
+      channelsFailed.length >= 2
+        ? lang === 'hinglish' || lang === 'hi'
+          ? 'Samajh gaya — aapko login issue mein **email aur mobile dono par OTP nahi aa raha**. '
+          : 'Understood — you are not receiving the OTP on **either your registered email or mobile number** for your login issue. '
+        : channelsFailed.includes('email')
+        ? lang === 'hinglish' || lang === 'hi'
+          ? 'Samajh gaya — **email** par OTP nahi aa raha. '
+          : 'Understood — the OTP is not arriving on your **email**. '
+        : channelsFailed.includes('mobile')
+        ? lang === 'hinglish' || lang === 'hi'
+          ? 'Samajh gaya — **mobile number** par OTP nahi aa raha. '
+          : 'Understood — the OTP is not arriving on your **mobile number**. '
+        : '';
     if (!resendKey) {
       autoTicket = await createOrUpdateTicket(conv, 'OTP email provider missing configuration', true);
       actions.push({ tool: 'auto_ticket', status: 'ticket_created', summary: `Created ${autoTicket.ticketNumber}` });
-      replyLines.push(`Backend email provider is not configured on this server.\n\nYour issue requires additional assistance from our support team. We have automatically created a support ticket for you.\n**Your Ticket ID: ${autoTicket.ticketNumber}**`);
+      replyLines.push(`${channelAck}Backend email provider is not configured on this server. Meanwhile, you can sign in immediately using **Continue with Google** (no OTP needed).\n\nYour issue requires additional assistance from our support team. We have automatically created a support ticket for you.\n**Your Ticket ID: ${autoTicket.ticketNumber}**`);
       confidenceScore = 95;
     } else {
-      replyLines.push(
-        lang === 'hinglish' || lang === 'hi'
-          ? 'Email OTP service **operational** hai. **Resend OTP** se pehle 10 second wait karein aur **Spam / Promotions** folder check karein.'
-          : 'Transactional Email OTP service is **operational**. Please wait 10 seconds before clicking Resend OTP, check Spam/Promotions for `support@kognitiminds.com`, or sign in with Google.'
-      );
+      const tried = Array.isArray(mem.triedSteps) ? mem.triedSteps : [];
+      if (alreadyTried || tried.includes('otp_basic_steps')) {
+        mem.triedSteps = [...new Set([...tried, 'otp_alt_steps'])];
+        replyLines.push(
+          lang === 'hinglish' || lang === 'hi'
+            ? `${channelAck}Email OTP service backend par active hai. Kyunki aap basic steps try kar chuke hain:\n1. Direct **Continue with Google** try karein.\n2. Incognito window mein VPN/ad-blocker band karke try karein, ya **No, I Still Need Help.** click karein.`
+            : `${channelAck}Our backend Email OTP service is operational right now. Since you have already tried basic checks:\n1. Click **Continue with Google** on Sign In (no OTP needed).\n2. Try an **Incognito / Private** window with VPN/ad-blockers disabled, or click **No, I Still Need Help.** for instant manual verification.`
+        );
+      } else {
+        mem.triedSteps = [...new Set([...tried, 'otp_basic_steps'])];
+        replyLines.push(
+          lang === 'hinglish' || lang === 'hi'
+            ? `${channelAck}Email OTP service **operational** hai. **Resend OTP** se pehle 10 second wait karein aur **Spam / Promotions** folder check karein.`
+            : `${channelAck}Transactional Email OTP service is **operational**. Please wait 10 seconds before clicking Resend OTP, check Spam/Promotions for \`support@kognitiminds.com\`, or sign in with Google.`
+        );
+      }
       askSatisfaction = true;
       confidenceScore = 93;
       quickReplies = ['Yes, My Issue Is Resolved.', 'No, I Still Need Help.'];
@@ -1182,14 +1376,15 @@ const runDiagnostics = async (userText, conv, contextUser, req, preferredLang = 
     const txnId = entities.transactionId || conv.detectedTransactionId || '';
     const ordId = entities.orderId || conv.detectedOrderId || '';
     if (!txnId && !ordId && !criticalFlags.length) {
+      mem.awaitingClarification = 'payment_ref';
       steps.push('Requested payment reference for server-side verification.');
       replyLines.push(
         lang === 'hinglish' || lang === 'hi'
-          ? 'Kripya apna **Razorpay Payment ID** (`pay_...`) ya **Order ID** share karein taaki main payment verify kar sakoon.'
-          : 'Please share your **Razorpay Payment ID** (`pay_...`) or **Order ID** so I can verify it securely on our backend.'
+          ? 'Samajh gaya. Aapka payment deduct ho gaya hai, lekin order confirm ya show nahi ho raha. Main is issue ko check karne mein aapki poori help karta hoon.\n\nKripya apna **Order ID** ya **Razorpay Payment Reference (`pay_...`)** share karein?'
+          : 'I understand your payment was deducted without showing a confirmed order. Let me verify this against our Razorpay ledger and database right away.\n\nCould you share your **Order ID** or **Razorpay Payment Reference** (`pay_...`)?'
       );
       quickReplies = ['Speak with a human support executive'];
-      confidenceScore = 82;
+      confidenceScore = 85;
     } else {
       steps.push(`Queried payment ledger and orders database for ${txnId || ordId || 'critical payment alert'}`);
       let matchedOrder = null;
@@ -1233,12 +1428,42 @@ const runDiagnostics = async (userText, conv, contextUser, req, preferredLang = 
       actions.push({ tool: 'account_status_lookup', status: 'verified', summary: 'Active B2C account verified' });
       replyLines.push(`Your B2C account (\`${lookupEmail}\`) is **active**. Use **Forgot Password** for an Email OTP reset or **Continue with Google**.`);
     } else {
-      actions.push({ tool: 'account_status_lookup', status: 'info', summary: 'Login guidance provided' });
-      replyLines.push('Please try resetting your password via Email OTP on the Sign In screen, or sign in via Google.');
+      vagueLogin = !lookupEmail && !/\b(password|forgot|reset|google|b2b|approval|blocked|otp)\b/i.test(q) && !mem.loginSubType && !alreadyTried;
+      if (vagueLogin) {
+        mem.awaitingClarification = 'login_type';
+        actions.push({ tool: 'contextual_memory', status: 'info', summary: 'Asked clarifying question to pinpoint OTP vs Password login issue' });
+        replyLines.push(
+          lang === 'hinglish' || lang === 'hi'
+            ? 'Main aapke account login mein turant madad karta hoon. Yeh jaldi check karne ke liye batayein: kya aapko **OTP issue** aa raha hai, **password issue** hai, ya koi error dikh raha hai?'
+            : "I'd be glad to help you get back into your account. To pinpoint this quickly — are you facing an **OTP issue** or a **password issue**? (You can also share your registered email so I can check your account status.)"
+        );
+        quickReplies = ['OTP issue', 'Password issue'];
+        askSatisfaction = false;
+        confidenceScore = 88;
+      } else {
+        const tried = Array.isArray(mem.triedSteps) ? mem.triedSteps : [];
+        actions.push({ tool: 'account_status_lookup', status: 'info', summary: 'Login guidance provided' });
+        if (alreadyTried || tried.includes('login_basic_steps')) {
+          mem.triedSteps = [...new Set([...tried, 'login_alt_steps'])];
+          replyLines.push(
+            lang === 'hinglish' || lang === 'hi'
+              ? 'Kyunki aap basic login aur reset steps try kar chuke hain, apna **registered email** share karein taaki main account status check kar sakoon ya **Continue with Google** try karein.'
+              : 'Since you have already tried standard login steps, please share your **registered email** so I can check your backend account status, or try **Continue with Google**.'
+          );
+        } else {
+          mem.triedSteps = [...new Set([...tried, 'login_basic_steps'])];
+          replyLines.push('Please try resetting your password via Email OTP on the Sign In screen, or sign in via Google.');
+        }
+        askSatisfaction = true;
+        confidenceScore = 94;
+        quickReplies = ['Yes, My Issue Is Resolved.', 'No, I Still Need Help.'];
+      }
     }
-    askSatisfaction = true;
-    confidenceScore = 94;
-    quickReplies = ['Yes, My Issue Is Resolved.', 'No, I Still Need Help.'];
+    if (!vagueLogin && !askSatisfaction) {
+      askSatisfaction = true;
+      confidenceScore = 94;
+      quickReplies = ['Yes, My Issue Is Resolved.', 'No, I Still Need Help.'];
+    }
   } else if (issueCat === 'Delivery & Shipping Issues' || issueCat === 'Order Status') {
     const ordId = entities.orderId || conv.detectedOrderId || '';
     if (!ordId && !lookupEmail) {
@@ -1399,6 +1624,52 @@ const runDiagnostics = async (userText, conv, contextUser, req, preferredLang = 
     }
   }
 
+  const secondaryTopics = detectSecondaryTopics(q, issueCat);
+  if (secondaryTopics.length > 0 && !autoTicket && !vagueLogin) {
+    const secNotes = [];
+    const hi = lang === 'hinglish' || lang === 'hi';
+    for (const sec of secondaryTopics) {
+      if (sec === 'Invoice & GST Queries') {
+        secNotes.push(
+          hi
+            ? '• **GST Tax Invoice:** Paid orders ka verified PDF Tax Invoice aapke **My Orders / My Library** aur registered email par bheja jata hai.'
+            : '• **GST Tax Invoice:** Download your verified GST Tax Invoice anytime from **My Orders** (or **My Library** for E-Books), or ask me to *"resend my GST invoice"* once signed in.'
+        );
+      } else if (sec === 'Website Technical Issues') {
+        secNotes.push(
+          hi
+            ? '• **E-Books & Downloads:** Khareedi gayi E-Books **My Library** (`/library`) mein **Read Online** aur protected **Download PDF** ke liye ready rehti hain.'
+            : '• **E-Book Access:** Purchased E-Books appear under **My Account -> My Library** (`/library`) for both online reading and secure expiring PDF downloads.'
+        );
+      } else if (sec === 'Delivery & Shipping Issues') {
+        secNotes.push(
+          hi
+            ? '• **Order / Shipment Tracking:** Live Shipmozo tracking dekhne ke liye bas apna **Order ID** (`KM-...`) share karein ya **Track Order** page use karein.'
+            : '• **Shipment Tracking:** Share your **Order ID** (`KM-...`) here or open **Track Order** for live Shipmozo courier updates.'
+        );
+      } else if (sec === 'Account & Login Issues') {
+        secNotes.push(
+          hi
+            ? '• **Login / OTP Help:** Agar login ya OTP mein koi dikkat aa rahi ho, toh **Continue with Google** try karein ya batayein OTP email par ruk raha hai ya mobile par.'
+            : '• **Account / Login:** Use **Continue with Google** for instant access or let me know whether OTP is failing on email or mobile.'
+        );
+      } else if (sec === 'Product Information') {
+        secNotes.push(
+          hi
+            ? '• **Product Pricing / Bulk Quote:** Kisi bhi product ka naam aur quantity (jaise `50 reams AgroPrint`) likhein — main live B2B slab + GST quote turant calculate kar doonga.'
+            : '• **Product Pricing & Bulk Quote:** Ask for any product name and quantity (e.g., `50 reams AgroPrint`) for a live wholesale + GST quote.'
+        );
+      }
+    }
+    if (secNotes.length > 0) {
+      actions.push({ tool: 'multi_issue_resolution', status: 'verified', summary: `Addressed secondary question(s): ${secondaryTopics.join(', ')}` });
+      replyLines.push(`${hi ? '**Aapke message ka doosra point bhi address kiya gaya hai:**' : '**Also addressing your additional question:**'}\n${secNotes.join('\n')}`);
+      askSatisfaction = true;
+      if (!quickReplies.length) quickReplies = ['Yes, My Issue Is Resolved.', 'No, I Still Need Help.'];
+    }
+  }
+
+  conv.contextMemory = mem;
   conv.troubleshootingSteps = [...new Set(steps)];
   conv.aiSuggestedResolution = conv.troubleshootingSteps.slice(-3).join(' | ');
   if (askSatisfaction) conv.resolutionState = 'awaiting_confirmation';

@@ -528,16 +528,56 @@ function aiDispatchResendEmail($toEmail, $subject, $htmlBody, $replyTo = '') {
     return ['sent' => false, 'error' => $j['message'] ?? ($j['error'] ?? ('HTTP ' . $code))];
 }
 
+function aiNormalizeTypos($text) {
+    $raw = (string)$text;
+    $replacements = [
+        '/\b(logni|logn|lgin|loggin|singin|signin)\b/i' => 'login',
+        '/\b(pasword|paswrd|pswd|passwrd|passwrod|pw)\b/i' => 'password',
+        '/\b(pymnt|paymnt|pyment|pament|payemt|paiment|paymnet)\b/i' => 'payment',
+        '/\b(deductd|dedcted|debitedd)\b/i' => 'deducted',
+        '/\b(invocie|invoce|invoic|invoise)\b/i' => 'invoice',
+        '/\b(recieve|recive|receve|rcev)\b/i' => 'receive',
+        '/\b(recieved|recived|receved)\b/i' => 'received',
+        '/\b(delivry|dlivery|delivary|delevry)\b/i' => 'delivery',
+        '/\b(ordr|odrer|ordar)\b/i' => 'order',
+        '/\b(ebuk|e-buk)\b/i' => 'ebook',
+        '/\b(trackng|traking)\b/i' => 'tracking',
+        '/\b(shpping|shiping)\b/i' => 'shipping',
+        '/\b(refnd|refud)\b/i' => 'refund',
+        '/\b(acount|accnt|accout)\b/i' => 'account',
+        '/\b(nhi|nah|nai)\b/i' => 'nahi',
+        '/\b(gya)\b/i' => 'gaya',
+        '/\b(rha)\b/i' => 'raha',
+        '/\b(kese|kaisa)\b/i' => 'kaise',
+        '/\b(krna)\b/i' => 'karna',
+        '/\b(kro|krdo)\b/i' => 'karo',
+        '/\b(btao)\b/i' => 'batao',
+        '/\b(chahie)\b/i' => 'chahiye',
+        '/\b(smj|samaj|samjh)\b/i' => 'samajh',
+        '/\b(waaps|wapas)\b/i' => 'waapas',
+        '/\b(btaiye|btaye)\b/i' => 'bataiye',
+        '/\b(nt\s+workng|nt\s+working|not\s+workng)\b/i' => 'not working',
+        '/\bcut\s+gaya\b/i' => 'kat gaya',
+        '/\bho\s+raha\s+h\b/i' => 'ho raha hai',
+        '/\baa\s+raha\s+h\b/i' => 'aa raha hai',
+    ];
+    return preg_replace(array_keys($replacements), array_values($replacements), $raw);
+}
+
 function aiDetectLanguage($text, $preferred = 'auto') {
     if (in_array($preferred, ['en', 'hi', 'hinglish'], true)) {
         return $preferred;
     }
     $raw = (string)$text;
+    $norm = aiNormalizeTypos($raw);
     if (preg_match('/[\x{0900}-\x{097F}]/u', $raw)) {
         return 'hi';
     }
-    $hinglishWords = '/\b(mera|meri|mere|kaha|kahan|paisa|paise|kat|gaya|gaye|nahi|nhi|chahiye|karo|kaise|kab|aaya|aayega|bhejo|batao|kitna|kitne|bhai|yaar|dikhao|galat|waapas|baat|khrab|samasya|madad|khata|abhi|hua|hoga|hain|hai|bhi|ho|kya|kyun|liye|kardo|karwa)\b/i';
-    if (preg_match_all($hinglishWords, $raw) >= 2) {
+    if (preg_match('/\b(kat gaya|nahi ho raha|nahi aa raha|samajh nahi|dono par|kaise karu|paise kat|show nahi ho raha)\b/i', $norm)) {
+        return 'hinglish';
+    }
+    $hinglishWords = '/\b(mera|meri|mere|kaha|kahan|paisa|paise|kat|gaya|gaye|nahi|chahiye|karo|karna|kaise|kab|aaya|aayega|bhejo|batao|bataiye|kitna|kitne|bhai|yaar|dikhao|galat|waapas|baat|khrab|samasya|madad|khata|abhi|hua|hoga|hain|hai|bhi|ho|kya|kyun|liye|kardo|karwa|raha|rahe|humara|humein|aap|aapka|samajh|dono|pehle|dikkat|pareshani)\b/i';
+    if (preg_match_all($hinglishWords, $norm) >= 2) {
         return 'hinglish';
     }
     return 'en';
@@ -545,20 +585,67 @@ function aiDetectLanguage($text, $preferred = 'auto') {
 
 function aiDetectSentiment($text) {
     $raw = (string)$text;
-    $q = strtolower($raw);
+    $q = strtolower(aiNormalizeTypos($raw));
     $upperLetters = preg_match_all('/[A-Z]/', $raw);
     $totalLetters = preg_match_all('/[A-Za-z]/', $raw);
     $isShouting = ($totalLetters >= 12 && ($upperLetters / max(1, $totalLetters)) > 0.6);
-    if ($isShouting || preg_match('/(scam|fraud|cheat|worst|lut|bakwas|legal|consumer court|immediately|right now|still waiting|pathetic|useless)/i', $q)) {
+    if ($isShouting || preg_match('/(scam|fraud|cheat|worst|lut|bakwas|legal|consumer court|immediately|right now|still waiting|pathetic|useless|fed up|disgusting|dhokha)/i', $q)) {
         return 'urgent_angry';
     }
-    if (preg_match('/(charged twice|deducted|kat gaya|failed|nahi ho raha|pareshan|issue again|problem|error|broken|stuck|not working)/i', $q)) {
+    if (preg_match('/(charged twice|deducted|kat gaya|failed|nahi ho raha|pareshan|issue again|problem|error|broken|stuck|not working|frustrat|annoy|irritat|dikkat)/i', $q)) {
         return 'frustrated';
+    }
+    if (preg_match('/(confused|don\'t understand|dont understand|not sure how|samajh nahi|kaise karu|guide me|what should i do|step by step)/i', $q)) {
+        return 'confused';
     }
     if (preg_match('/(where|kaha|delay|late|kab|help|please|check|status)/i', $q)) {
         return 'concerned';
     }
     return 'calm';
+}
+
+function aiDetectAlreadyTried($normLower) {
+    return (bool)preg_match('/(already tried|tried that|tried these|tried everything|did that already|done all that|cleared cache|cleared cookies|checked spam|checked junk|still not working|still stuck|abhi bhi nahi|pehle hi try|sab kar liya|kar chuka|check kar chuka|already checked)/i', (string)$normLower);
+}
+
+function aiBuildEmpathyIntro($sentiment, $lang, $alreadyTried = false) {
+    $hi = ($lang === 'hinglish' || $lang === 'hi');
+    if ($alreadyTried) {
+        return $hi
+            ? "Samajh gaya, aap yeh steps pehle hi try kar chuke hain — main unhe repeat nahi karoonga. Seedha agla possible cause aur solution check karte hain."
+            : "I understand that you have already tried those steps. Let us avoid repeating them and look into the next possible cause right away.";
+    }
+    if ($sentiment === 'frustrated') {
+        return $hi
+            ? "Main samajhta hoon yeh kaafi pareshani wali sthiti hai. Main dhyan se poori detail check karke aapko sahi solution deta hoon."
+            : "I understand how frustrating this situation can be. Let me carefully look into the issue and help you find the right solution.";
+    }
+    if ($sentiment === 'confused') {
+        return $hi
+            ? "Koi baat nahi, main aapko bilkul aasan aur step-by-step tarike se guide karta hoon."
+            : "No problem at all. I will guide you through the process clearly, step by step.";
+    }
+    return '';
+}
+
+function aiDetectSecondaryTopics($normLower, $primaryCat) {
+    $topics = [];
+    if ($primaryCat !== 'Invoice & GST Queries' && preg_match('/\b(gst|gstin|invoice|tax invoice|bill)\b/i', $normLower)) {
+        $topics[] = 'Invoice & GST Queries';
+    }
+    if ($primaryCat !== 'Website Technical Issues' && preg_match('/\b(ebook|e-book|pdf download|library|read online)\b/i', $normLower)) {
+        $topics[] = 'Website Technical Issues';
+    }
+    if ($primaryCat !== 'Delivery & Shipping Issues' && $primaryCat !== 'Order Status' && preg_match('/\b(delivery|tracking|track order|shipment|awb|kab aayega|order status|order show)\b/i', $normLower)) {
+        $topics[] = 'Delivery & Shipping Issues';
+    }
+    if ($primaryCat !== 'Account & Login Issues' && preg_match('/\b(otp|login|password)\b/i', $normLower)) {
+        $topics[] = 'Account & Login Issues';
+    }
+    if ($primaryCat !== 'Product Information' && preg_match('/\b(agroprint|notebook|stationery|copier paper|price|bulk quote|gsm)\b/i', $normLower)) {
+        $topics[] = 'Product Information';
+    }
+    return array_slice($topics, 0, 2);
 }
 
 function aiValidateGstinInfo($gstin) {
@@ -979,11 +1066,29 @@ function aiRunBackendDiagnosticsAndBuildReply($userText, &$conv, $contextUser, $
     $tStart = microtime(true);
     $settings = aiGetSettings(false);
     $kbDocs = aiSeedKnowledgeBaseIfNeeded();
-    $q = strtolower(trim((string)$userText));
-    $lang = aiDetectLanguage($userText, $preferredLang);
-    $sentiment = aiDetectSentiment($userText);
+    $normText = aiNormalizeTypos($userText);
+    $q = strtolower(trim((string)$normText));
+    $rawLower = strtolower(trim((string)$userText));
+    $lang = aiDetectLanguage($normText, $preferredLang);
+    if ($lang === 'en' && !empty($conv['detectedLanguage']) && in_array($conv['detectedLanguage'], ['hinglish', 'hi'], true) && str_word_count($q) <= 3 && preg_match('/\b(otp|neither|both|email|mobile|password|yes|no|dono)\b/i', $q)) {
+        $lang = $conv['detectedLanguage'];
+    }
+    $sentiment = aiDetectSentiment($normText);
+    $alreadyTried = aiDetectAlreadyTried($q);
     $conv['detectedLanguage'] = $lang;
     $conv['sentiment'] = $sentiment;
+
+    $mem = is_array($conv['contextMemory'] ?? null) ? $conv['contextMemory'] : [
+        'activeTopic' => '',
+        'originalIssue' => '',
+        'awaitingClarification' => '',
+        'loginSubType' => '',
+        'otpChannelsFailed' => [],
+        'triedSteps' => [],
+    ];
+    if (($mem['originalIssue'] ?? '') === '' && strlen(trim((string)$userText)) >= 8) {
+        $mem['originalIssue'] = substr(trim((string)$userText), 0, 240);
+    }
 
     $custEmail = trim((string)($contextUser['email'] ?? ($conv['customerEmail'] ?? '')));
     $custId = trim((string)($contextUser['id'] ?? ($conv['customerId'] ?? '')));
@@ -1015,14 +1120,57 @@ function aiRunBackendDiagnosticsAndBuildReply($userText, &$conv, $contextUser, $
         $entities['quantity'] = max(1, (int)$m[1]);
     }
 
-    list($issueCat, $issueSub, $dept) = aiClassifyDepartmentAndCategory($userText, $custRole);
+    list($issueCat, $issueSub, $dept) = aiClassifyDepartmentAndCategory($normText, $custRole);
+
+    // Multi-turn contextual continuity: interpret short/follow-up replies using remembered conversation state
+    $contextCarryMode = '';
+    if (($mem['awaitingClarification'] ?? '') === 'login_type' && preg_match('/\b(otp|code|verification|password|pass|reset|forgot|bhul|error)\b/i', $q)) {
+        $issueCat = 'Account & Login Issues';
+        $dept = 'Account & Registration Support';
+        if (preg_match('/\b(otp|code|verification)\b/i', $q)) {
+            $mem['loginSubType'] = 'otp';
+            $issueSub = 'Registration & OTP Delivery';
+            if (preg_match('/\b(email|mail|mobile|phone|sms|both|neither|dono)\b/i', $q)) {
+                $contextCarryMode = 'otp_diagnostics';
+            } else {
+                $contextCarryMode = 'ask_otp_channel';
+            }
+        } else {
+            $mem['loginSubType'] = 'password';
+            $issueSub = 'Account Login & Access';
+            $mem['awaitingClarification'] = '';
+        }
+    } elseif ((($mem['awaitingClarification'] ?? '') === 'otp_channel' || ($mem['loginSubType'] ?? '') === 'otp') && preg_match('/\b(neither|both|none|dono|kisi|email|mail|mobile|phone|sms|not receiving|nahi aa raha)\b/i', $q)) {
+        $issueCat = 'Account & Login Issues';
+        $issueSub = 'Registration & OTP Delivery';
+        $dept = 'Account & Registration Support';
+        if (preg_match('/\b(neither|both|none|dono|kisi)\b/i', $q)) {
+            $mem['otpChannelsFailed'] = ['email', 'mobile'];
+        } else {
+            $ch = [];
+            if (preg_match('/\b(email|mail)\b/i', $q)) $ch[] = 'email';
+            if (preg_match('/\b(mobile|phone|sms)\b/i', $q)) $ch[] = 'mobile';
+            $mem['otpChannelsFailed'] = $ch ?: ['email'];
+        }
+        $mem['awaitingClarification'] = '';
+        $contextCarryMode = 'otp_diagnostics';
+    } elseif ($alreadyTried && ($mem['activeTopic'] ?? '') !== '' && $issueCat === 'Other Issues') {
+        $issueCat = $mem['activeTopic'];
+    } elseif ($issueCat === 'Other Issues' && ($mem['activeTopic'] ?? '') !== '' && (!empty($entities['orderId']) || !empty($entities['transactionId']) || !empty($entities['email']))) {
+        $issueCat = $mem['activeTopic'];
+    }
+
+    if ($issueCat !== 'Other Issues') {
+        $mem['activeTopic'] = $issueCat;
+    }
+
     if (($conv['issueCategory'] ?? '') === '' || ($conv['issueCategory'] ?? '') === 'Other Issues' || $issueCat !== 'Other Issues') {
         $conv['issueCategory'] = $issueCat;
         $conv['issueSubcategory'] = $issueSub;
         $conv['department'] = $dept;
     }
 
-    $criticalFlags = aiDetectCriticalFlags($userText, $custEmail, $settings);
+    $criticalFlags = aiDetectCriticalFlags($normText, $custEmail, $settings);
     if (count($criticalFlags) > 0) {
         $conv['criticalFlags'] = array_values(array_unique(array_merge($conv['criticalFlags'] ?? [], $criticalFlags)));
         $conv['priority'] = 'critical';
@@ -1042,8 +1190,13 @@ function aiRunBackendDiagnosticsAndBuildReply($userText, &$conv, $contextUser, $
 
     if ($sentiment === 'urgent_angry') {
         $replyLines[] = $lang === 'hinglish' || $lang === 'hi'
-            ? "Main aapki pareshani samajhta hoon aur isko **Top Priority** par verify kar raha hoon."
-            : "I completely understand your urgency and am checking this on **priority** for you.";
+            ? "Main aapki pareshani aur urgency samajhta hoon — isko **Top Priority** par turant verify kar raha hoon."
+            : "I understand the importance and urgency of this issue. Let me prioritize the investigation right away.";
+    } else {
+        $empIntro = aiBuildEmpathyIntro($sentiment, $lang, $alreadyTried);
+        if ($empIntro !== '') {
+            $replyLines[] = $empIntro;
+        }
     }
 
     // GSTIN inline autonomous validation whenever 15-char GSTIN appears
@@ -1251,8 +1404,21 @@ function aiRunBackendDiagnosticsAndBuildReply($userText, &$conv, $contextUser, $
         $confidenceScore = 92;
         $quickReplies = ['Yes, My Issue Is Resolved.', 'No, I Still Need Help.'];
     }
-    // SCENARIO 1: OTP / Registration Delivery Diagnostics
-    elseif ($issueCat === 'Account & Login Issues' && preg_match('/\b(otp|verification code|resend|code not coming)\b|ओटीपी/iu', $q)) {
+    // SCENARIO 1: Progressive OTP Clarification & Delivery Diagnostics
+    elseif ($contextCarryMode === 'ask_otp_channel') {
+        $mem['awaitingClarification'] = 'otp_channel';
+        $mem['loginSubType'] = 'otp';
+        $stepsAttempted[] = 'Clarified login problem as OTP delivery and asked affected channel.';
+        $actions[] = ['tool' => 'contextual_memory', 'status' => 'verified', 'summary' => 'Identified OTP login issue; clarifying channel'];
+        $replyLines[] = ($lang === 'hinglish' || $lang === 'hi')
+            ? "Samajh gaya — aapko login karte samay **OTP** mein dikkat aa rahi hai. Kya aapko OTP **registered email** par nahi aa raha, **mobile number** par, ya **dono par nahi**?"
+            : "Got it — you are facing an **OTP issue** while trying to log in. Are you expecting the OTP on your **registered email**, your **mobile number**, or **both**?";
+        $quickReplies = ['Email only', 'Mobile number only', 'Neither'];
+        $confidenceScore = 90;
+    }
+    elseif ($contextCarryMode === 'otp_diagnostics' || ($issueCat === 'Account & Login Issues' && preg_match('/\b(otp|verification code|resend|code not coming)\b|ओटीपी/iu', $q))) {
+        $mem['loginSubType'] = 'otp';
+        $mem['awaitingClarification'] = '';
         $resendKey = aiResolveEnvKey('RESEND_API_KEY');
         $emailReady = ($resendKey !== '');
         $stepsAttempted[] = 'Checked server transactional email & OTP delivery configuration.';
@@ -1261,8 +1427,23 @@ function aiRunBackendDiagnosticsAndBuildReply($userText, &$conv, $contextUser, $
             'status' => $emailReady ? 'verified' : 'warning',
             'summary' => $emailReady ? 'Resend transactional email service active on server' : 'RESEND_API_KEY missing in server configuration',
         ];
+        $channelsFailed = is_array($mem['otpChannelsFailed'] ?? null) ? $mem['otpChannelsFailed'] : [];
+        $channelAck = '';
+        if (count($channelsFailed) >= 2) {
+            $channelAck = ($lang === 'hinglish' || $lang === 'hi')
+                ? "Samajh gaya — aapko login issue mein **email aur mobile dono par OTP nahi aa raha**. "
+                : "Understood — you are not receiving the OTP on **either your registered email or mobile number** for your login issue. ";
+        } elseif (in_array('email', $channelsFailed, true)) {
+            $channelAck = ($lang === 'hinglish' || $lang === 'hi')
+                ? "Samajh gaya — **email** par OTP nahi aa raha. "
+                : "Understood — the OTP is not arriving on your **email**. ";
+        } elseif (in_array('mobile', $channelsFailed, true)) {
+            $channelAck = ($lang === 'hinglish' || $lang === 'hi')
+                ? "Samajh gaya — **mobile number** par OTP nahi aa raha. "
+                : "Understood — the OTP is not arriving on your **mobile number**. ";
+        }
         if (!$emailReady) {
-            $replyLines[] = "I checked our backend OTP email configuration: the transactional email provider key (`RESEND_API_KEY`) is currently not configured on this server environment.";
+            $replyLines[] = $channelAck . "I checked our backend OTP email configuration: the transactional email provider key (`RESEND_API_KEY`) is currently not configured on this server environment.";
             $conv['aiSuggestedResolution'] = 'Configure RESEND_API_KEY on server or assist customer manually.';
             $autoTicket = aiCreateOrUpdateTicketFromConversation($conv, 'Transactional OTP email service unavailable', true);
             $actions[] = ['tool' => 'auto_ticket', 'status' => 'ticket_created', 'summary' => "Created {$autoTicket['ticketNumber']}"];
@@ -1283,11 +1464,21 @@ function aiRunBackendDiagnosticsAndBuildReply($userText, &$conv, $contextUser, $
                 $stepsAttempted[] = "Verified email service health & checked account presence for masked email.";
                 $accountNote = $foundUser ? "\n- **Account Check:** Registered **{$foundUser}** account detected." : "\n- **Account Check:** No existing account found yet for that email (normal for new signups).";
             }
-            $stepsAttempted[] = 'Provided OTP spam/cooldown/expiry troubleshooting steps.';
-            if ($lang === 'hinglish' || $lang === 'hi') {
-                $replyLines[] = "Maine humare backend **Transactional Email OTP Service** ko check kiya — service **100% active** hai.{$accountNote}\n\nKripya yeh steps follow karein:\n1. **Resend OTP** par click karne se pehle **10 second** wait karein.\n2. Apna **Spam / Junk / Promotions** folder check karein (`support@kognitiminds.com` / `security@kognitiminds.com`). OTP **10 minute** tak valid rehta hai.\n3. Aap direct **Continue with Google** se bhi instant login kar sakte hain.\n\n*(Suraksha ke liye chat mein kabhi OTP share na karein.)*";
+            $tried = is_array($mem['triedSteps'] ?? null) ? $mem['triedSteps'] : [];
+            if ($alreadyTried || in_array('otp_basic_steps', $tried, true)) {
+                $stepsAttempted[] = 'Provided alternative login paths after initial OTP troubleshooting steps.';
+                $mem['triedSteps'] = array_values(array_unique(array_merge($tried, ['otp_alt_steps'])));
+                $replyLines[] = ($lang === 'hinglish' || $lang === 'hi')
+                    ? "{$channelAck}Humare Email OTP service backend par active hai. Kyunki aap basic spam/resend steps check kar chuke hain, yeh **next solutions** try karein:{$accountNote}\n1. Sabse fast rasta: Login page par **Continue with Google** use karein (isme OTP ki zaroorat nahi hoti).\n2. Apna browser incognito mode mein kholkar ya ad-blocker/VPN band karke try karein.\n3. Agar abhi bhi code na aaye, toh **No, I Still Need Help** par click karein — main aapke liye instant support ticket create kar doonga."
+                    : "{$channelAck}Our backend email OTP service is operational right now. Since you have already tried basic checks, let us move to the next solutions:{$accountNote}\n1. Fastest workaround: Click **Continue with Google** on the Sign In page (no OTP needed).\n2. Try an **Incognito / Private** window with VPN/ad-blockers disabled in case scripts or requests are being blocked.\n3. If SMS/DND or email blocking persists, click **No, I Still Need Help.** below so our team can verify your account immediately.";
             } else {
-                $replyLines[] = "I checked our **Transactional Email OTP Service** — it is **operational** right now.{$accountNote}\n\nPlease try these verified steps:\n1. Wait **10 seconds** before clicking **Resend OTP** (rate-limit cooldown).\n2. Check **Spam / Junk / Promotions** for an email from `support@kognitiminds.com` or `security@kognitiminds.com` (codes remain valid for **10 minutes**).\n3. Confirm your email address spelling has no spaces or typos, or click **Continue with Google** for instant login.\n\n*(Note: For security, never share any OTP code in this chat.)*";
+                $stepsAttempted[] = 'Provided OTP spam/cooldown/expiry troubleshooting steps.';
+                $mem['triedSteps'] = array_values(array_unique(array_merge($tried, ['otp_basic_steps'])));
+                if ($lang === 'hinglish' || $lang === 'hi') {
+                    $replyLines[] = "{$channelAck}Maine humare backend **Transactional Email OTP Service** ko check kiya — service **100% active** hai.{$accountNote}\n\nKripya yeh steps follow karein:\n1. **Resend OTP** par click karne se pehle **10 second** wait karein.\n2. Apna **Spam / Junk / Promotions** folder check karein (`support@kognitiminds.com` / `security@kognitiminds.com`). OTP **10 minute** tak valid rehta hai.\n3. Aap direct **Continue with Google** se bhi instant login kar sakte hain.\n\n*(Suraksha ke liye chat mein kabhi OTP share na karein.)*";
+                } else {
+                    $replyLines[] = "{$channelAck}I checked our **Transactional Email OTP Service** — it is **operational** right now.{$accountNote}\n\nPlease try these verified steps:\n1. Wait **10 seconds** before clicking **Resend OTP** (rate-limit cooldown).\n2. Check **Spam / Junk / Promotions** for an email from `support@kognitiminds.com` or `security@kognitiminds.com` (codes remain valid for **10 minutes**).\n3. Confirm your email address spelling has no spaces or typos, or click **Continue with Google** for instant login.\n\n*(Note: For security, never share any OTP code in this chat.)*";
+                }
             }
             $askSatisfaction = true;
             $confidenceScore = 93;
@@ -1300,12 +1491,13 @@ function aiRunBackendDiagnosticsAndBuildReply($userText, &$conv, $contextUser, $
         $ordId = $entities['orderId'] ?? ($conv['detectedOrderId'] ?? '');
 
         if ($txnId === '' && $ordId === '' && count($criticalFlags) === 0) {
+            $mem['awaitingClarification'] = 'payment_ref';
             $stepsAttempted[] = 'Requested payment/transaction reference for server-side verification.';
             $replyLines[] = ($lang === 'hinglish' || $lang === 'hi')
-                ? "Main aapka payment status Razorpay aur humare backend ledger se turant verify kar sakta hoon.\n\nKripya apna **Razorpay Payment ID** (`pay_...`) ya **Order ID** share karein. *(Suraksha ke liye card number, CVV ya OTP mat bhejein.)*"
-                : "I can verify your payment status directly with our backend ledger and Razorpay gateway.\n\nPlease share your **Payment ID** (e.g., `pay_...` or transaction reference) and **Order ID** (if generated), along with your registered email if you aren't signed in. **Never share card numbers, CVV, OTPs, or passwords.**";
+                ? "Samajh gaya. Aapka payment deduct ho gaya hai, lekin order confirm ya show nahi ho raha. Main is issue ko check karne mein aapki poori help karta hoon.\n\nKripya apna **Order ID** ya **Razorpay Payment Reference (`pay_...`)** share karein? *(Suraksha ke liye card number, CVV ya OTP mat bhejein.)*"
+                : "I understand your payment was deducted without showing a confirmed order. Let me verify this against our Razorpay ledger and database right away.\n\nCould you share your **Order ID** or **Razorpay Payment Reference** (e.g., `pay_...`)? *(For your security, never share card numbers, CVV, OTPs, or passwords.)*";
             $quickReplies = ['Speak with a human support executive'];
-            $confidenceScore = 82;
+            $confidenceScore = 85;
         } else {
             $stepsAttempted[] = "Queried Razorpay transaction ledger & orders database for reference " . ($txnId ?: ($ordId ?: 'reported critical alert'));
             $matchedOrder = null;
@@ -1404,14 +1596,43 @@ function aiRunBackendDiagnosticsAndBuildReply($userText, &$conv, $contextUser, $
                 : "Your B2C customer account is **active** (`{$lookupEmail}`).\n\nTo sign in cleanly:\n1. Use **Continue with Google** if you registered via Google, OR\n2. Click **Sign In -> Forgot / Reset Password** to verify via 6-digit Email OTP.\n3. Clear site cookies if a previous session expired.\n\n*(Never share your password in chat.)*";
             $confidenceScore = 95;
         } else {
-            $actions[] = ['tool' => 'account_status_lookup', 'status' => 'info', 'summary' => $lookupEmail ? 'No matching account found' : 'Guest login troubleshooting'];
-            $replyLines[] = ($lookupEmail !== ''
-                ? "I checked our B2C & B2B user records for `{$lookupEmail}` and **did not find an existing account** — you can create a new account in under 30 seconds via **Sign Up** or **Continue with Google**."
-                : "To troubleshoot login:\n1. Confirm whether you registered in **B2C Consumer Store** or **B2B Corporate Portal**.\n2. Try **Sign In -> Forgot Password** to reset via Email OTP, or **Continue with Google**.\n3. Share your registered email address if you want me to check your account status (never share your password).");
-            $confidenceScore = 88;
+            $vagueLogin = ($lookupEmail === '' && !preg_match('/\b(password|forgot|reset|google|b2b|approval|blocked|otp)\b/i', $q) && ($mem['loginSubType'] ?? '') === '' && !$alreadyTried);
+            if ($vagueLogin) {
+                $mem['awaitingClarification'] = 'login_type';
+                $actions[] = ['tool' => 'contextual_memory', 'status' => 'info', 'summary' => 'Asked clarifying question to pinpoint OTP vs Password login issue'];
+                $replyLines[] = ($lang === 'hinglish' || $lang === 'hi')
+                    ? "Main aapke account login mein turant madad karta hoon. Yeh jaldi check karne ke liye batayein: kya aapko **OTP issue** aa raha hai, **password issue** hai, ya koi error dikh raha hai?"
+                    : "I'd be glad to help you get back into your account. To pinpoint this quickly — are you facing an **OTP issue** or a **password issue**? (You can also share your registered email so I can check your account status.)";
+                $quickReplies = ['OTP issue', 'Password issue'];
+                $askSatisfaction = false;
+                $confidenceScore = 88;
+            } else {
+                $tried = is_array($mem['triedSteps'] ?? null) ? $mem['triedSteps'] : [];
+                $actions[] = ['tool' => 'account_status_lookup', 'status' => 'info', 'summary' => $lookupEmail ? 'No matching account found' : 'Login troubleshooting'];
+                if ($lookupEmail !== '') {
+                    $replyLines[] = ($lang === 'hinglish' || $lang === 'hi')
+                        ? "Maine B2C aur B2B records mein `{$lookupEmail}` check kiya, par is email se koi account abhi registered nahi mila. Aap 30 second mein **Sign Up** ya **Continue with Google** se naya account bana sakte hain."
+                        : "I checked our B2C & B2B user records for `{$lookupEmail}` and **did not find an existing account** — you can create a new account in under 30 seconds via **Sign Up** or **Continue with Google**.";
+                } elseif ($alreadyTried || in_array('login_basic_steps', $tried, true)) {
+                    $mem['triedSteps'] = array_values(array_unique(array_merge($tried, ['login_alt_steps'])));
+                    $replyLines[] = ($lang === 'hinglish' || $lang === 'hi')
+                        ? "Kyunki aap basic login aur reset steps try kar chuke hain:\n1. Apna **registered email address** yahan share karein taaki main backend par account status (active / pending / locked) verify kar sakoon.\n2. Ya seedha **Continue with Google** button se instant sign in karke dekhein."
+                        : "Since you have already tried standard login steps, let's check the next level:\n1. Please share your **registered email address** here so I can verify whether your account is active, pending B2B approval, or unregistered.\n2. You can also try signing in with **Continue with Google** if your email is a Google account.";
+                } else {
+                    $mem['triedSteps'] = array_values(array_unique(array_merge($tried, ['login_basic_steps'])));
+                    $replyLines[] = ($lang === 'hinglish' || $lang === 'hi')
+                        ? "Login theek karne ke liye:\n1. Confirm karein ki aap **B2C Store** ya **B2B Portal** mein sahi portal use kar rahe hain.\n2. **Sign In -> Forgot Password** se Email OTP reset try karein, ya **Continue with Google** use karein.\n3. Apna registered email share karein agar aap chahte hain ki main account status check karoon (password kabhi mat bhejein)."
+                        : "To troubleshoot login:\n1. Confirm whether you registered in **B2C Consumer Store** or **B2B Corporate Portal**.\n2. Try **Sign In -> Forgot Password** to reset via Email OTP, or **Continue with Google**.\n3. Share your registered email address if you want me to check your account status (never share your password).";
+                }
+                $confidenceScore = 88;
+                $askSatisfaction = true;
+                $quickReplies = ['Yes, My Issue Is Resolved.', 'No, I Still Need Help.'];
+            }
         }
-        $askSatisfaction = true;
-        $quickReplies = ['Yes, My Issue Is Resolved.', 'No, I Still Need Help.'];
+        if (!isset($vagueLogin) || !$vagueLogin) {
+            $askSatisfaction = true;
+            $quickReplies = ['Yes, My Issue Is Resolved.', 'No, I Still Need Help.'];
+        }
     }
     // SCENARIO 4: Order & Shipmozo Delivery Diagnostics (including Auto Latest-Order Lookup!)
     elseif ($issueCat === 'Delivery & Shipping Issues' || $issueCat === 'Order Status') {
@@ -1698,12 +1919,52 @@ function aiRunBackendDiagnosticsAndBuildReply($userText, &$conv, $contextUser, $
         }
     }
 
+    // Multi-problem active listening: address secondary issues detected in the same customer message
+    $secondaryTopics = aiDetectSecondaryTopics($q, $issueCat);
+    if (count($secondaryTopics) > 0 && $autoTicket === null && empty($vagueLogin)) {
+        $secNotes = [];
+        foreach ($secondaryTopics as $sec) {
+            if ($sec === 'Invoice & GST Queries') {
+                $secNotes[] = ($lang === 'hinglish' || $lang === 'hi')
+                    ? "• **GST Tax Invoice:** Paid orders ka verified PDF Tax Invoice aapke **My Orders / My Library** aur registered email par bheja jata hai. Agar aap logged in hain aur likhein *\"resend my GST invoice\"*, toh main turant email kar deta hoon."
+                    : "• **GST Tax Invoice:** Download your verified GST Tax Invoice anytime from **My Orders** (or **My Library** for E-Books), or ask me to *\"resend my GST invoice\"* once signed in.";
+            } elseif ($sec === 'Website Technical Issues') {
+                $secNotes[] = ($lang === 'hinglish' || $lang === 'hi')
+                    ? "• **E-Books & Downloads:** Khareedi gayi E-Books **My Library** (`/library`) mein **Read Online** aur protected **Download PDF** ke liye ready rehti hain."
+                    : "• **E-Book Access:** Purchased E-Books appear under **My Account -> My Library** (`/library`) for both online reading and secure expiring PDF downloads.";
+            } elseif ($sec === 'Delivery & Shipping Issues') {
+                $secNotes[] = ($lang === 'hinglish' || $lang === 'hi')
+                    ? "• **Order / Shipment Tracking:** Live Shipmozo tracking dekhne ke liye bas apna **Order ID** (`KM-...`) share karein ya **Track Order** page use karein."
+                    : "• **Shipment Tracking:** Share your **Order ID** (`KM-...`) here or open **Track Order** for live Shipmozo courier updates.";
+            } elseif ($sec === 'Account & Login Issues') {
+                $secNotes[] = ($lang === 'hinglish' || $lang === 'hi')
+                    ? "• **Login / OTP Help:** Agar login ya OTP mein koi dikkat aa rahi ho, toh **Continue with Google** try karein ya batayein OTP email par ruk raha hai ya mobile par."
+                    : "• **Account / Login:** Use **Continue with Google** for instant access or let me know whether OTP is failing on email or mobile.";
+            } elseif ($sec === 'Product Information') {
+                $secNotes[] = ($lang === 'hinglish' || $lang === 'hi')
+                    ? "• **Product Pricing / Bulk Quote:** Kisi bhi product ka naam aur quantity (jaise `50 reams AgroPrint`) likhein — main live B2B slab + GST quote turant calculate kar doonga."
+                    : "• **Product Pricing & Bulk Quote:** Ask for any product name and quantity (e.g., `50 reams AgroPrint`) for a live wholesale + GST quote.";
+            }
+        }
+        if (count($secNotes) > 0) {
+            $actions[] = ['tool' => 'multi_issue_resolution', 'status' => 'verified', 'summary' => 'Addressed secondary question(s): ' . implode(', ', $secondaryTopics)];
+            $header = ($lang === 'hinglish' || $lang === 'hi') ? "**Aapke message ka doosra point bhi address kiya gaya hai:**" : "**Also addressing your additional question:**";
+            $replyLines[] = $header . "\n" . implode("\n", $secNotes);
+            $askSatisfaction = true;
+            if (empty($quickReplies)) {
+                $quickReplies = ['Yes, My Issue Is Resolved.', 'No, I Still Need Help.'];
+            }
+        }
+    }
+
+    $conv['contextMemory'] = $mem;
+
     // Check if an optional external LLM (Gemini or OpenAI) is configured to enhance phrasing
     $llmProvider = $settings['llmProvider'] ?? 'built_in';
     $llmEnhanced = false;
     if ($llmProvider !== 'built_in' && $autoTicket === null) {
         $baseText = implode("\n\n", $replyLines);
-        $enhanced = aiEnhanceWithExternalLlm($settings, $userText, $baseText, $actions);
+        $enhanced = aiEnhanceWithExternalLlm($settings, $userText, $baseText, $actions, $conv);
         if ($enhanced !== null && trim($enhanced) !== '') {
             $replyLines = [$enhanced];
             $llmEnhanced = true;
@@ -1734,11 +1995,27 @@ function aiRunBackendDiagnosticsAndBuildReply($userText, &$conv, $contextUser, $
     ];
 }
 
-function aiEnhanceWithExternalLlm($settings, $userText, $verifiedFacts, $actions) {
+function aiEnhanceWithExternalLlm($settings, $userText, $verifiedFacts, $actions, $conv = []) {
     $provider = $settings['llmProvider'] ?? 'built_in';
     $model = $settings['llmModel'] ?? ($provider === 'openai' ? 'gpt-4o-mini' : 'gemini-2.0-flash');
-    $sys = ($settings['systemInstructions'] ?? '') . "\nSTRICT GROUNDING RULE: Never invent order creation, refunds, OTP codes, or tracking numbers. Only state verified facts from BACKEND_FACTS below.";
-    $prompt = "Customer message: {$userText}\n\nBACKEND_FACTS (Verified):\n{$verifiedFacts}\n\nRewrite a clear, empathetic, concise customer support answer using ONLY these verified facts.";
+    $lang = $conv['detectedLanguage'] ?? 'en';
+    $sentiment = $conv['sentiment'] ?? 'calm';
+    $memJson = json_encode($conv['contextMemory'] ?? [], JSON_UNESCAPED_UNICODE);
+
+    $recentMsgs = array_slice($conv['messages'] ?? [], -8);
+    $transcript = [];
+    foreach ($recentMsgs as $m) {
+        $r = ($m['role'] ?? '') === 'user' ? 'Customer' : 'Support';
+        $transcript[] = "{$r}: " . substr(trim((string)($m['content'] ?? '')), 0, 260);
+    }
+    $historyText = count($transcript) > 0 ? implode("\n", $transcript) : 'New conversation';
+
+    $sys = ($settings['systemInstructions'] ?? '') .
+        "\nPERSONALITY & STYLE: Communicate like an experienced, patient, empathetic human customer support executive (never robotic or templated). " .
+        "Match the customer's exact language ({$lang}: English, Hindi, or natural Hinglish). Customer tone: {$sentiment}. " .
+        "Maintain continuity with the conversation history and remembered context; never re-ask details already answered.\n" .
+        "STRICT GROUNDING RULE: Never invent order creation, refunds, OTP codes, or tracking numbers. Only state verified facts from BACKEND_FACTS below.";
+    $prompt = "RECENT CONVERSATION:\n{$historyText}\n\nCONTEXT MEMORY: {$memJson}\n\nLatest Customer Message: {$userText}\n\nBACKEND_FACTS (Verified):\n{$verifiedFacts}\n\nWrite a warm, clear, empathetic, human-like response in the customer's language using ONLY these verified facts.";
 
     if ($provider === 'gemini') {
         $key = aiResolveEnvKey('GEMINI_API_KEY');

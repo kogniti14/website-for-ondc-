@@ -28,6 +28,7 @@ import {
   Radio,
   HelpCircle,
   Square,
+  MessageSquare,
 } from 'lucide-react';
 import {
   AiConversation,
@@ -126,7 +127,8 @@ export const KognitiAiSupportWidget: React.FC<KognitiAiSupportWidgetProps> = ({
   const [errorMsg, setErrorMsg] = useState('');
   const [actionToast, setActionToast] = useState('');
 
-  // Voice & Diagnostic Trace controls
+  // 3-Mode Experience + Voice & Diagnostic Trace controls
+  const [supportMode, setSupportMode] = useState<'text' | 'voice' | 'human'>('text');
   const [listening, setListening] = useState(false);
   const [interimTranscript, setInterimTranscript] = useState('');
   const [voiceSpeakEnabled, setVoiceSpeakEnabled] = useState(false);
@@ -639,6 +641,30 @@ export const KognitiAiSupportWidget: React.FC<KognitiAiSupportWidgetProps> = ({
 
   const isDisabledByAdmin = config?.enabled === false;
 
+  const isHumanConnected =
+    Boolean(conversation?.linkedTicketNumber) &&
+    ['escalated', 'human_active', 'assigned', 'in_progress', 'waiting_for_customer'].includes(
+      conversation?.resolutionState || ''
+    );
+
+  const switchSupportMode = (mode: 'text' | 'voice' | 'human') => {
+    setSupportMode(mode);
+    if (mode === 'text') {
+      setHandsFreeMode(false);
+      handsFreeRef.current = false;
+      stopVoiceListening();
+    } else if (mode === 'voice') {
+      userMutedVoiceRef.current = false;
+      setVoiceSpeakEnabled(true);
+      voiceSpeakRef.current = true;
+      startVoiceListening(true);
+    } else if (mode === 'human') {
+      setHandsFreeMode(false);
+      handsFreeRef.current = false;
+      stopVoiceListening();
+    }
+  };
+
   const handleVoiceTranscript = (rawTranscript: string) => {
     const transcript = String(rawTranscript || '').trim();
     if (!transcript) return;
@@ -1053,6 +1079,137 @@ export const KognitiAiSupportWidget: React.FC<KognitiAiSupportWidgetProps> = ({
               </button>
             </div>
           </div>
+
+          {/* 3-Mode Switcher: Text Mode | Voice Mode | Human Support Mode */}
+          <div
+            role="tablist"
+            aria-label="Support Interaction Mode"
+            style={{
+              display: 'grid',
+              gridTemplateColumns: 'repeat(3, 1fr)',
+              gap: '0.32rem',
+              padding: '0.42rem 0.7rem',
+              background: '#FFFFFF',
+              borderBottom: '1px solid #E2E8F0',
+            }}
+          >
+            {(
+              [
+                { id: 'text', label: 'Text Mode', Icon: MessageSquare },
+                { id: 'voice', label: listening ? 'Voice (Live)' : 'Voice Mode', Icon: Mic },
+                {
+                  id: 'human',
+                  label: isHumanConnected ? 'Human Active' : 'Human Support',
+                  Icon: Headphones,
+                },
+              ] as const
+            ).map(({ id, label, Icon }) => {
+              const active = supportMode === id || (id === 'human' && isHumanConnected && supportMode === 'human');
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  role="tab"
+                  aria-selected={supportMode === id}
+                  onClick={() => switchSupportMode(id)}
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    gap: '0.32rem',
+                    padding: '0.38rem 0.42rem',
+                    borderRadius: '8px',
+                    border: active ? '1.5px solid #5B2C48' : '1px solid #E2E8F0',
+                    background: active ? '#FDF4F9' : '#F8FAFC',
+                    color: active ? '#5B2C48' : '#475569',
+                    fontSize: '0.7rem',
+                    fontWeight: active ? 800 : 700,
+                    cursor: 'pointer',
+                    whiteSpace: 'nowrap',
+                  }}
+                >
+                  <Icon size={13} />
+                  <span>{label}</span>
+                </button>
+              );
+            })}
+          </div>
+
+          {/* Human Support Mode Context Banner */}
+          {supportMode === 'human' && (
+            <div
+              style={{
+                background: isHumanConnected ? '#ECFDF5' : '#FFFBEB',
+                borderBottom: `1px solid ${isHumanConnected ? '#A7F3D0' : '#FDE68A'}`,
+                padding: '0.6rem 0.8rem',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: '0.4rem',
+              }}
+            >
+              {isHumanConnected && conversation?.linkedTicketNumber ? (
+                <>
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.4rem', flexWrap: 'wrap' }}>
+                    <span style={{ fontSize: '0.75rem', fontWeight: 800, color: '#065F46', display: 'flex', alignItems: 'center', gap: '0.3rem' }}>
+                      <UserCheck size={14} /> Human Handover Active • #{conversation.linkedTicketNumber}
+                    </span>
+                    {onTrackTicket && (
+                      <button
+                        type="button"
+                        onClick={() => onTrackTicket(conversation.linkedTicketNumber!)}
+                        style={{
+                          background: '#059669',
+                          color: '#fff',
+                          border: 'none',
+                          borderRadius: '6px',
+                          padding: '0.24rem 0.55rem',
+                          fontSize: '0.68rem',
+                          fontWeight: 700,
+                          cursor: 'pointer',
+                        }}
+                      >
+                        Track Ticket
+                      </button>
+                    )}
+                  </div>
+                  <div style={{ fontSize: '0.7rem', color: '#047857', lineHeight: 1.4 }}>
+                    Complete chat transcript, diagnostics &amp; context have been shared with <strong>{conversation.department || 'Support Team'}</strong>. Replies from the executive appear right here.
+                  </div>
+                </>
+              ) : (
+                <>
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.4rem', flexWrap: 'wrap' }}>
+                    <span style={{ fontSize: '0.74rem', fontWeight: 800, color: '#92400E', display: 'flex', alignItems: 'center', gap: '0.3rem' }}>
+                      <Headphones size={14} /> {humanOnline ? 'Human Support Executives Available' : '24×7 Priority Escalation Queue'}
+                    </span>
+                    <button
+                      type="button"
+                      disabled={sending}
+                      onClick={() => {
+                        if (conversation?.conversationId) handleResolutionChoice('escalate');
+                        else handleSendMessage('I would like to speak with a human support executive.');
+                      }}
+                      style={{
+                        background: '#5B2C48',
+                        color: '#fff',
+                        border: 'none',
+                        borderRadius: '7px',
+                        padding: '0.32rem 0.65rem',
+                        fontSize: '0.71rem',
+                        fontWeight: 800,
+                        cursor: 'pointer',
+                      }}
+                    >
+                      Connect to Executive Now
+                    </button>
+                  </div>
+                  <div style={{ fontSize: '0.69rem', color: '#78350F', lineHeight: 1.4 }}>
+                    Your full conversation history and troubleshooting details will be transferred automatically — you will not need to repeat anything.
+                  </div>
+                </>
+              )}
+            </div>
+          )}
 
           {/* Language Selector + Security + Voice Strip */}
           <div
@@ -1868,6 +2025,95 @@ export const KognitiAiSupportWidget: React.FC<KognitiAiSupportWidgetProps> = ({
                   <Square size={9} fill="#fff" /> Stop Audio
                 </button>
               )}
+            </div>
+          )}
+
+          {/* Dedicated Voice Mode Control Strip (preserves chat history across mode switches) */}
+          {supportMode === 'voice' && (
+            <div
+              style={{
+                padding: '0.52rem 0.78rem',
+                background: '#F0FDF4',
+                borderTop: '1px solid #BBF7D0',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: '0.4rem',
+                flexWrap: 'wrap',
+              }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', flexWrap: 'wrap' }}>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (listening) {
+                      setHandsFreeMode(false);
+                      handsFreeRef.current = false;
+                      stopVoiceListening();
+                    } else {
+                      startVoiceListening(true);
+                    }
+                  }}
+                  style={{
+                    background: listening ? '#DC2626' : '#059669',
+                    color: '#fff',
+                    border: 'none',
+                    borderRadius: '8px',
+                    padding: '0.32rem 0.62rem',
+                    fontSize: '0.72rem',
+                    fontWeight: 800,
+                    cursor: 'pointer',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '0.28rem',
+                  }}
+                >
+                  {listening ? <MicOff size={13} /> : <Mic size={13} />}
+                  {listening ? 'Stop Voice Conversation' : 'Start Voice Conversation'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const next = !voiceSpeakEnabled;
+                    userMutedVoiceRef.current = !next;
+                    setVoiceSpeakEnabled(next);
+                    voiceSpeakRef.current = next;
+                    if (!next) stopVoiceSpeaking();
+                  }}
+                  style={{
+                    background: '#FFFFFF',
+                    color: '#065F46',
+                    border: '1px solid #A7F3D0',
+                    borderRadius: '8px',
+                    padding: '0.32rem 0.52rem',
+                    fontSize: '0.7rem',
+                    fontWeight: 700,
+                    cursor: 'pointer',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '0.25rem',
+                  }}
+                >
+                  {voiceSpeakEnabled ? <Volume2 size={13} /> : <VolumeX size={13} />}
+                  {voiceSpeakEnabled ? 'Audio On' : 'Muted'}
+                </button>
+              </div>
+              <button
+                type="button"
+                onClick={() => switchSupportMode('text')}
+                style={{
+                  background: 'transparent',
+                  color: '#475569',
+                  border: '1px solid #CBD5E1',
+                  borderRadius: '7px',
+                  padding: '0.26rem 0.48rem',
+                  fontSize: '0.68rem',
+                  fontWeight: 700,
+                  cursor: 'pointer',
+                }}
+              >
+                Switch to Text
+              </button>
             </div>
           )}
 

@@ -467,6 +467,102 @@ async function run() {
     const staleAfter = updatedConvs.find((c) => c.conversationId === staleConvId);
     assert(staleAfter?.resolutionState === 'closed', 'Inactive >10m conversation auto-closed server-side');
 
+    // 12. Human-Like Conversational AI: Multi-Turn Contextual Memory, Hinglish Empathy, Typo Normalization & Multi-Issue Handling
+    console.log('\n--- 12. Human-Like Conversational Memory, Hinglish Empathy & Multi-Issue Handling ---');
+    const cTurn1 = await reqJson('/api/ai-support.php?action=chat', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        message: 'I am unable to logni to my account',
+        customer: { id: 'cust_mem_01', name: 'Kabir Rao', role: 'guest' },
+      }),
+    });
+    assert(
+      cTurn1.status === 200 && /otp issue/i.test(cTurn1.body.reply.content) && /password/i.test(cTurn1.body.reply.content),
+      'Turn 1 (with typo logni) clarifies OTP vs Password naturally'
+    );
+
+    const cTurn2 = await reqJson('/api/ai-support.php?action=chat', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        conversationId: cTurn1.body.conversation.conversationId,
+        sessionToken: cTurn1.body.conversation.sessionToken,
+        message: 'OTP issue',
+        customer: { id: 'cust_mem_01', name: 'Kabir Rao', role: 'guest' },
+      }),
+    });
+    assert(
+      cTurn2.status === 200 && /email/i.test(cTurn2.body.reply.content) && /mobile/i.test(cTurn2.body.reply.content),
+      'Turn 2 remembers login context and asks whether OTP fails on email or mobile'
+    );
+
+    const cTurn3 = await reqJson('/api/ai-support.php?action=chat', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        conversationId: cTurn1.body.conversation.conversationId,
+        sessionToken: cTurn1.body.conversation.sessionToken,
+        message: 'Neither',
+        customer: { id: 'cust_mem_01', name: 'Kabir Rao', role: 'guest' },
+      }),
+    });
+    assert(
+      cTurn3.status === 200 &&
+        /either your registered email or mobile/i.test(cTurn3.body.reply.content) &&
+        cTurn3.body.conversation.contextMemory?.otpChannelsFailed?.length === 2,
+      'Turn 3 remembers both failed OTP channels without re-asking original login issue'
+    );
+
+    const cTurn4 = await reqJson('/api/ai-support.php?action=chat', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        conversationId: cTurn1.body.conversation.conversationId,
+        sessionToken: cTurn1.body.conversation.sessionToken,
+        message: 'I already tried checking spam and resending otp, still stuck',
+        customer: { id: 'cust_mem_01', name: 'Kabir Rao', role: 'guest' },
+      }),
+    });
+    assert(
+      cTurn4.status === 200 &&
+        /avoid repeating/i.test(cTurn4.body.reply.content) &&
+        /continue with google/i.test(cTurn4.body.reply.content),
+      'Turn 4 avoids repeating unsuccessful steps and offers alternative troubleshooting'
+    );
+
+    const hinglishEmp = await reqJson('/api/ai-support.php?action=chat', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        message: 'Bhai mera pymnt cut gya h lekin order show nhi ho rha',
+        customer: { id: 'cust_mem_02', name: 'Riya Gupta', email: 'riya@example.com', role: 'b2c' },
+      }),
+    });
+    assert(
+      hinglishEmp.status === 200 &&
+        hinglishEmp.body.reply.detectedLanguage === 'hinglish' &&
+        /samajh gaya/i.test(hinglishEmp.body.reply.content) &&
+        /order id|payment reference/i.test(hinglishEmp.body.reply.content),
+      'Hinglish payment query with typos answered empathetically in natural Hinglish'
+    );
+
+    const multiIssue = await reqJson('/api/ai-support.php?action=chat', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        message: 'My payment failed and how do I download my gst invoice and ebook pdf?',
+        customer: { id: 'cust_mem_03', name: 'Ankit Sharma', email: 'ankit@example.com', role: 'b2c' },
+      }),
+    });
+    assert(
+      multiIssue.status === 200 &&
+        multiIssue.body.reply.actionsExecuted?.some((a) => a.tool === 'multi_issue_resolution') &&
+        /gst tax invoice/i.test(multiIssue.body.reply.content) &&
+        /e-book/i.test(multiIssue.body.reply.content),
+      'Multiple problems in one message detected and addressed separately'
+    );
+
     console.log('\n================================================================================');
     console.log(`  ALL KOGNITI AI SUPPORT E2E TESTS PASSED: ${passed}/${total} (100% SUCCESS)`);
     console.log('================================================================================\n');
