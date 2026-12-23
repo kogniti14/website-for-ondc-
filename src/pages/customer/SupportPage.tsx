@@ -23,6 +23,7 @@ import {
   Bot,
   Star,
   RotateCcw,
+  Mic,
 } from 'lucide-react';
 import { getTelUrl, getWhatsAppUrl, getWhatsAppDisplayNumber } from '../../config/whatsappConfig';
 import { supportTicketService } from '../../services/supportTicketService';
@@ -352,6 +353,30 @@ export const SupportPage: React.FC<SupportPageProps> = ({ setActiveTab, onOpenAu
                 }}
               >
                 <Bot size={18} /> Launch KOGNITI AI Support (Instant Resolution)
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  window.dispatchEvent(
+                    new CustomEvent('km:open-ai-support', { detail: { startVoice: true } })
+                  )
+                }
+                style={{
+                  background: 'rgba(16, 185, 129, 0.22)',
+                  color: '#FFFFFF',
+                  border: '1.5px solid rgba(167, 243, 208, 0.6)',
+                  borderRadius: '10px',
+                  padding: '0.65rem 1.1rem',
+                  fontWeight: 800,
+                  fontSize: '0.88rem',
+                  cursor: 'pointer',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '0.45rem',
+                  boxShadow: '0 6px 18px rgba(0,0,0,0.12)',
+                }}
+              >
+                <Mic size={18} /> Speak Voice Command
               </button>
             </div>
           </div>

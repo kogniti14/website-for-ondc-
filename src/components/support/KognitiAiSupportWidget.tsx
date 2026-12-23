@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import {
   Bot,
   X,
@@ -25,6 +25,9 @@ import {
   ChevronUp,
   Cpu,
   Globe,
+  Radio,
+  HelpCircle,
+  Square,
 } from 'lucide-react';
 import {
   AiConversation,
@@ -36,6 +39,8 @@ import {
 } from '../../types';
 import { aiSupportService, AiCustomerContext } from '../../services/aiSupportService';
 import { useAuth } from '../../context/AuthContext';
+import { parseAiVoiceCommand, VOICE_COMMAND_EXAMPLES } from '../../utils/aiVoiceCommands';
+import { navigateTo } from '../../utils/urlRouting';
 
 interface KognitiAiSupportWidgetProps {
   onTrackTicket?: (ticketNumber: string) => void;
@@ -123,9 +128,29 @@ export const KognitiAiSupportWidget: React.FC<KognitiAiSupportWidgetProps> = ({
 
   // Voice & Diagnostic Trace controls
   const [listening, setListening] = useState(false);
+  const [interimTranscript, setInterimTranscript] = useState('');
   const [voiceSpeakEnabled, setVoiceSpeakEnabled] = useState(false);
+  const [isSpeaking, setIsSpeaking] = useState(false);
+  const [handsFreeMode, setHandsFreeMode] = useState(false);
+  const [showVoiceGuide, setShowVoiceGuide] = useState(false);
+  const [voiceCommandBanner, setVoiceCommandBanner] = useState('');
   const [expandedTraces, setExpandedTraces] = useState<Record<string, boolean>>({});
   const recognitionRef = useRef<any>(null);
+  const userMutedVoiceRef = useRef(false);
+  const handsFreeRef = useRef(false);
+  const voiceSpeakRef = useRef(false);
+  const isOpenRef = useRef(false);
+  const voiceActionsRef = useRef<{
+    preferredLanguage: AiLanguage;
+    handleSendMessage: (overrideText?: string) => void;
+    startVoiceListening: (activateVoiceReply?: boolean) => void;
+    handleVoiceTranscript: (transcript: string) => void;
+  }>({
+    preferredLanguage: 'auto',
+    handleSendMessage: () => {},
+    startVoiceListening: () => {},
+    handleVoiceTranscript: () => {},
+  });
 
   // Satisfaction & Follow-up states
   const [awaitingFollowupText, setAwaitingFollowupText] = useState(false);
@@ -136,6 +161,18 @@ export const KognitiAiSupportWidget: React.FC<KognitiAiSupportWidgetProps> = ({
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    handsFreeRef.current = handsFreeMode;
+  }, [handsFreeMode]);
+
+  useEffect(() => {
+    voiceSpeakRef.current = voiceSpeakEnabled;
+  }, [voiceSpeakEnabled]);
+
+  useEffect(() => {
+    isOpenRef.current = isOpen;
+  }, [isOpen]);
 
   const customerCtx: AiCustomerContext = {
     id: b2cUser?.id || b2bBusiness?.id || '',
@@ -165,12 +202,29 @@ export const KognitiAiSupportWidget: React.FC<KognitiAiSupportWidgetProps> = ({
       const detail = (ev as CustomEvent)?.detail || {};
       setIsOpen(true);
       if (detail.initialMessage) {
-        handleSendMessage(String(detail.initialMessage));
+        voiceActionsRef.current.handleSendMessage(String(detail.initialMessage));
+      } else if (detail.startVoice) {
+        setTimeout(() => {
+          voiceActionsRef.current.startVoiceListening(true);
+        }, 140);
       }
     };
     window.addEventListener('km:open-ai-support', handler);
     return () => window.removeEventListener('km:open-ai-support', handler);
-  });
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      try {
+        recognitionRef.current?.abort?.();
+      } catch {}
+      if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+        try {
+          window.speechSynthesis.cancel();
+        } catch {}
+      }
+    };
+  }, []);
 
   useEffect(() => {
     if (!isOpen || !conversation?.conversationId) return;
@@ -220,52 +274,189 @@ export const KognitiAiSupportWidget: React.FC<KognitiAiSupportWidgetProps> = ({
     return () => clearTimeout(timer);
   }, [conversation?.conversationId, conversation?.resolutionState, conversation?.messages?.length, conversation?.updatedAt]);
 
-  const speakText = (txt: string, lang: AiLanguage = 'en') => {
-    if (!voiceSpeakEnabled || typeof window === 'undefined' || !('speechSynthesis' in window)) return;
+  const stopVoiceListening = useCallback(() => {
     try {
-      window.speechSynthesis.cancel();
-      const plain = txt.replace(/\*\*|`/g, '').slice(0, 420);
-      const utter = new SpeechSynthesisUtterance(plain);
-      utter.lang = lang === 'hi' ? 'hi-IN' : 'en-IN';
-      window.speechSynthesis.speak(utter);
+      recognitionRef.current?.stop?.();
     } catch {}
-  };
+    recognitionRef.current = null;
+    setListening(false);
+    setInterimTranscript('');
+  }, []);
 
-  const toggleVoiceInput = () => {
+  const stopVoiceSpeaking = useCallback(() => {
+    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+      try {
+        window.speechSynthesis.cancel();
+      } catch {}
+    }
+    setIsSpeaking(false);
+  }, []);
+
+  const speakText = useCallback(
+    (
+      txt: string,
+      lang: AiLanguage = 'en',
+      options?: { force?: boolean; onFinished?: () => void }
+    ) => {
+      const shouldSpeak = options?.force || voiceSpeakRef.current;
+      if (!shouldSpeak || typeof window === 'undefined' || !('speechSynthesis' in window)) {
+        options?.onFinished?.();
+        return;
+      }
+      try {
+        window.speechSynthesis.cancel();
+        const plain = String(txt || '')
+          .replace(/\*\*|`/g, '')
+          .replace(/https?:\/\/\S+/g, '')
+          .slice(0, 480)
+          .trim();
+        if (!plain) {
+          options?.onFinished?.();
+          return;
+        }
+        const utter = new SpeechSynthesisUtterance(plain);
+        utter.lang = lang === 'hi' ? 'hi-IN' : 'en-IN';
+        utter.rate = 1.02;
+        utter.onstart = () => setIsSpeaking(true);
+        utter.onend = () => {
+          setIsSpeaking(false);
+          options?.onFinished?.();
+        };
+        utter.onerror = () => {
+          setIsSpeaking(false);
+          options?.onFinished?.();
+        };
+        setIsSpeaking(true);
+        window.speechSynthesis.speak(utter);
+      } catch {
+        setIsSpeaking(false);
+        options?.onFinished?.();
+      }
+    },
+    []
+  );
+
+  const startVoiceListening = useCallback((activateVoiceReply = true) => {
     if (typeof window === 'undefined') return;
     const SpeechRec = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
     if (!SpeechRec) {
-      setErrorMsg('Voice input is not supported in this browser. Please type your query.');
+      setErrorMsg('Voice commands are not supported in this browser. Please use Chrome, Edge, or Safari.');
       return;
     }
-    if (listening && recognitionRef.current) {
-      recognitionRef.current.stop();
-      setListening(false);
-      return;
+
+    stopVoiceSpeaking();
+
+    if (recognitionRef.current) {
+      try {
+        recognitionRef.current.abort();
+      } catch {}
+      recognitionRef.current = null;
     }
+
+    if (activateVoiceReply && !userMutedVoiceRef.current) {
+      setVoiceSpeakEnabled(true);
+      voiceSpeakRef.current = true;
+    }
+
     setErrorMsg('');
+    setVoiceCommandBanner('');
+    setInterimTranscript('');
+
     const rec = new SpeechRec();
-    rec.lang = preferredLanguage === 'hi' ? 'hi-IN' : 'en-IN';
-    rec.interimResults = false;
+    rec.lang = voiceActionsRef.current.preferredLanguage === 'hi' ? 'hi-IN' : 'en-IN';
+    rec.continuous = false;
+    rec.interimResults = true;
     rec.maxAlternatives = 1;
+
+    let handledFinal = false;
+
     rec.onresult = (ev: any) => {
-      const transcript = ev.results?.[0]?.[0]?.transcript || '';
-      if (transcript) {
-        setInputText((prev) => (prev ? `${prev} ${transcript}` : transcript));
+      let interim = '';
+      let finalText = '';
+      for (let i = ev.resultIndex; i < ev.results.length; i += 1) {
+        const piece = ev.results[i]?.[0]?.transcript || '';
+        if (ev.results[i]?.isFinal) {
+          finalText += `${piece} `;
+        } else {
+          interim += piece;
+        }
       }
-      setListening(false);
+
+      const trimmedInterim = interim.trim();
+      if (trimmedInterim) {
+        setInterimTranscript(trimmedInterim);
+      }
+
+      const cleanFinal = finalText.trim();
+      if (cleanFinal && !handledFinal) {
+        handledFinal = true;
+        setListening(false);
+        setInterimTranscript('');
+        recognitionRef.current = null;
+        voiceActionsRef.current.handleVoiceTranscript(cleanFinal);
+      }
     };
-    rec.onerror = () => setListening(false);
-    rec.onend = () => setListening(false);
+
+    rec.onerror = (ev: any) => {
+      setListening(false);
+      setInterimTranscript('');
+      recognitionRef.current = null;
+      const errCode = ev?.error || '';
+      if (errCode === 'not-allowed' || errCode === 'service-not-allowed') {
+        setHandsFreeMode(false);
+        handsFreeRef.current = false;
+        setErrorMsg('Microphone permission denied. Please allow microphone access to use voice commands.');
+      } else if (errCode === 'no-speech') {
+        if (handsFreeRef.current) {
+          setHandsFreeMode(false);
+          handsFreeRef.current = false;
+          setVoiceCommandBanner('No speech heard — tap Mic to continue voice mode.');
+        } else {
+          setVoiceCommandBanner('No speech heard. Tap the Mic button and speak clearly.');
+        }
+      } else if (errCode && errCode !== 'aborted') {
+        setErrorMsg(`Voice input stopped (${errCode}). Tap Mic to try again.`);
+      }
+    };
+
+    rec.onend = () => {
+      setListening(false);
+      recognitionRef.current = null;
+    };
+
     recognitionRef.current = rec;
     setListening(true);
-    rec.start();
+    try {
+      rec.start();
+    } catch {
+      setListening(false);
+      recognitionRef.current = null;
+      setErrorMsg('Could not start microphone. Please try again.');
+    }
+  }, [stopVoiceSpeaking]);
+
+  const toggleVoiceInput = () => {
+    if (listening) {
+      setHandsFreeMode(false);
+      handsFreeRef.current = false;
+      stopVoiceListening();
+      return;
+    }
+    startVoiceListening(true);
   };
 
-  const handleLoadHistory = async () => {
+  const handleLoadHistory = async (forceOpen?: boolean) => {
     const list = await aiSupportService.listMyConversations(customerCtx);
     setPastConversations(list);
-    setShowHistory(!showHistory);
+    setShowHistory((prev) => (typeof forceOpen === 'boolean' ? forceOpen : !prev));
+  };
+
+  const handleCloseWidget = () => {
+    setHandsFreeMode(false);
+    handsFreeRef.current = false;
+    stopVoiceListening();
+    stopVoiceSpeaking();
+    setIsOpen(false);
   };
 
   const handleStartNewChat = () => {
@@ -338,7 +529,17 @@ export const KognitiAiSupportWidget: React.FC<KognitiAiSupportWidgetProps> = ({
       setConversation(res.conversation);
       if (res.humanOnline !== undefined) setHumanOnline(res.humanOnline);
       if (res.reply?.content) {
-        speakText(res.reply.content, res.reply.detectedLanguage || 'en');
+        speakText(res.reply.content, res.reply.detectedLanguage || 'en', {
+          onFinished: () => {
+            if (handsFreeRef.current && isOpenRef.current) {
+              setTimeout(() => {
+                if (handsFreeRef.current && isOpenRef.current) {
+                  startVoiceListening(true);
+                }
+              }, 420);
+            }
+          },
+        });
       }
     } else {
       setErrorMsg(res.error || 'Could not send message. Please try again.');
@@ -438,13 +639,159 @@ export const KognitiAiSupportWidget: React.FC<KognitiAiSupportWidgetProps> = ({
 
   const isDisabledByAdmin = config?.enabled === false;
 
+  const handleVoiceTranscript = (rawTranscript: string) => {
+    const transcript = String(rawTranscript || '').trim();
+    if (!transcript) return;
+
+    const resumeHandsFree = () => {
+      if (handsFreeRef.current && isOpenRef.current) {
+        setTimeout(() => {
+          if (handsFreeRef.current && isOpenRef.current) {
+            startVoiceListening(true);
+          }
+        }, 420);
+      }
+    };
+
+    const cmd = parseAiVoiceCommand(transcript, { hasConfirmationBar: showConfirmationBar });
+    if (!cmd) {
+      setVoiceCommandBanner(`Voice Query: "${transcript}"`);
+      handleSendMessage(transcript);
+      return;
+    }
+
+    setVoiceCommandBanner(`Voice Command: "${transcript}"`);
+    switch (cmd.type) {
+      case 'new_chat':
+        handleStartNewChat();
+        speakText(cmd.spokenFeedback, 'en', { onFinished: resumeHandsFree });
+        break;
+      case 'close_widget':
+        handleCloseWidget();
+        break;
+      case 'open_history':
+        handleLoadHistory(true);
+        speakText(cmd.spokenFeedback, 'en', { onFinished: resumeHandsFree });
+        break;
+      case 'close_history':
+        setShowHistory(false);
+        speakText(cmd.spokenFeedback, 'en', { onFinished: resumeHandsFree });
+        break;
+      case 'voice_help':
+        setShowVoiceGuide(true);
+        speakText(cmd.spokenFeedback, 'en', {
+          force: !userMutedVoiceRef.current,
+          onFinished: resumeHandsFree,
+        });
+        break;
+      case 'mute_voice':
+        userMutedVoiceRef.current = true;
+        setVoiceSpeakEnabled(false);
+        voiceSpeakRef.current = false;
+        stopVoiceSpeaking();
+        setVoiceCommandBanner('Voice replies muted.');
+        break;
+      case 'unmute_voice':
+        userMutedVoiceRef.current = false;
+        setVoiceSpeakEnabled(true);
+        voiceSpeakRef.current = true;
+        speakText(cmd.spokenFeedback, 'en', { force: true, onFinished: resumeHandsFree });
+        break;
+      case 'repeat_reply': {
+        userMutedVoiceRef.current = false;
+        setVoiceSpeakEnabled(true);
+        voiceSpeakRef.current = true;
+        const lastAi = [...displayedMessages]
+          .reverse()
+          .find((m) => m.role === 'assistant' || m.role === 'human_agent');
+        speakText(lastAi?.content || DEFAULT_WELCOME, lastAi?.detectedLanguage || 'en', {
+          force: true,
+          onFinished: resumeHandsFree,
+        });
+        break;
+      }
+      case 'hands_free_on':
+        userMutedVoiceRef.current = false;
+        setVoiceSpeakEnabled(true);
+        voiceSpeakRef.current = true;
+        setHandsFreeMode(true);
+        handsFreeRef.current = true;
+        speakText(cmd.spokenFeedback, 'en', {
+          force: true,
+          onFinished: () => {
+            if (handsFreeRef.current && isOpenRef.current) {
+              setTimeout(() => {
+                if (handsFreeRef.current && isOpenRef.current) startVoiceListening(true);
+              }, 350);
+            }
+          },
+        });
+        break;
+      case 'hands_free_off':
+        setHandsFreeMode(false);
+        handsFreeRef.current = false;
+        stopVoiceListening();
+        speakText(cmd.spokenFeedback, 'en', { force: !userMutedVoiceRef.current });
+        break;
+      case 'set_language':
+        setPreferredLanguage(cmd.language);
+        speakText(cmd.spokenFeedback, cmd.language === 'auto' ? 'en' : cmd.language, {
+          force: !userMutedVoiceRef.current,
+          onFinished: resumeHandsFree,
+        });
+        break;
+      case 'resolution_yes':
+        if (conversation?.conversationId) {
+          handleResolutionChoice('yes');
+        }
+        speakText(cmd.spokenFeedback, 'en', { onFinished: resumeHandsFree });
+        break;
+      case 'resolution_no':
+        if (conversation?.conversationId) {
+          handleResolutionChoice('no');
+        }
+        speakText(cmd.spokenFeedback, 'en', { onFinished: resumeHandsFree });
+        break;
+      case 'escalate_human':
+        if (conversation?.conversationId) {
+          handleResolutionChoice('escalate');
+        } else {
+          handleSendMessage('I would like to speak with a human support executive.');
+        }
+        speakText(cmd.spokenFeedback, 'en');
+        break;
+      case 'track_ticket':
+        if (onTrackTicket) {
+          speakText(cmd.spokenFeedback, 'en', { force: !userMutedVoiceRef.current });
+          stopVoiceListening();
+          setIsOpen(false);
+          onTrackTicket(cmd.ticketNumber);
+        } else {
+          handleSendMessage(`Track ticket ${cmd.ticketNumber}`);
+        }
+        break;
+      case 'navigate':
+        speakText(cmd.spokenFeedback, 'en', { force: !userMutedVoiceRef.current });
+        setHandsFreeMode(false);
+        handsFreeRef.current = false;
+        stopVoiceListening();
+        setIsOpen(false);
+        navigateTo(cmd.path);
+        break;
+    }
+  };
+
+  voiceActionsRef.current = {
+    preferredLanguage,
+    handleSendMessage,
+    startVoiceListening,
+    handleVoiceTranscript,
+  };
+
   return (
     <>
       {!isOpen && (
-        <button
-          type="button"
-          onClick={() => setIsOpen(true)}
-          aria-label="Open KOGNITI AI Support"
+        <div
           className="km-ai-launcher"
           style={{
             position: 'fixed',
@@ -453,43 +800,78 @@ export const KognitiAiSupportWidget: React.FC<KognitiAiSupportWidgetProps> = ({
             zIndex: 9995,
             display: 'flex',
             alignItems: 'center',
-            gap: '10px',
-            background: 'linear-gradient(135deg, #5B2C48 0%, #3E1A30 100%)',
-            color: '#FFFFFF',
-            border: '1.5px solid rgba(255,255,255,0.22)',
-            padding: '12px 18px',
-            borderRadius: '999px',
-            boxShadow: '0 10px 28px rgba(91, 44, 72, 0.45), 0 4px 12px rgba(0, 0, 0, 0.25)',
-            cursor: 'pointer',
-            fontWeight: 800,
-            fontSize: '0.88rem',
-            letterSpacing: '0.01em',
+            gap: '8px',
           }}
         >
-          <span
+          <button
+            type="button"
+            title="Start Voice Command (Speak to KOGNITI AI)"
+            aria-label="Start AI Voice Command"
+            onClick={() => {
+              setIsOpen(true);
+              setTimeout(() => startVoiceListening(true), 140);
+            }}
             style={{
-              width: '28px',
-              height: '28px',
+              width: '46px',
+              height: '46px',
               borderRadius: '50%',
-              background: 'rgba(255,255,255,0.16)',
+              background: 'linear-gradient(135deg, #059669 0%, #047857 100%)',
+              color: '#FFFFFF',
+              border: '1.5px solid rgba(255,255,255,0.28)',
+              boxShadow: '0 8px 22px rgba(5, 150, 105, 0.38)',
+              cursor: 'pointer',
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
             }}
           >
-            <Bot size={17} color="#FFFFFF" />
-          </span>
-          <span>KOGNITI AI Support</span>
-          <span
+            <Mic size={19} />
+          </button>
+          <button
+            type="button"
+            onClick={() => setIsOpen(true)}
+            aria-label="Open KOGNITI AI Support"
             style={{
-              width: '8px',
-              height: '8px',
-              borderRadius: '50%',
-              background: isDisabledByAdmin ? '#94A3B8' : '#34D399',
-              boxShadow: isDisabledByAdmin ? 'none' : '0 0 0 3px rgba(52, 211, 153, 0.25)',
+              display: 'flex',
+              alignItems: 'center',
+              gap: '10px',
+              background: 'linear-gradient(135deg, #5B2C48 0%, #3E1A30 100%)',
+              color: '#FFFFFF',
+              border: '1.5px solid rgba(255,255,255,0.22)',
+              padding: '12px 18px',
+              borderRadius: '999px',
+              boxShadow: '0 10px 28px rgba(91, 44, 72, 0.45), 0 4px 12px rgba(0, 0, 0, 0.25)',
+              cursor: 'pointer',
+              fontWeight: 800,
+              fontSize: '0.88rem',
+              letterSpacing: '0.01em',
             }}
-          />
-        </button>
+          >
+            <span
+              style={{
+                width: '28px',
+                height: '28px',
+                borderRadius: '50%',
+                background: 'rgba(255,255,255,0.16)',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+              }}
+            >
+              <Bot size={17} color="#FFFFFF" />
+            </span>
+            <span>KOGNITI AI Support</span>
+            <span
+              style={{
+                width: '8px',
+                height: '8px',
+                borderRadius: '50%',
+                background: isDisabledByAdmin ? '#94A3B8' : '#34D399',
+                boxShadow: isDisabledByAdmin ? 'none' : '0 0 0 3px rgba(52, 211, 153, 0.25)',
+              }}
+            />
+          </button>
+        </div>
       )}
 
       {isOpen && (
@@ -568,12 +950,46 @@ export const KognitiAiSupportWidget: React.FC<KognitiAiSupportWidgetProps> = ({
             <div style={{ display: 'flex', alignItems: 'center', gap: '0.28rem' }}>
               <button
                 type="button"
+                title={handsFreeMode ? 'Disable Hands-Free Voice Loop' : 'Enable Hands-Free Voice Mode'}
+                aria-label="Toggle Hands-Free Voice Mode"
+                onClick={() => {
+                  const next = !handsFreeMode;
+                  setHandsFreeMode(next);
+                  handsFreeRef.current = next;
+                  if (next) {
+                    userMutedVoiceRef.current = false;
+                    setVoiceSpeakEnabled(true);
+                    voiceSpeakRef.current = true;
+                    startVoiceListening(true);
+                  } else {
+                    stopVoiceListening();
+                  }
+                }}
+                style={{
+                  background: handsFreeMode ? '#059669' : 'rgba(255,255,255,0.12)',
+                  border: 'none',
+                  color: '#fff',
+                  width: '28px',
+                  height: '28px',
+                  borderRadius: '8px',
+                  cursor: 'pointer',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                }}
+              >
+                <Radio size={14} />
+              </button>
+              <button
+                type="button"
                 title={voiceSpeakEnabled ? 'Mute Voice Playback' : 'Read Replies Aloud'}
                 onClick={() => {
                   const next = !voiceSpeakEnabled;
+                  userMutedVoiceRef.current = !next;
                   setVoiceSpeakEnabled(next);
-                  if (!next && typeof window !== 'undefined' && 'speechSynthesis' in window) {
-                    window.speechSynthesis.cancel();
+                  voiceSpeakRef.current = next;
+                  if (!next) {
+                    stopVoiceSpeaking();
                   }
                 }}
                 style={{
@@ -593,8 +1009,27 @@ export const KognitiAiSupportWidget: React.FC<KognitiAiSupportWidgetProps> = ({
               </button>
               <button
                 type="button"
+                title="Voice Commands Guide"
+                onClick={() => setShowVoiceGuide((prev) => !prev)}
+                style={{
+                  background: showVoiceGuide ? 'rgba(253,230,138,0.28)' : 'rgba(255,255,255,0.12)',
+                  border: 'none',
+                  color: '#fff',
+                  width: '28px',
+                  height: '28px',
+                  borderRadius: '8px',
+                  cursor: 'pointer',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                }}
+              >
+                <HelpCircle size={14} />
+              </button>
+              <button
+                type="button"
                 title="Conversation History"
-                onClick={handleLoadHistory}
+                onClick={() => handleLoadHistory()}
                 style={{
                   background: 'rgba(255,255,255,0.12)',
                   border: 'none',
@@ -632,7 +1067,7 @@ export const KognitiAiSupportWidget: React.FC<KognitiAiSupportWidgetProps> = ({
               <button
                 type="button"
                 aria-label="Close KOGNITI AI Support"
-                onClick={() => setIsOpen(false)}
+                onClick={handleCloseWidget}
                 style={{
                   background: 'rgba(255,255,255,0.12)',
                   border: 'none',
@@ -651,7 +1086,7 @@ export const KognitiAiSupportWidget: React.FC<KognitiAiSupportWidgetProps> = ({
             </div>
           </div>
 
-          {/* Language Selector + Security Strip */}
+          {/* Language Selector + Security + Voice Strip */}
           <div
             style={{
               background: '#FDF4F9',
@@ -666,9 +1101,30 @@ export const KognitiAiSupportWidget: React.FC<KognitiAiSupportWidgetProps> = ({
               flexWrap: 'wrap',
             }}
           >
-            <span style={{ display: 'flex', alignItems: 'center', gap: '0.28rem', fontWeight: 600 }}>
-              <ShieldCheck size={12} /> Never share OTP/passwords/CVV
-            </span>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', flexWrap: 'wrap' }}>
+              <span style={{ display: 'flex', alignItems: 'center', gap: '0.28rem', fontWeight: 600 }}>
+                <ShieldCheck size={12} /> Never share OTP/passwords/CVV
+              </span>
+              <button
+                type="button"
+                onClick={() => setShowVoiceGuide((prev) => !prev)}
+                style={{
+                  border: 'none',
+                  borderRadius: '999px',
+                  padding: '0.1rem 0.45rem',
+                  fontSize: '0.63rem',
+                  fontWeight: 700,
+                  cursor: 'pointer',
+                  background: handsFreeMode ? '#DCFCE7' : 'rgba(91,44,72,0.1)',
+                  color: handsFreeMode ? '#15803D' : '#5B2C48',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '0.22rem',
+                }}
+              >
+                <Mic size={10} /> {handsFreeMode ? 'Hands-Free Active' : 'Voice Commands'}
+              </button>
+            </div>
             <div style={{ display: 'flex', alignItems: 'center', gap: '0.25rem' }}>
               <Globe size={11} />
               {(
@@ -699,6 +1155,68 @@ export const KognitiAiSupportWidget: React.FC<KognitiAiSupportWidgetProps> = ({
               ))}
             </div>
           </div>
+
+          {/* Voice Commands Guide Drawer */}
+          {showVoiceGuide && (
+            <div
+              style={{
+                background: '#F0FDF4',
+                borderBottom: '1px solid #BBF7D0',
+                padding: '0.65rem 0.8rem',
+                maxHeight: '210px',
+                overflowY: 'auto',
+              }}
+            >
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.4rem' }}>
+                <span style={{ fontSize: '0.75rem', fontWeight: 800, color: '#065F46', display: 'flex', alignItems: 'center', gap: '0.3rem' }}>
+                  <Mic size={13} /> Active Voice Commands (Tap Mic &amp; Speak or Click)
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setShowVoiceGuide(false)}
+                  style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#065F46', fontSize: '0.75rem', fontWeight: 700 }}
+                >
+                  Hide
+                </button>
+              </div>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '0.4rem' }}>
+                {VOICE_COMMAND_EXAMPLES.map((group) => (
+                  <div key={group.category}>
+                    <div style={{ fontSize: '0.66rem', fontWeight: 700, color: '#047857', marginBottom: '0.2rem' }}>
+                      {group.category}
+                    </div>
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.28rem' }}>
+                      {group.examples.map((ex) => {
+                        const cleanPhrase = ex.replace(/"/g, '').split('/')[0].trim();
+                        return (
+                          <button
+                            key={ex}
+                            type="button"
+                            onClick={() => {
+                              setShowVoiceGuide(false);
+                              handleVoiceTranscript(cleanPhrase);
+                            }}
+                            style={{
+                              background: '#FFFFFF',
+                              border: '1px solid #A7F3D0',
+                              borderRadius: '999px',
+                              padding: '0.18rem 0.5rem',
+                              fontSize: '0.68rem',
+                              fontWeight: 600,
+                              color: '#064E3B',
+                              cursor: 'pointer',
+                            }}
+                          >
+                            {ex}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
 
           {/* History Drawer */}
           {showHistory && (
@@ -1260,6 +1778,99 @@ export const KognitiAiSupportWidget: React.FC<KognitiAiSupportWidgetProps> = ({
             </div>
           )}
 
+          {/* Active Voice Listening / Speaking / Command Feedback Bar */}
+          {(listening || isSpeaking || voiceCommandBanner) && (
+            <div
+              style={{
+                padding: '0.45rem 0.8rem',
+                background: listening ? '#FEF2F2' : isSpeaking ? '#ECFDF5' : '#F8FAFC',
+                borderTop: `1px solid ${listening ? '#FECACA' : isSpeaking ? '#A7F3D0' : '#E2E8F0'}`,
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: '0.5rem',
+                fontSize: '0.73rem',
+              }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', minWidth: 0, flex: 1 }}>
+                {listening ? (
+                  <>
+                    <span
+                      style={{
+                        width: '8px',
+                        height: '8px',
+                        borderRadius: '50%',
+                        background: '#DC2626',
+                        flexShrink: 0,
+                      }}
+                    />
+                    <span style={{ fontWeight: 700, color: '#991B1B', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                      {interimTranscript
+                        ? `Listening: "${interimTranscript}"`
+                        : `Listening (${preferredLanguage === 'hi' ? 'हिंदी' : 'EN / Hinglish'})... Speak a query or command`}
+                    </span>
+                  </>
+                ) : isSpeaking ? (
+                  <>
+                    <Volume2 size={14} color="#059669" />
+                    <span style={{ fontWeight: 700, color: '#065F46' }}>
+                      Speaking reply{handsFreeMode ? ' (Hands-Free auto-listen next)' : ''}...
+                    </span>
+                  </>
+                ) : (
+                  <span style={{ fontWeight: 600, color: '#475569', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                    {voiceCommandBanner}
+                  </span>
+                )}
+              </div>
+              {listening && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setHandsFreeMode(false);
+                    handsFreeRef.current = false;
+                    stopVoiceListening();
+                  }}
+                  style={{
+                    background: '#DC2626',
+                    color: '#fff',
+                    border: 'none',
+                    borderRadius: '6px',
+                    padding: '0.18rem 0.5rem',
+                    fontSize: '0.68rem',
+                    fontWeight: 700,
+                    cursor: 'pointer',
+                    flexShrink: 0,
+                  }}
+                >
+                  Stop
+                </button>
+              )}
+              {!listening && isSpeaking && (
+                <button
+                  type="button"
+                  onClick={stopVoiceSpeaking}
+                  style={{
+                    background: '#059669',
+                    color: '#fff',
+                    border: 'none',
+                    borderRadius: '6px',
+                    padding: '0.18rem 0.5rem',
+                    fontSize: '0.68rem',
+                    fontWeight: 700,
+                    cursor: 'pointer',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '0.2rem',
+                    flexShrink: 0,
+                  }}
+                >
+                  <Square size={9} fill="#fff" /> Stop Audio
+                </button>
+              )}
+            </div>
+          )}
+
           {/* Pending Attachments + Error */}
           {(pendingAttachments.length > 0 || errorMsg) && (
             <div style={{ padding: '0.45rem 0.8rem', background: '#FFFFFF', borderTop: '1px solid #E2E8F0' }}>
@@ -1344,13 +1955,14 @@ export const KognitiAiSupportWidget: React.FC<KognitiAiSupportWidgetProps> = ({
             </button>
             <button
               type="button"
-              title={listening ? 'Stop Voice Input' : 'Speak Query (English / Hindi)'}
+              title={listening ? 'Stop Voice Command' : 'Voice Command (Speak Query or Command)'}
+              aria-label={listening ? 'Stop Voice Command' : 'Start Voice Command'}
               onClick={toggleVoiceInput}
               disabled={sending}
               style={{
-                background: listening ? '#FEE2E2' : '#F1F5F9',
-                border: `1px solid ${listening ? '#FCA5A5' : '#E2E8F0'}`,
-                color: listening ? '#DC2626' : '#334155',
+                background: listening ? '#FEE2E2' : handsFreeMode ? '#DCFCE7' : '#F1F5F9',
+                border: `1px solid ${listening ? '#FCA5A5' : handsFreeMode ? '#86EFAC' : '#E2E8F0'}`,
+                color: listening ? '#DC2626' : handsFreeMode ? '#15803D' : '#334155',
                 width: '34px',
                 height: '36px',
                 borderRadius: '10px',
@@ -1369,10 +1981,10 @@ export const KognitiAiSupportWidget: React.FC<KognitiAiSupportWidgetProps> = ({
               onChange={(e) => setInputText(e.target.value)}
               placeholder={
                 listening
-                  ? 'Listening... speak now'
+                  ? interimTranscript || 'Listening... speak query or voice command'
                   : awaitingFollowupText
                   ? 'Explain what is still wrong...'
-                  : 'Ask in English, हिंदी or Hinglish...'
+                  : 'Ask or tap Mic for Voice Command...'
               }
               style={{
                 flex: 1,
