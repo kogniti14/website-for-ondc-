@@ -138,7 +138,11 @@ class SupportTicketService {
     expectedResolutionDate?: string;
     holdReason?: string;
     resolutionNote?: string;
-    priority?: 'low' | 'normal' | 'high' | 'urgent';
+    priority?: 'low' | 'normal' | 'high' | 'urgent' | 'critical';
+    department?: string;
+    assignedExecutiveId?: string;
+    assignedExecutiveName?: string;
+    assignedExecutiveEmail?: string;
     adminUpdatedBy?: string;
     notifyCustomer?: boolean;
   }): Promise<{
@@ -177,6 +181,95 @@ class SupportTicketService {
       };
     } catch (err: any) {
       return { success: false, error: err?.message || 'Network error updating ticket.' };
+    }
+  }
+
+  async replyToTicket(payload: {
+    ticketNumber: string;
+    message: string;
+    senderName?: string;
+    customerEmail?: string;
+    customerId?: string;
+    nextStatus?: SupportTicketStatus;
+    notifyCustomer?: boolean;
+    isAdmin?: boolean;
+  }): Promise<{ success: boolean; ticket?: SupportTicket; error?: string }> {
+    try {
+      const isAdmin = Boolean(payload.isAdmin);
+      const url = `${getProductionApiUrl('/api/support-tickets.php')}?action=reply${isAdmin ? '&admin_role=super_admin' : ''}`;
+      const res = await fetch(url, {
+        method: 'POST',
+        headers: isAdmin ? getAdminAuthHeaders() : { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ...payload, action: 'reply' }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data?.success || !data?.ticket) {
+        return { success: false, error: data?.error || 'Failed to send reply.' };
+      }
+      if (isAdmin) {
+        const list = this.getCachedTickets();
+        const idx = list.findIndex((t) => t.ticketNumber === data.ticket.ticketNumber);
+        if (idx >= 0) list[idx] = data.ticket;
+        else list.unshift(data.ticket);
+        this.setCachedTickets([...list]);
+      }
+      return { success: true, ticket: data.ticket };
+    } catch (err: any) {
+      return { success: false, error: err?.message || 'Network error sending reply.' };
+    }
+  }
+
+  async addInternalNote(payload: {
+    ticketNumber: string;
+    note: string;
+    authorName?: string;
+  }): Promise<{ success: boolean; ticket?: SupportTicket; error?: string }> {
+    try {
+      const url = `${getProductionApiUrl('/api/support-tickets.php')}?action=note&admin_role=super_admin`;
+      const res = await fetch(url, {
+        method: 'POST',
+        headers: getAdminAuthHeaders(),
+        body: JSON.stringify({ ...payload, action: 'note' }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data?.success || !data?.ticket) {
+        return { success: false, error: data?.error || 'Failed to add note.' };
+      }
+      const list = this.getCachedTickets();
+      const idx = list.findIndex((t) => t.ticketNumber === data.ticket.ticketNumber);
+      if (idx >= 0) {
+        list[idx] = data.ticket;
+        this.setCachedTickets([...list]);
+      }
+      return { success: true, ticket: data.ticket };
+    } catch (err: any) {
+      return { success: false, error: err?.message || 'Network error adding note.' };
+    }
+  }
+
+  async reopenTicket(payload: {
+    ticketNumber: string;
+    reason?: string;
+    customerEmail?: string;
+    customerId?: string;
+    actorName?: string;
+    isAdmin?: boolean;
+  }): Promise<{ success: boolean; ticket?: SupportTicket; error?: string }> {
+    try {
+      const isAdmin = Boolean(payload.isAdmin);
+      const url = `${getProductionApiUrl('/api/support-tickets.php')}?action=reopen${isAdmin ? '&admin_role=super_admin' : ''}`;
+      const res = await fetch(url, {
+        method: 'POST',
+        headers: isAdmin ? getAdminAuthHeaders() : { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ...payload, action: 'reopen' }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data?.success || !data?.ticket) {
+        return { success: false, error: data?.error || 'Failed to reopen ticket.' };
+      }
+      return { success: true, ticket: data.ticket };
+    } catch (err: any) {
+      return { success: false, error: err?.message || 'Network error reopening ticket.' };
     }
   }
 

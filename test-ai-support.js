@@ -1,0 +1,302 @@
+/**
+ * KOGNITI MINDS PRIVATE LIMITED — KOGNITI AI Support & Ticket Automation E2E Test Suite
+ * Tests all 13+ scenarios against the real Express backend routers & persistent storage.
+ */
+
+import http from 'http';
+import fs from 'fs';
+import path from 'path';
+import express from 'express';
+import { aiSupportRouter } from './server/routes/aiSupportRouter.js';
+import { supportTicketRouter } from './server/routes/supportTicketRouter.js';
+import { persistentStore } from './server/storage/persistentStore.js';
+
+let passed = 0;
+let total = 0;
+
+function assert(cond, label) {
+  total++;
+  if (!cond) {
+    console.error(`  ✗ FAIL: ${label}`);
+    process.exitCode = 1;
+    throw new Error(`Assertion failed: ${label}`);
+  }
+  passed++;
+  console.log(`  ✓ PASS: ${label}`);
+}
+
+const PORT = 3198;
+const BASE = `http://127.0.0.1:${PORT}`;
+
+async function reqJson(urlPath, opts = {}) {
+  const res = await fetch(`${BASE}${urlPath}`, opts);
+  const text = await res.text();
+  let body = null;
+  try {
+    body = JSON.parse(text);
+  } catch {
+    body = text;
+  }
+  return { status: res.status, body };
+}
+
+async function run() {
+  console.log('================================================================================');
+  console.log('  KOGNITI AI SUPPORT & TICKET AUTOMATION — END-TO-END TEST SUITE');
+  console.log('================================================================================');
+
+  // Seed persistent defaults cleanly
+  persistentStore.initializeDefaults();
+
+  const app = express();
+  app.use(express.json({ limit: '10mb' }));
+  app.use('/api/ai-support', aiSupportRouter);
+  app.use('/api/ai-support.php', aiSupportRouter);
+  app.use('/api/support-tickets', supportTicketRouter);
+  app.use('/api/support-tickets.php', supportTicketRouter);
+
+  const server = http.createServer(app);
+  await new Promise((resolve) => server.listen(PORT, '127.0.0.1', resolve));
+
+  const adminHeaders = {
+    'Content-Type': 'application/json',
+    Authorization: 'Bearer super_admin',
+    'X-Admin-Role': 'super_admin',
+  };
+
+  try {
+    // 1. Public Config & Welcome Message
+    console.log('\n--- 1. Configuration & Security Masking ---');
+    const cfgRes = await reqJson('/api/ai-support.php?action=config');
+    assert(cfgRes.status === 200 && cfgRes.body.success, 'GET /config returns HTTP 200');
+    assert(
+      cfgRes.body.settings.welcomeMessage.includes('KOGNITI MINDS'),
+      'Default welcome message includes KOGNITI MINDS'
+    );
+    assert(cfgRes.body.settings.geminiApiKey === undefined, 'No secret API key leaked to public config');
+
+    // PII/Password masking test
+    const piiChat = await reqJson('/api/ai-support.php?action=chat', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        message: 'I cannot login, my password is SecretPass123 and otp is 482910',
+        customer: { id: 'cust_test_01', name: 'Aarav Verma', email: 'aarav@example.com', role: 'b2c' },
+      }),
+    });
+    assert(piiChat.status === 200 && piiChat.body.success, 'Chat handles login query cleanly');
+    const userMsgStored = piiChat.body.conversation.messages.find((m) => m.role === 'user');
+    assert(!userMsgStored.content.includes('SecretPass123'), 'User password automatically masked before storage');
+    assert(!userMsgStored.content.includes('482910'), 'User OTP automatically masked before storage');
+    assert(piiChat.body.reply.content.includes('Security Notice'), 'Security warning returned when sensitive credentials sent');
+
+    // 2. AI Resolves Login Problem -> Customer confirms YES
+    console.log('\n--- 2. AI Resolves Login Problem + Confirmation ---');
+    const yesRes = await reqJson('/api/ai-support.php?action=confirm_resolution', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        conversationId: piiChat.body.conversation.conversationId,
+        choice: 'yes',
+        rating: 5,
+        feedback: 'Solved fast!',
+      }),
+    });
+    assert(yesRes.status === 200 && yesRes.body.conversation.resolutionState === 'ai_resolved', 'Login issue marked ai_resolved after YES confirmation');
+    assert(yesRes.body.conversation.satisfactionRating === 5, 'Satisfaction rating 5/5 recorded');
+
+    // 3. AI Resolves Product Query from Live Catalog
+    console.log('\n--- 3. Live Catalog Product Query ---');
+    const prodChat = await reqJson('/api/ai-support.php?action=chat', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        message: 'What is the price of AgroPrint 75 GSM copier paper?',
+        customer: { id: 'cust_test_02', name: 'Neha Singh', email: 'neha@example.com', role: 'b2c' },
+      }),
+    });
+    assert(prodChat.status === 200 && prodChat.body.reply.content.includes('AgroPrint'), 'AI fetched AgroPrint pricing from live products database');
+    assert(
+      prodChat.body.reply.actionsExecuted.some((a) => a.tool === 'live_catalog_search' && a.status === 'verified'),
+      'Verified live_catalog_search diagnostic action logged'
+    );
+
+    // 4. Customer Rejects AI Solution (NO -> follow-up -> NO -> Auto-Ticket KM-SUP-YYYY-XXXXXX)
+    console.log('\n--- 4. AI Rejection -> Follow-Up -> Automatic Escalation Ticket ---');
+    const no1 = await reqJson('/api/ai-support.php?action=confirm_resolution', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ conversationId: prodChat.body.conversation.conversationId, choice: 'no' }),
+    });
+    assert(no1.body.conversation.resolutionState === 'needs_followup', 'First NO prompts customer for what is still wrong');
+
+    const noFollow = await reqJson('/api/ai-support.php?action=confirm_resolution', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        conversationId: prodChat.body.conversation.conversationId,
+        choice: 'no',
+        followUpMessage: 'I need a custom 200-ton government tender pallet quote delivery timetable',
+      }),
+    });
+    assert(noFollow.status === 200, 'AI attempted secondary analysis');
+
+    const no2 = await reqJson('/api/ai-support.php?action=confirm_resolution', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ conversationId: prodChat.body.conversation.conversationId, choice: 'no' }),
+    });
+    assert(no2.body.ticket && /^KM-SUP-\d{4}-\d{6}$/.test(no2.body.ticket.ticketNumber), `Auto-generated structured Ticket ID: ${no2.body.ticket?.ticketNumber}`);
+    const escalatedTicketNum = no2.body.ticket.ticketNumber;
+
+    // Verify duplicate ticket prevention in same conversation
+    const dupEsc = await reqJson('/api/ai-support.php?action=confirm_resolution', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ conversationId: prodChat.body.conversation.conversationId, choice: 'escalate' }),
+    });
+    assert(dupEsc.body.ticket.ticketNumber === escalatedTicketNum, 'Duplicate ticket prevented in active conversation');
+
+    // 5. Explicit Human Executive Request + Critical Payment Detection
+    console.log('\n--- 5. Human Request & Critical Payment Auto-Escalation ---');
+    const critChat = await reqJson('/api/ai-support.php?action=chat', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        message: 'I was charged twice for pay_TEST12345678 and money deducted without order',
+        customer: { id: 'cust_test_03', name: 'Rohan Mehta', email: 'rohan@example.com', role: 'b2c' },
+      }),
+    });
+    assert(critChat.body.ticket && critChat.body.ticket.priority === 'critical', 'Payment deducted / duplicate payment auto-flagged as CRITICAL priority');
+    assert(critChat.body.ticket.department === 'Payment & Finance Support', 'Routed to Payment & Finance Support department');
+
+    const humanReqChat = await reqJson('/api/ai-support.php?action=chat', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        message: 'Please connect me to a human executive right now',
+        customer: { id: 'cust_test_04', name: 'Priya Nair', email: 'priya@example.com', role: 'b2b' },
+      }),
+    });
+    assert(humanReqChat.body.ticket && humanReqChat.body.ticket.status === 'escalated', 'Explicit human request immediately created escalated ticket');
+
+    // 6. Attachment Upload & Ownership Security
+    console.log('\n--- 6. Secure Attachment Upload & Access Control ---');
+    const png1x1 = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+    const upRes = await reqJson('/api/ai-support.php?action=upload', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ fileName: 'error_screen.png', fileType: 'image/png', base64: png1x1, customerEmail: 'neha@example.com' }),
+    });
+    assert(upRes.status === 200 && upRes.body.attachment?.url, 'Valid PNG screenshot uploaded securely');
+
+    const unauthAttach = await fetch(`${BASE}${upRes.body.attachment.url}&conversationId=${prodChat.body.conversation.conversationId}&email=intruder@evil.com`);
+    assert(unauthAttach.status === 403, 'Unauthorized visitor blocked (HTTP 403) from private attachment');
+
+    const unauthConv = await reqJson(`/api/ai-support.php?action=conversation&conversationId=${prodChat.body.conversation.conversationId}&email=intruder@evil.com`);
+    assert(unauthConv.status === 403, 'Unauthorized visitor blocked (HTTP 403) from another customer conversation');
+
+    // 7. Admin Assignment, Executive Reply -> Sync to Live AI Chat, Customer Tracking, Reopen, Low CSAT Auto-Reopen
+    console.log('\n--- 7. Admin Handover, Two-Way Reply Sync, Tracking & Satisfaction Auto-Reopen ---');
+    const assignRes = await reqJson('/api/support-tickets.php?action=update&admin_role=super_admin', {
+      method: 'POST',
+      headers: adminHeaders,
+      body: JSON.stringify({
+        action: 'update',
+        ticketNumber: escalatedTicketNum,
+        status: 'assigned',
+        department: 'B2B Customer Support',
+        assignedExecutiveName: 'Shaurya Kashyap',
+        assignedExecutiveEmail: 'support@kognitiminds.com',
+        resolutionNote: 'Reviewing your pallet tender quote request.',
+      }),
+    });
+    assert(assignRes.status === 200 && assignRes.body.ticket.assignedExecutiveName === 'Shaurya Kashyap', 'Ticket assigned to administrator');
+
+    const replyRes = await reqJson('/api/support-tickets.php?action=reply&admin_role=super_admin', {
+      method: 'POST',
+      headers: adminHeaders,
+      body: JSON.stringify({
+        action: 'reply',
+        ticketNumber: escalatedTicketNum,
+        message: 'We have prepared your custom 200-ton quote schedule.',
+        senderName: 'Shaurya Kashyap',
+      }),
+    });
+    assert(replyRes.status === 200 && replyRes.body.ticket.replies.length === 1, 'Admin reply saved on ticket');
+
+    // Confirm reply synced into live AI conversation
+    const convCheck = await reqJson(`/api/ai-support.php?action=conversation&conversationId=${prodChat.body.conversation.conversationId}&email=neha@example.com`);
+    assert(
+      convCheck.body.conversation.messages.some((m) => m.role === 'human_agent' && m.content.includes('200-ton quote')),
+      'Human executive reply synced live into customer AI conversation history'
+    );
+
+    // Track ticket
+    const trackRes = await reqJson(`/api/support-tickets.php?action=track&ticketNumber=${escalatedTicketNum}`);
+    assert(trackRes.status === 200 && trackRes.body.ticket.ticketNumber === escalatedTicketNum, 'Customer tracked ticket status successfully');
+
+    // Mark resolved then submit dissatisfied CSAT -> Auto-reopen & escalate!
+    await reqJson('/api/support-tickets.php?action=update&admin_role=super_admin', {
+      method: 'POST',
+      headers: adminHeaders,
+      body: JSON.stringify({ action: 'update', ticketNumber: escalatedTicketNum, status: 'resolved', resolutionNote: 'Completed' }),
+    });
+
+    const lowCsat = await reqJson('/api/ai-support.php?action=submit_feedback', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ticketNumber: escalatedTicketNum, rating: 1, satisfied: false, feedback: 'Quote PDF missing pricing breakup' }),
+    });
+    assert(lowCsat.body.autoReopened === true && lowCsat.body.ticket.status === 'escalated', 'Low CSAT automatically reopened ticket and escalated to senior support');
+
+    // Manual reopen test
+    await reqJson('/api/support-tickets.php?action=update&admin_role=super_admin', {
+      method: 'POST',
+      headers: adminHeaders,
+      body: JSON.stringify({ action: 'update', ticketNumber: escalatedTicketNum, status: 'closed' }),
+    });
+    const reopenRes = await reqJson('/api/support-tickets.php?action=reopen&admin_role=super_admin', {
+      method: 'POST',
+      headers: adminHeaders,
+      body: JSON.stringify({ action: 'reopen', ticketNumber: escalatedTicketNum, reason: 'Follow-up check' }),
+    });
+    assert(reopenRes.status === 200 && reopenRes.body.ticket.status === 'open' && reopenRes.body.ticket.reopenedCount >= 2, 'Resolved/Closed ticket can be reopened cleanly');
+
+    // 8. Self-Learning KB Suggestions + Analytics Verification
+    console.log('\n--- 8. Self-Learning KB Approval & Analytics ---');
+    const sugRes = await reqJson('/api/ai-support.php?action=suggestions&admin_role=super_admin', { headers: adminHeaders });
+    assert(sugRes.status === 200 && sugRes.body.suggestions.length > 0, 'Self-learning queue captured unresolved AI query suggestion');
+
+    const pendingSug = sugRes.body.suggestions.find((s) => s.status === 'pending_review');
+    if (pendingSug) {
+      const appSug = await reqJson('/api/ai-support.php?action=suggestion_review&admin_role=super_admin', {
+        method: 'POST',
+        headers: adminHeaders,
+        body: JSON.stringify({
+          action: 'suggestion_review',
+          id: pendingSug.id,
+          decision: 'approve',
+          title: '200-Ton Tender Delivery Timetable',
+          content: 'Institutional 200-ton pallet orders ship in staggered weekly rakes.',
+          reviewedBy: 'Shaurya Kashyap',
+        }),
+      });
+      assert(appSug.status === 200 && appSug.body.document?.sourceType === 'learned_solution', 'Admin approval promoted Self-Learning suggestion to Knowledge Base');
+    }
+
+    const anaRes = await reqJson('/api/ai-support.php?action=analytics&range=30d&admin_role=super_admin', { headers: adminHeaders });
+    assert(anaRes.status === 200 && anaRes.body.analytics.ai.totalConversations >= 3, 'Analytics dashboard tracked conversations & AI resolution rate');
+
+    console.log('\n================================================================================');
+    console.log(`  ALL KOGNITI AI SUPPORT E2E TESTS PASSED: ${passed}/${total} (100% SUCCESS)`);
+    console.log('================================================================================\n');
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+  }
+}
+
+run().catch((err) => {
+  console.error('\nAI Support E2E suite failed:', err);
+  process.exit(1);
+});

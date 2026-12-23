@@ -22,7 +22,7 @@ export const WhatsAppFloatingButton: React.FC<WhatsAppFloatingButtonProps> = ({
       onMouseLeave={() => setIsHovered(false)}
       style={{
         position: 'fixed',
-        bottom: '24px',
+        bottom: '84px',
         right: '24px',
         zIndex: 9990,
         display: 'flex',

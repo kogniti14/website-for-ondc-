@@ -297,9 +297,13 @@ export const CustomerDashboardPage: React.FC<CustomerDashboardPageProps> = ({
                 <div className="flex flex-col gap-3">
                   {myTickets.map((t) => {
                     const statusMap: Record<string, { label: string; bg: string; color: string }> = {
+                      new: { label: 'New', bg: '#EDE9FE', color: '#6D28D9' },
                       open: { label: 'Open (Awaiting Resolution)', bg: '#FEF3C7', color: '#B45309' },
-                      in_progress: { label: 'In Progress', bg: '#E0F2FE', color: '#0369A1' },
+                      assigned: { label: 'Assigned to Executive', bg: '#E0F2FE', color: '#0284C7' },
+                      in_progress: { label: 'In Progress', bg: '#DBEAFE', color: '#0369A1' },
+                      waiting_for_customer: { label: 'Waiting for Customer', bg: '#FFEDD5', color: '#C2410C' },
                       on_hold: { label: 'On Hold', bg: '#FEE2E2', color: '#B91C1C' },
+                      escalated: { label: 'Escalated', bg: '#FEF2F2', color: '#DC2626' },
                       resolved: { label: 'Solved / Resolved', bg: '#DCFCE7', color: '#15803D' },
                       closed: { label: 'Closed', bg: '#F1F5F9', color: '#475569' },
                     };
@@ -308,12 +312,25 @@ export const CustomerDashboardPage: React.FC<CustomerDashboardPageProps> = ({
                       <div key={t.ticketNumber} style={{ padding: '1rem', borderRadius: 'var(--radius-md)', border: '1px solid var(--border-color)', background: '#FFFFFF' }}>
                         <div className="flex flex-wrap items-center justify-between gap-2" style={{ marginBottom: '0.35rem' }}>
                           <strong style={{ fontFamily: 'monospace', fontSize: '0.96rem', color: '#0B2348' }}>#{t.ticketNumber}</strong>
-                          <span style={{ padding: '0.2rem 0.65rem', borderRadius: '999px', fontSize: '0.72rem', fontWeight: 800, background: meta.bg, color: meta.color }}>
-                            {meta.label}
-                          </span>
+                          <div className="flex items-center gap-2">
+                            <span style={{ padding: '0.2rem 0.65rem', borderRadius: '999px', fontSize: '0.72rem', fontWeight: 800, background: meta.bg, color: meta.color }}>
+                              {meta.label}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                window.history.pushState(null, '', `/support?trackTicket=${encodeURIComponent(t.ticketNumber || '')}`);
+                                setActiveTab('support');
+                              }}
+                              className="btn btn-outline btn-sm"
+                              style={{ padding: '0.18rem 0.55rem', fontSize: '0.72rem' }}
+                            >
+                              View / Reply
+                            </button>
+                          </div>
                         </div>
                         <div style={{ fontSize: '0.84rem', fontWeight: 600, color: '#334155' }}>
-                          {t.inquiryLabel} {t.orderRef ? `• Order: ${t.orderRef}` : ''}
+                          {t.inquiryLabel} {t.department ? `• ${t.department}` : ''} {t.orderRef ? `• Order: ${t.orderRef}` : ''}
                         </div>
                         {(t.expectedResolutionDays !== null && t.expectedResolutionDays !== undefined || t.expectedResolutionDate) && (
                           <div className="flex items-center gap-1.5" style={{ fontSize: '0.78rem', fontWeight: 700, color: '#0369A1', marginTop: '0.35rem' }}>

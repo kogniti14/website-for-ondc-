@@ -224,8 +224,8 @@ function generateNextTicketNumber() {
     } else {
         $seq = random_int(1000, 9999);
     }
-    $datePart = gmdate('Ymd');
-    return sprintf('KM-TKT-%s-%04d', $datePart, $seq);
+    $datePart = gmdate('Y');
+    return sprintf('KM-SUP-%s-%06d', $datePart, $seq);
 }
 
 function mapInquiryLabel($type) {
@@ -247,13 +247,70 @@ function mapInquiryLabel($type) {
 
 function getStatusMeta($status) {
     $map = [
+        'new' => ['label' => 'New', 'color' => '#6D28D9', 'bg' => '#EDE9FE'],
         'open' => ['label' => 'Open (Awaiting Resolution)', 'color' => '#D97706', 'bg' => '#FEF3C7'],
-        'in_progress' => ['label' => 'In Progress (Being Resolved)', 'color' => '#0284C7', 'bg' => '#E0F2FE'],
+        'assigned' => ['label' => 'Assigned to Executive', 'color' => '#0284C7', 'bg' => '#E0F2FE'],
+        'in_progress' => ['label' => 'In Progress (Being Resolved)', 'color' => '#0369A1', 'bg' => '#DBEAFE'],
+        'waiting_for_customer' => ['label' => 'Waiting for Customer', 'color' => '#C2410C', 'bg' => '#FFEDD5'],
         'on_hold' => ['label' => 'On Hold', 'color' => '#B91C1C', 'bg' => '#FEE2E2'],
+        'escalated' => ['label' => 'Escalated to Senior Support', 'color' => '#DC2626', 'bg' => '#FEF2F2'],
         'resolved' => ['label' => 'Resolved / Solved', 'color' => '#059669', 'bg' => '#ECFDF5'],
         'closed' => ['label' => 'Closed', 'color' => '#475569', 'bg' => '#F1F5F9'],
     ];
     return $map[$status] ?? $map['open'];
+}
+
+function classifySupportDepartment($inquiryType, $message = '') {
+    $q = strtolower($inquiryType . ' ' . $message);
+    if (strpos($q, 'payment') !== false || strpos($q, 'refund') !== false || strpos($q, 'gst') !== false || strpos($q, 'invoice') !== false || strpos($q, 'cancellation') !== false) {
+        return 'Payment & Finance Support';
+    }
+    if (strpos($q, 'b2b') !== false || strpos($q, 'wholesale') !== false) return 'B2B Customer Support';
+    if (strpos($q, 'ship') !== false || strpos($q, 'delivery') !== false) return 'Shipping & Logistics';
+    if (strpos($q, 'product') !== false || strpos($q, 'spec') !== false) return 'Product Support';
+    if (strpos($q, 'tech') !== false || strpos($q, 'ebook') !== false || strpos($q, 'website') !== false) return 'Technical Support';
+    if (strpos($q, 'otp') !== false || strpos($q, 'login') !== false || strpos($q, 'account') !== false) return 'Account & Registration Support';
+    if (strpos($q, 'order') !== false || strpos($q, 'ondc') !== false) return 'Order Management';
+    return 'General Customer Support';
+}
+
+function syncReplyIntoAiConversation($ticket, $senderRole, $senderName, $replyText) {
+    global $STORAGE_DIR;
+    $convId = trim((string)($ticket['linkedConversationId'] ?? ''));
+    if ($convId === '') return;
+    $fp = @fopen($STORAGE_DIR . '/ai_conversations.json', 'c+');
+    if (!$fp) return;
+    @flock($fp, LOCK_EX);
+    $raw = stream_get_contents($fp);
+    $convs = json_decode((string)$raw, true);
+    if (!is_array($convs)) $convs = [];
+    $changed = false;
+    $now = gmdate('c');
+    foreach ($convs as $i => $c) {
+        if (($c['conversationId'] ?? '') === $convId) {
+            $msgRole = ($senderRole === 'customer') ? 'user' : 'human_agent';
+            $convs[$i]['messages'][] = [
+                'id' => 'msg_sync_' . bin2hex(random_bytes(4)),
+                'role' => $msgRole,
+                'senderName' => $senderName,
+                'content' => $replyText,
+                'linkedTicketNumber' => $ticket['ticketNumber'],
+                'timestamp' => $now,
+            ];
+            $convs[$i]['resolutionState'] = in_array($ticket['status'] ?? '', ['resolved', 'closed'], true) ? $ticket['status'] : 'human_active';
+            $convs[$i]['updatedAt'] = $now;
+            $changed = true;
+            break;
+        }
+    }
+    if ($changed) {
+        rewind($fp);
+        ftruncate($fp, 0);
+        fwrite($fp, json_encode(array_values($convs), JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
+        fflush($fp);
+    }
+    @flock($fp, LOCK_UN);
+    fclose($fp);
 }
 
 // ---------------------------------------------------------------------------
@@ -437,12 +494,27 @@ function sanitizePublicTicket($t) {
         'customerName' => $t['customerName'],
         'inquiryType' => $t['inquiryType'],
         'inquiryLabel' => $t['inquiryLabel'],
+        'issueCategory' => $t['issueCategory'] ?? ($t['inquiryLabel'] ?? ''),
+        'issueSubcategory' => $t['issueSubcategory'] ?? '',
+        'department' => $t['department'] ?? 'General Customer Support',
+        'assignedExecutiveName' => $t['assignedExecutiveName'] ?? '',
+        'source' => $t['source'] ?? 'web_form',
+        'priority' => $t['priority'] ?? 'normal',
         'orderRef' => $t['orderRef'] ?? '',
+        'transactionId' => $t['transactionId'] ?? '',
         'status' => $t['status'],
         'expectedResolutionDays' => $t['expectedResolutionDays'] ?? null,
         'expectedResolutionDate' => $t['expectedResolutionDate'] ?? '',
         'holdReason' => $t['holdReason'] ?? '',
         'resolutionNote' => $t['resolutionNote'] ?? '',
+        'aiTroubleshootingSteps' => is_array($t['aiTroubleshootingSteps'] ?? null) ? $t['aiTroubleshootingSteps'] : [],
+        'aiSuggestedResolution' => $t['aiSuggestedResolution'] ?? '',
+        'replies' => is_array($t['replies'] ?? null) ? $t['replies'] : [],
+        'attachments' => is_array($t['attachments'] ?? null) ? $t['attachments'] : [],
+        'satisfactionRating' => $t['satisfactionRating'] ?? null,
+        'satisfactionFeedback' => $t['satisfactionFeedback'] ?? '',
+        'satisfactionStatus' => $t['satisfactionStatus'] ?? null,
+        'reopenedCount' => (int)($t['reopenedCount'] ?? 0),
         'createdAt' => $t['createdAt'],
         'updatedAt' => $t['updatedAt'],
         'resolvedAt' => $t['resolvedAt'] ?? '',
@@ -451,6 +523,7 @@ function sanitizePublicTicket($t) {
                 'timestamp' => $h['timestamp'] ?? '',
                 'status' => $h['status'] ?? 'open',
                 'note' => $h['note'] ?? '',
+                'updatedBy' => $h['updatedBy'] ?? '',
                 'expectedResolutionDays' => $h['expectedResolutionDays'] ?? null,
                 'expectedResolutionDate' => $h['expectedResolutionDate'] ?? '',
             ];
@@ -533,7 +606,7 @@ if ($postAction === 'update') {
         jsonResponse(['success' => false, 'error' => 'ticketNumber or id is required'], 400);
     }
 
-    $validStatuses = ['open', 'in_progress', 'on_hold', 'resolved', 'closed'];
+    $validStatuses = ['new', 'open', 'assigned', 'in_progress', 'waiting_for_customer', 'on_hold', 'escalated', 'resolved', 'closed'];
     $newStatus = strtolower(trim((string)($body['status'] ?? '')));
     if (!in_array($newStatus, $validStatuses, true)) {
         jsonResponse(['success' => false, 'error' => 'Invalid ticket status'], 400);
@@ -544,9 +617,13 @@ if ($postAction === 'update') {
     $expDate = trim((string)($body['expectedResolutionDate'] ?? ''));
     $holdReason = trim((string)($body['holdReason'] ?? ''));
     $resolutionNote = trim((string)($body['resolutionNote'] ?? ''));
-    $priority = in_array($body['priority'] ?? '', ['low', 'normal', 'high', 'urgent'], true) ? $body['priority'] : null;
+    $priority = in_array($body['priority'] ?? '', ['low', 'normal', 'high', 'urgent', 'critical'], true) ? $body['priority'] : null;
     $updatedBy = trim((string)($body['adminUpdatedBy'] ?? 'Admin Support Desk'));
     $notifyCustomer = !isset($body['notifyCustomer']) || (bool)$body['notifyCustomer'];
+    $newDept = isset($body['department']) ? trim((string)$body['department']) : null;
+    $assignExecId = isset($body['assignedExecutiveId']) ? trim((string)$body['assignedExecutiveId']) : null;
+    $assignExecName = isset($body['assignedExecutiveName']) ? trim((string)$body['assignedExecutiveName']) : null;
+    $assignExecEmail = isset($body['assignedExecutiveEmail']) ? trim((string)$body['assignedExecutiveEmail']) : null;
 
     $fp = null;
     $tickets = readTicketsLocked($fp);
@@ -564,12 +641,17 @@ if ($postAction === 'update') {
 
     $now = gmdate('c');
     $ticket = $tickets[$foundIndex];
+    $execChanged = ($assignExecName !== null && $assignExecName !== '' && $assignExecName !== ($ticket['assignedExecutiveName'] ?? ''));
     $ticket['status'] = $newStatus;
     $ticket['expectedResolutionDays'] = $expDays;
     $ticket['expectedResolutionDate'] = $expDate;
     $ticket['holdReason'] = $holdReason;
     $ticket['resolutionNote'] = $resolutionNote;
     if ($priority !== null) $ticket['priority'] = $priority;
+    if ($newDept !== null && $newDept !== '') $ticket['department'] = $newDept;
+    if ($assignExecId !== null) $ticket['assignedExecutiveId'] = $assignExecId;
+    if ($assignExecName !== null) $ticket['assignedExecutiveName'] = $assignExecName;
+    if ($assignExecEmail !== null) $ticket['assignedExecutiveEmail'] = $assignExecEmail;
     $ticket['adminUpdatedBy'] = $updatedBy;
     $ticket['updatedAt'] = $now;
     if ($newStatus === 'resolved' || $newStatus === 'closed') {
@@ -580,6 +662,9 @@ if ($postAction === 'update') {
 
     $history = is_array($ticket['history'] ?? null) ? $ticket['history'] : [];
     $noteSummary = $resolutionNote !== '' ? $resolutionNote : ($newStatus === 'on_hold' && $holdReason !== '' ? ('Hold: ' . $holdReason) : ('Status updated to ' . getStatusMeta($newStatus)['label']));
+    if ($execChanged) {
+        $noteSummary .= " (Assigned to {$assignExecName})";
+    }
     $history[] = [
         'timestamp' => $now,
         'status' => $newStatus,
@@ -593,12 +678,24 @@ if ($postAction === 'update') {
     $tickets[$foundIndex] = $ticket;
     writeTicketsAndUnlock($fp, $tickets);
 
+    if ($execChanged && !empty($assignExecEmail) && filter_var($assignExecEmail, FILTER_VALIDATE_EMAIL)) {
+        dispatchResendEmail(
+            $assignExecEmail,
+            "[Ticket Assigned #{$ticket['ticketNumber']}] {$ticket['inquiryLabel']}",
+            "<p>Hello " . htmlspecialchars($assignExecName) . ", ticket <strong>#{$ticket['ticketNumber']}</strong> has been assigned to you ({$ticket['department']}).</p>",
+            'support@kognitiminds.com'
+        );
+    }
+
     $customerUpdateEmailSent = false;
     $emailErr = '';
     if ($notifyCustomer && !empty($ticket['customerEmail'])) {
         $meta = getStatusMeta($newStatus);
         $subj = "[Ticket #{$ticket['ticketNumber']}] Update: {$meta['label']} — Kogniti Minds";
-        $res = dispatchResendEmail($ticket['customerEmail'], $subj, buildCustomerStatusUpdateHtml($ticket), 'support@kognitiminds.com');
+        $extraFeedbackLink = in_array($newStatus, ['resolved', 'closed'], true)
+            ? '<p><a href="https://www.kognitiminds.com/support?trackTicket=' . urlencode($ticket['ticketNumber']) . '">Rate Resolution & Share Feedback &rarr;</a></p>'
+            : '';
+        $res = dispatchResendEmail($ticket['customerEmail'], $subj, buildCustomerStatusUpdateHtml($ticket) . $extraFeedbackLink, 'support@kognitiminds.com');
         $customerUpdateEmailSent = (bool)$res['sent'];
         $emailErr = (string)$res['error'];
     }
@@ -609,6 +706,159 @@ if ($postAction === 'update') {
         'customerUpdateEmailSent' => $customerUpdateEmailSent,
         'emailError' => $emailErr,
     ]);
+}
+
+// Add Reply (Admin/Executive or Authenticated Customer) & Sync with AI Conversation
+if ($postAction === 'reply') {
+    $ticketIdOrNumber = trim((string)($body['ticketNumber'] ?? $body['id'] ?? ''));
+    $replyMsg = trim((string)($body['message'] ?? ''));
+    if ($ticketIdOrNumber === '' || $replyMsg === '') {
+        jsonResponse(['success' => false, 'error' => 'ticketNumber and message are required'], 400);
+    }
+    $isAdmin = isAdminAuthorized();
+    $reqEmail = strtolower(trim((string)($body['customerEmail'] ?? '')));
+    $reqCustId = trim((string)($body['customerId'] ?? ''));
+
+    $fp = null;
+    $tickets = readTicketsLocked($fp);
+    $foundIndex = -1;
+    foreach ($tickets as $idx => $t) {
+        if (strcasecmp((string)$t['ticketNumber'], $ticketIdOrNumber) === 0 || (string)$t['id'] === $ticketIdOrNumber) {
+            $foundIndex = $idx;
+            break;
+        }
+    }
+    if ($foundIndex === -1) {
+        if ($fp) { @flock($fp, LOCK_UN); fclose($fp); }
+        jsonResponse(['success' => false, 'error' => 'Support ticket not found'], 404);
+    }
+    $ticket = $tickets[$foundIndex];
+    if (!$isAdmin) {
+        $sameEmail = $reqEmail !== '' && strtolower((string)($ticket['customerEmail'] ?? '')) === $reqEmail;
+        $sameCust = $reqCustId !== '' && !empty($ticket['customerId']) && (string)$ticket['customerId'] === $reqCustId;
+        if (!$sameEmail && !$sameCust) {
+            if ($fp) { @flock($fp, LOCK_UN); fclose($fp); }
+            jsonResponse(['success' => false, 'error' => 'Unauthorized: Only the ticket owner or admin can reply'], 403);
+        }
+    }
+
+    $now = gmdate('c');
+    $senderRole = $isAdmin ? 'executive' : 'customer';
+    $senderName = $isAdmin
+        ? trim((string)($body['senderName'] ?? ($ticket['assignedExecutiveName'] ?? 'Kogniti Support Executive')))
+        : trim((string)($body['senderName'] ?? ($ticket['customerName'] ?? 'Customer')));
+
+    $replyEntry = [
+        'id' => 'rep_' . bin2hex(random_bytes(5)),
+        'senderRole' => $senderRole,
+        'senderName' => $senderName,
+        'message' => $replyMsg,
+        'attachments' => is_array($body['attachments'] ?? null) ? $body['attachments'] : [],
+        'createdAt' => $now,
+    ];
+    $replies = is_array($ticket['replies'] ?? null) ? $ticket['replies'] : [];
+    $replies[] = $replyEntry;
+    $ticket['replies'] = $replies;
+    if ($isAdmin && empty($ticket['firstResponseAt'])) {
+        $ticket['firstResponseAt'] = $now;
+    }
+    if ($isAdmin && in_array($ticket['status'] ?? '', ['new', 'open', 'assigned'], true)) {
+        $ticket['status'] = !empty($body['nextStatus']) ? $body['nextStatus'] : 'in_progress';
+    } elseif (!$isAdmin && in_array($ticket['status'] ?? '', ['waiting_for_customer', 'resolved'], true)) {
+        $ticket['status'] = 'in_progress';
+    }
+    $ticket['updatedAt'] = $now;
+    $ticket['history'][] = [
+        'timestamp' => $now,
+        'status' => $ticket['status'],
+        'note' => ($isAdmin ? "Executive reply ({$senderName}): " : 'Customer reply: ') . substr($replyMsg, 0, 140),
+        'updatedBy' => $senderName,
+    ];
+    $tickets[$foundIndex] = $ticket;
+    writeTicketsAndUnlock($fp, $tickets);
+
+    syncReplyIntoAiConversation($ticket, $senderRole, $senderName, $replyMsg);
+
+    if ($isAdmin && !empty($ticket['customerEmail']) && (!isset($body['notifyCustomer']) || (bool)$body['notifyCustomer'])) {
+        dispatchResendEmail(
+            $ticket['customerEmail'],
+            "[Ticket #{$ticket['ticketNumber']}] New Reply from {$senderName}",
+            "<p>Dear " . htmlspecialchars($ticket['customerName']) . ",</p><p><strong>{$senderName}</strong> replied to your ticket <strong>#{$ticket['ticketNumber']}</strong>:</p><blockquote style=\"border-left:3px solid #5B2C48;padding-left:12px;\">" . nl2br(htmlspecialchars($replyMsg)) . "</blockquote><p>View and reply anytime on <a href=\"https://www.kognitiminds.com/support?trackTicket=" . urlencode($ticket['ticketNumber']) . "\">www.kognitiminds.com/support</a>.</p>",
+            'support@kognitiminds.com'
+        );
+    } elseif (!$isAdmin) {
+        dispatchResendEmail(
+            'support@kognitiminds.com',
+            "[Customer Reply #{$ticket['ticketNumber']}] {$senderName}",
+            "<p>Customer replied on Ticket <strong>#{$ticket['ticketNumber']}</strong>:</p><blockquote>" . nl2br(htmlspecialchars($replyMsg)) . "</blockquote>",
+            $ticket['customerEmail'] ?? ''
+        );
+    }
+
+    jsonResponse(['success' => true, 'ticket' => $ticket, 'reply' => $replyEntry]);
+}
+
+// Admin Internal Note
+if ($postAction === 'note') {
+    if (!isAdminAuthorized()) jsonResponse(['success' => false, 'error' => 'Unauthorized'], 401);
+    $ticketIdOrNumber = trim((string)($body['ticketNumber'] ?? $body['id'] ?? ''));
+    $noteText = trim((string)($body['note'] ?? ''));
+    if ($ticketIdOrNumber === '' || $noteText === '') jsonResponse(['success' => false, 'error' => 'ticketNumber and note required'], 400);
+    $fp = null;
+    $tickets = readTicketsLocked($fp);
+    $foundIndex = -1;
+    foreach ($tickets as $idx => $t) {
+        if (strcasecmp((string)$t['ticketNumber'], $ticketIdOrNumber) === 0 || (string)$t['id'] === $ticketIdOrNumber) { $foundIndex = $idx; break; }
+    }
+    if ($foundIndex === -1) { if ($fp) { @flock($fp, LOCK_UN); fclose($fp); } jsonResponse(['success' => false, 'error' => 'Ticket not found'], 404); }
+    $now = gmdate('c');
+    $author = trim((string)($body['authorName'] ?? 'Admin Support'));
+    $notes = is_array($tickets[$foundIndex]['internalNotes'] ?? null) ? $tickets[$foundIndex]['internalNotes'] : [];
+    $notes[] = ['id' => 'note_' . bin2hex(random_bytes(4)), 'authorName' => $author, 'note' => $noteText, 'createdAt' => $now];
+    $tickets[$foundIndex]['internalNotes'] = $notes;
+    $tickets[$foundIndex]['updatedAt'] = $now;
+    writeTicketsAndUnlock($fp, $tickets);
+    jsonResponse(['success' => true, 'ticket' => $tickets[$foundIndex]]);
+}
+
+// Reopen Ticket (Admin or Ticket Owner)
+if ($postAction === 'reopen') {
+    $ticketIdOrNumber = trim((string)($body['ticketNumber'] ?? $body['id'] ?? ''));
+    $reason = trim((string)($body['reason'] ?? 'Issue needs additional assistance'));
+    if ($ticketIdOrNumber === '') jsonResponse(['success' => false, 'error' => 'ticketNumber required'], 400);
+    $isAdmin = isAdminAuthorized();
+    $reqEmail = strtolower(trim((string)($body['customerEmail'] ?? '')));
+    $reqCustId = trim((string)($body['customerId'] ?? ''));
+
+    $fp = null;
+    $tickets = readTicketsLocked($fp);
+    $foundIndex = -1;
+    foreach ($tickets as $idx => $t) {
+        if (strcasecmp((string)$t['ticketNumber'], $ticketIdOrNumber) === 0 || (string)$t['id'] === $ticketIdOrNumber) { $foundIndex = $idx; break; }
+    }
+    if ($foundIndex === -1) { if ($fp) { @flock($fp, LOCK_UN); fclose($fp); } jsonResponse(['success' => false, 'error' => 'Ticket not found'], 404); }
+    $ticket = $tickets[$foundIndex];
+    if (!$isAdmin) {
+        $sameEmail = $reqEmail !== '' && strtolower((string)($ticket['customerEmail'] ?? '')) === $reqEmail;
+        $sameCust = $reqCustId !== '' && !empty($ticket['customerId']) && (string)$ticket['customerId'] === $reqCustId;
+        if (!$sameEmail && !$sameCust) { if ($fp) { @flock($fp, LOCK_UN); fclose($fp); } jsonResponse(['success' => false, 'error' => 'Unauthorized'], 403); }
+    }
+    $now = gmdate('c');
+    $actor = $isAdmin ? trim((string)($body['actorName'] ?? 'Admin Support')) : ($ticket['customerName'] ?? 'Customer');
+    $ticket['status'] = $isAdmin ? 'open' : 'escalated';
+    $ticket['priority'] = $isAdmin ? ($ticket['priority'] ?? 'high') : 'urgent';
+    $ticket['resolvedAt'] = '';
+    $ticket['reopenedCount'] = (int)($ticket['reopenedCount'] ?? 0) + 1;
+    $ticket['updatedAt'] = $now;
+    $ticket['history'][] = ['timestamp' => $now, 'status' => $ticket['status'], 'note' => 'Ticket reopened: ' . $reason, 'updatedBy' => $actor];
+    $tickets[$foundIndex] = $ticket;
+    writeTicketsAndUnlock($fp, $tickets);
+
+    if (!empty($ticket['assignedExecutiveEmail']) && filter_var($ticket['assignedExecutiveEmail'], FILTER_VALIDATE_EMAIL)) {
+        dispatchResendEmail($ticket['assignedExecutiveEmail'], "[REOPENED #{$ticket['ticketNumber']}] Customer Support Ticket", "<p>Ticket <strong>#{$ticket['ticketNumber']}</strong> was reopened by {$actor}: " . htmlspecialchars($reason) . "</p>", 'support@kognitiminds.com');
+    }
+    dispatchResendEmail('support@kognitiminds.com', "[REOPENED #{$ticket['ticketNumber']}] {$ticket['customerName']}", "<p>Ticket <strong>#{$ticket['ticketNumber']}</strong> was reopened: " . htmlspecialchars($reason) . "</p>", $ticket['customerEmail'] ?? '');
+    jsonResponse(['success' => true, 'ticket' => $ticket]);
 }
 
 // Admin: Delete ticket
@@ -665,10 +915,17 @@ $newTicket = [
     'customerEmail' => $customerEmail,
     'customerPhone' => $customerPhone,
     'orderRef' => $orderRef,
+    'orderId' => $orderRef,
     'inquiryType' => $inquiryType,
     'inquiryLabel' => $inquiryLabel,
+    'issueCategory' => $inquiryLabel,
+    'department' => classifySupportDepartment($inquiryType, $message),
+    'source' => 'web_form',
     'message' => $message,
-    'status' => 'open',
+    'internalNotes' => [],
+    'replies' => [],
+    'attachments' => is_array($body['attachments'] ?? null) ? $body['attachments'] : [],
+    'status' => 'new',
     'priority' => $inquiryType === 'complaint' ? 'high' : 'normal',
     'expectedResolutionDays' => null,
     'expectedResolutionDate' => '',

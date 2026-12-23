@@ -1129,7 +1129,54 @@ export interface MaintenanceSettings {
   updatedBy?: string;
 }
 
-export type SupportTicketStatus = 'open' | 'in_progress' | 'on_hold' | 'resolved' | 'closed';
+export type SupportTicketStatus =
+  | 'new'
+  | 'open'
+  | 'assigned'
+  | 'in_progress'
+  | 'waiting_for_customer'
+  | 'on_hold'
+  | 'escalated'
+  | 'resolved'
+  | 'closed';
+
+export type SupportDepartment =
+  | 'Technical Support'
+  | 'Payment & Finance Support'
+  | 'Order Management'
+  | 'Shipping & Logistics'
+  | 'B2B Customer Support'
+  | 'B2C Customer Support'
+  | 'Product Support'
+  | 'Account & Registration Support'
+  | 'General Customer Support';
+
+export type SupportPriority = 'low' | 'normal' | 'high' | 'urgent' | 'critical';
+
+export interface SupportTicketAttachment {
+  id: string;
+  fileName: string;
+  mimeType: string;
+  size: number;
+  url: string;
+  uploadedAt: string;
+}
+
+export interface SupportTicketReply {
+  id: string;
+  senderRole: 'admin' | 'executive' | 'customer' | 'system';
+  senderName: string;
+  message: string;
+  attachments?: SupportTicketAttachment[];
+  createdAt: string;
+}
+
+export interface SupportTicketInternalNote {
+  id: string;
+  authorName: string;
+  note: string;
+  createdAt: string;
+}
 
 export interface SupportTicketHistoryEntry {
   timestamp: string;
@@ -1148,16 +1195,38 @@ export interface SupportTicket {
   customerEmail: string;
   customerPhone?: string;
   orderRef?: string;
+  orderId?: string;
+  transactionId?: string;
   inquiryType: string;
   inquiryLabel: string;
+  issueCategory?: string;
+  issueSubcategory?: string;
+  department?: SupportDepartment | string;
+  assignedExecutiveId?: string;
+  assignedExecutiveName?: string;
+  assignedExecutiveEmail?: string;
+  source?: 'ai_support' | 'web_form';
+  linkedConversationId?: string;
   message: string;
+  conversationHistory?: AiMessage[];
+  attachments?: SupportTicketAttachment[];
+  aiTroubleshootingSteps?: string[];
+  aiSuggestedResolution?: string;
+  internalNotes?: SupportTicketInternalNote[];
+  replies?: SupportTicketReply[];
   status: SupportTicketStatus;
-  priority?: 'low' | 'normal' | 'high' | 'urgent';
+  priority?: SupportPriority;
+  autoEscalatedCritical?: boolean;
+  criticalReasons?: string[];
   expectedResolutionDays?: number | null;
   expectedResolutionDate?: string;
   holdReason?: string;
   resolutionNote?: string;
   adminUpdatedBy?: string;
+  satisfactionRating?: number | null;
+  satisfactionFeedback?: string;
+  satisfactionStatus?: 'satisfied' | 'dissatisfied' | null;
+  reopenedCount?: number;
   emailNotificationStatus?: {
     customerSent: boolean;
     supportDeskSent: boolean;
@@ -1167,7 +1236,208 @@ export interface SupportTicket {
   history?: SupportTicketHistoryEntry[];
   createdAt: string;
   updatedAt: string;
+  firstResponseAt?: string;
   resolvedAt?: string;
+}
+
+export interface AiDiagnosticAction {
+  tool: string;
+  status: 'verified' | 'warning' | 'error' | 'info' | 'ticket_created';
+  summary: string;
+  details?: Record<string, any>;
+}
+
+export interface AiMessage {
+  id: string;
+  role: 'user' | 'assistant' | 'human_agent' | 'system';
+  senderName?: string;
+  content: string;
+  attachments?: SupportTicketAttachment[];
+  detectedEntities?: {
+    orderId?: string;
+    transactionId?: string;
+    ticketNumber?: string;
+    email?: string;
+  };
+  actionsExecuted?: AiDiagnosticAction[];
+  suggestedQuickReplies?: string[];
+  askSatisfactionPrompt?: boolean;
+  linkedTicketNumber?: string;
+  responseTimeMs?: number;
+  timestamp: string;
+}
+
+export type AiConversationState =
+  | 'active'
+  | 'awaiting_confirmation'
+  | 'ai_resolved'
+  | 'needs_followup'
+  | 'escalated'
+  | 'human_active'
+  | 'resolved'
+  | 'closed';
+
+export interface AiConversation {
+  conversationId: string;
+  sessionToken?: string;
+  customerId?: string;
+  customerName?: string;
+  customerEmail?: string;
+  customerPhone?: string;
+  customerRole?: 'b2c' | 'b2b' | 'erp' | 'guest';
+  issueCategory: string;
+  issueSubcategory: string;
+  department: SupportDepartment | string;
+  priority: SupportPriority;
+  resolutionState: AiConversationState;
+  noAttemptCount: number;
+  troubleshootingSteps: string[];
+  aiSuggestedResolution: string;
+  detectedOrderId?: string;
+  detectedTransactionId?: string;
+  attachments?: SupportTicketAttachment[];
+  linkedTicketNumber?: string;
+  criticalFlags?: string[];
+  satisfactionRating?: number | null;
+  satisfactionFeedback?: string;
+  assignedExecutiveName?: string;
+  humanAgentRequired?: boolean;
+  humanAgentsAvailable?: boolean;
+  messages: AiMessage[];
+  aiResponseTimesMs?: number[];
+  createdAt: string;
+  updatedAt: string;
+  resolvedAt?: string;
+}
+
+export interface AiKnowledgeDocument {
+  id: string;
+  title: string;
+  category: string;
+  content: string;
+  keywords: string[];
+  sourceType: 'policy' | 'faq' | 'pdf_doc' | 'learned_solution' | 'catalog';
+  fileUrl?: string;
+  fileName?: string;
+  approved: boolean;
+  usageCount: number;
+  helpfulCount: number;
+  createdBy?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface AiKbSuggestion {
+  id: string;
+  querySample: string;
+  issueCategory: string;
+  department: SupportDepartment | string;
+  occurrenceCount: number;
+  sampleConversationIds: string[];
+  sampleTicketNumbers: string[];
+  proposedTitle: string;
+  proposedContent: string;
+  proposedKeywords: string[];
+  status: 'pending_review' | 'approved' | 'rejected';
+  reviewedBy?: string;
+  reviewedAt?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface AiSupportSettings {
+  enabled: boolean;
+  assistantName: string;
+  welcomeMessage: string;
+  systemInstructions: string;
+  llmProvider: 'built_in' | 'gemini' | 'openai';
+  llmModel: string;
+  llmKeyConfigured?: boolean;
+  llmKeyMasked?: string;
+  escalationRules: {
+    autoEscalatePaymentIssues: boolean;
+    autoEscalateSecurityIssues: boolean;
+    autoEscalateAfterNoCount: number;
+    autoReopenOnLowCsatThreshold: number;
+  };
+  priorityRules: {
+    paymentMismatchPriority: SupportPriority;
+    duplicatePaymentPriority: SupportPriority;
+    securityIssuePriority: SupportPriority;
+    failedOrdersThreshold: number;
+  };
+  workingHours: {
+    timezone: string;
+    startHour: number;
+    endHour: number;
+    workDays: number[];
+    offlineNotice: string;
+  };
+  humanHandoverSettings: {
+    autoAssignDepartment: boolean;
+    notifySupportEmail: string;
+    preserveFullHistory: boolean;
+  };
+  updatedAt?: string;
+  updatedBy?: string;
+}
+
+export interface AiAnalyticsSummary {
+  range: string;
+  tickets: {
+    total: number;
+    new: number;
+    open: number;
+    assigned: number;
+    in_progress: number;
+    waiting_for_customer: number;
+    on_hold: number;
+    escalated: number;
+    resolved: number;
+    closed: number;
+    unassigned: number;
+    critical: number;
+  };
+  ai: {
+    totalConversations: number;
+    totalEligibleConversations: number;
+    aiResolvedConversations: number;
+    autoGeneratedTickets: number;
+    humanEscalatedCount: number;
+    aiResolutionRate: number;
+    humanEscalationRate: number;
+    avgAiResponseMs: number;
+    avgHumanResolutionHours: number;
+    csatScore: number;
+    csatResponses: number;
+  };
+  topProblems: Array<{ category: string; count: number }>;
+  departmentPerformance: Array<{
+    department: string;
+    total: number;
+    resolved: number;
+    escalated: number;
+    avgHours: number;
+  }>;
+  selfLearningPendingCount: number;
+  integrationStatus: {
+    resendEmailConfigured: boolean;
+    razorpayConfigured: boolean;
+    shipmozoConfigured: boolean;
+    externalLlmConfigured: boolean;
+    externalLlmProvider: string;
+  };
+}
+
+export interface AiAuditLogEntry {
+  id: string;
+  timestamp: string;
+  actor: string;
+  actorRole: string;
+  action: string;
+  target?: string;
+  details: string;
+  ip?: string;
 }
 
 export type WhatsAppProviderType = 'none' | 'callmebot' | 'meta_cloud' | 'twilio' | 'webhook';

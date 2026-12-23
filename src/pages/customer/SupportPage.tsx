@@ -20,9 +20,13 @@ import {
   Lock,
   LogIn,
   RefreshCw,
+  Bot,
+  Star,
+  RotateCcw,
 } from 'lucide-react';
 import { getTelUrl, getWhatsAppUrl, getWhatsAppDisplayNumber } from '../../config/whatsappConfig';
 import { supportTicketService } from '../../services/supportTicketService';
+import { aiSupportService } from '../../services/aiSupportService';
 import { SupportTicket } from '../../types';
 import { useAuth } from '../../context/AuthContext';
 
@@ -72,6 +76,11 @@ export const SupportPage: React.FC<SupportPageProps> = ({ setActiveTab, onOpenAu
   const [trackedTicket, setTrackedTicket] = useState<Partial<SupportTicket> | null>(null);
   const [myTickets, setMyTickets] = useState<Partial<SupportTicket>[]>([]);
   const [loadingMyTickets, setLoadingMyTickets] = useState(false);
+  const [custReplyText, setCustReplyText] = useState('');
+  const [sendingCustReply, setSendingCustReply] = useState(false);
+  const [csatRating, setCsatRating] = useState(5);
+  const [csatFeedback, setCsatFeedback] = useState('');
+  const [csatMessage, setCsatMessage] = useState('');
 
   // Compulsory Login Popup + Auto Redirect Countdown
   const [showLoginPopup, setShowLoginPopup] = useState(false);
@@ -103,6 +112,16 @@ export const SupportPage: React.FC<SupportPageProps> = ({ setActiveTab, onOpenAu
       setMyTickets([]);
     }
   }, [isAuthenticated, accountEmail, accountId]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const p = new URLSearchParams(window.location.search);
+    const tParam = p.get('trackTicket') || p.get('ticket');
+    if (tParam) {
+      setTrackQuery(tParam.toUpperCase());
+      handleTrackTicket(undefined, tParam.toUpperCase());
+    }
+  }, []);
 
   const redirectToLoginPage = () => {
     setShowLoginPopup(false);
@@ -206,13 +225,61 @@ export const SupportPage: React.FC<SupportPageProps> = ({ setActiveTab, onOpenAu
 
   const getTicketStatusBadge = (status?: string) => {
     const map: Record<string, { label: string; bg: string; color: string; border: string }> = {
+      new: { label: 'New', bg: '#EDE9FE', color: '#6D28D9', border: '#C4B5FD' },
       open: { label: 'Open (Awaiting Resolution)', bg: '#FEF3C7', color: '#B45309', border: '#FCD34D' },
-      in_progress: { label: 'In Progress (Being Resolved)', bg: '#E0F2FE', color: '#0369A1', border: '#7DD3FC' },
+      assigned: { label: 'Assigned to Executive', bg: '#E0F2FE', color: '#0284C7', border: '#7DD3FC' },
+      in_progress: { label: 'In Progress (Being Resolved)', bg: '#DBEAFE', color: '#0369A1', border: '#93C5FD' },
+      waiting_for_customer: { label: 'Waiting for Customer', bg: '#FFEDD5', color: '#C2410C', border: '#FDBA74' },
       on_hold: { label: 'On Hold', bg: '#FEE2E2', color: '#B91C1C', border: '#FCA5A5' },
+      escalated: { label: 'Escalated to Senior Support', bg: '#FEF2F2', color: '#DC2626', border: '#F87171' },
       resolved: { label: 'Solved / Resolved', bg: '#DCFCE7', color: '#15803D', border: '#86EFAC' },
       closed: { label: 'Closed', bg: '#F1F5F9', color: '#475569', border: '#CBD5E1' },
     };
     return map[status || 'open'] || map.open;
+  };
+
+  const handleCustomerTicketReply = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!trackedTicket?.ticketNumber || !custReplyText.trim()) return;
+    if (!isAuthenticated || !accountId) {
+      setShowLoginPopup(true);
+      return;
+    }
+    setSendingCustReply(true);
+    const res = await supportTicketService.replyToTicket({
+      ticketNumber: trackedTicket.ticketNumber,
+      message: custReplyText.trim(),
+      senderName: accountName || 'Customer',
+      customerEmail: accountEmail,
+      customerId: accountId,
+      isAdmin: false,
+    });
+    setSendingCustReply(false);
+    if (res.success && res.ticket) {
+      setCustReplyText('');
+      setTrackedTicket(res.ticket);
+      loadMyTickets();
+    }
+  };
+
+  const handleTicketSatisfaction = async (satisfied: boolean) => {
+    if (!trackedTicket?.ticketNumber) return;
+    const effectiveRating = satisfied ? Math.max(3, csatRating) : Math.min(2, csatRating);
+    const res = await aiSupportService.submitFeedback({
+      ticketNumber: trackedTicket.ticketNumber,
+      rating: effectiveRating,
+      satisfied,
+      feedback: csatFeedback,
+    });
+    if (res.success && res.ticket) {
+      setTrackedTicket(res.ticket);
+      setCsatMessage(
+        res.autoReopened
+          ? 'Your ticket has been automatically reopened and escalated to a Senior Support Executive.'
+          : 'Thank you for rating your resolution experience!'
+      );
+      loadMyTickets();
+    }
   };
 
   return (
@@ -265,6 +332,28 @@ export const SupportPage: React.FC<SupportPageProps> = ({ setActiveTab, onOpenAu
             <p style={{ margin: 0, fontSize: '0.95rem', opacity: 0.9, lineHeight: 1.5 }}>
               Dedicated support for B2C retail orders, B2B institutional procurement, ONDC network transactions, and product inquiries.
             </p>
+            <div style={{ marginTop: '1.15rem', display: 'flex', flexWrap: 'wrap', gap: '0.65rem' }}>
+              <button
+                type="button"
+                onClick={() => window.dispatchEvent(new CustomEvent('km:open-ai-support'))}
+                style={{
+                  background: '#FFFFFF',
+                  color: '#5B2C48',
+                  border: 'none',
+                  borderRadius: '10px',
+                  padding: '0.65rem 1.1rem',
+                  fontWeight: 800,
+                  fontSize: '0.88rem',
+                  cursor: 'pointer',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '0.45rem',
+                  boxShadow: '0 6px 18px rgba(0,0,0,0.18)',
+                }}
+              >
+                <Bot size={18} /> Launch KOGNITI AI Support (Instant Resolution)
+              </button>
+            </div>
           </div>
         </div>
 
@@ -965,6 +1054,8 @@ export const SupportPage: React.FC<SupportPageProps> = ({ setActiveTab, onOpenAu
                         </div>
                         <div style={{ color: '#475569', marginBottom: '0.35rem' }}>
                           <strong>Subject:</strong> {trackedTicket.inquiryLabel}
+                          {trackedTicket.department ? ` • Dept: ${trackedTicket.department}` : ''}
+                          {trackedTicket.assignedExecutiveName ? ` • Assigned: ${trackedTicket.assignedExecutiveName}` : ''}
                         </div>
                         {(trackedTicket.expectedResolutionDays !== null && trackedTicket.expectedResolutionDays !== undefined || trackedTicket.expectedResolutionDate) && (
                           <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', color: '#0369A1', fontWeight: 700, background: '#E0F2FE', padding: '0.45rem 0.65rem', borderRadius: '6px', marginTop: '0.5rem' }}>
@@ -985,6 +1076,67 @@ export const SupportPage: React.FC<SupportPageProps> = ({ setActiveTab, onOpenAu
                         {trackedTicket.resolutionNote && (
                           <div style={{ color: '#1E293B', background: '#FFFFFF', border: '1px solid #CBD5E1', padding: '0.5rem 0.65rem', borderRadius: '6px', marginTop: '0.5rem' }}>
                             <strong>Support Update:</strong> {trackedTicket.resolutionNote}
+                          </div>
+                        )}
+
+                        {trackedTicket.aiTroubleshootingSteps && trackedTicket.aiTroubleshootingSteps.length > 0 && (
+                          <div style={{ marginTop: '0.5rem', background: '#FDF4F9', padding: '0.5rem 0.65rem', borderRadius: '6px', border: '1px solid #E9D5E1', fontSize: '0.76rem' }}>
+                            <strong>AI Steps Performed:</strong> {trackedTicket.aiTroubleshootingSteps.join(' → ')}
+                          </div>
+                        )}
+
+                        {trackedTicket.replies && trackedTicket.replies.length > 0 && (
+                          <div style={{ marginTop: '0.6rem', display: 'flex', flexDirection: 'column', gap: '0.35rem' }}>
+                            <strong style={{ fontSize: '0.76rem', color: '#334155' }}>Conversation Updates:</strong>
+                            {trackedTicket.replies.map((r) => (
+                              <div key={r.id} style={{ padding: '0.45rem 0.6rem', borderRadius: '6px', background: r.senderRole === 'customer' ? '#FFFFFF' : '#EFF6FF', border: '1px solid #E2E8F0', fontSize: '0.78rem' }}>
+                                <strong>{r.senderName}:</strong> {r.message}
+                              </div>
+                            ))}
+                          </div>
+                        )}
+
+                        {isAuthenticated && (
+                          <form onSubmit={handleCustomerTicketReply} style={{ marginTop: '0.6rem', display: 'flex', gap: '0.4rem' }}>
+                            <input
+                              value={custReplyText}
+                              onChange={(e) => setCustReplyText(e.target.value)}
+                              placeholder="Send follow-up reply to support team..."
+                              style={{ flex: 1, padding: '0.45rem 0.6rem', borderRadius: '6px', border: '1px solid #CBD5E1', fontSize: '0.8rem' }}
+                            />
+                            <button type="submit" disabled={sendingCustReply || !custReplyText.trim()} className="btn btn-primary btn-sm">
+                              <Send size={13} /> Reply
+                            </button>
+                          </form>
+                        )}
+
+                        {['resolved', 'closed'].includes(trackedTicket.status || '') && (
+                          <div style={{ marginTop: '0.75rem', padding: '0.65rem', borderRadius: '8px', background: '#ECFDF5', border: '1px solid #A7F3D0' }}>
+                            <div style={{ fontWeight: 700, fontSize: '0.78rem', color: '#065F46', marginBottom: '0.35rem' }}>
+                              Are you satisfied with this resolution?
+                            </div>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '0.25rem', marginBottom: '0.4rem' }}>
+                              {[1, 2, 3, 4, 5].map((st) => (
+                                <button key={st} type="button" onClick={() => setCsatRating(st)} style={{ background: 'none', border: 'none', cursor: 'pointer', padding: 0 }}>
+                                  <Star size={18} fill={st <= csatRating ? '#F59E0B' : 'none'} color={st <= csatRating ? '#F59E0B' : '#94A3B8'} />
+                                </button>
+                              ))}
+                            </div>
+                            <input
+                              value={csatFeedback}
+                              onChange={(e) => setCsatFeedback(e.target.value)}
+                              placeholder="Share feedback or explain what is still unresolved..."
+                              style={{ width: '100%', padding: '0.4rem 0.55rem', borderRadius: '6px', border: '1px solid #CBD5E1', fontSize: '0.78rem', marginBottom: '0.4rem' }}
+                            />
+                            <div style={{ display: 'flex', gap: '0.4rem', flexWrap: 'wrap' }}>
+                              <button type="button" onClick={() => handleTicketSatisfaction(true)} className="btn btn-sm" style={{ background: '#059669', color: '#fff', border: 'none', fontSize: '0.74rem' }}>
+                                Satisfied (Confirm Resolved)
+                              </button>
+                              <button type="button" onClick={() => handleTicketSatisfaction(false)} className="btn btn-sm" style={{ background: '#DC2626', color: '#fff', border: 'none', fontSize: '0.74rem' }}>
+                                <RotateCcw size={12} /> Not Satisfied (Auto-Reopen & Escalate)
+                              </button>
+                            </div>
+                            {csatMessage && <div style={{ marginTop: '0.4rem', fontSize: '0.76rem', fontWeight: 700, color: '#065F46' }}>{csatMessage}</div>}
                           </div>
                         )}
                       </>

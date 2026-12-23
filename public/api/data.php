@@ -54,7 +54,12 @@ $allowedCollections = [
     'ebook_reviews',
     'ebook_settings',
     'ebook_counters',
-    'support_tickets'
+    'support_tickets',
+    'ai_conversations',
+    'ai_kb_documents',
+    'ai_support_settings',
+    'ai_kb_suggestions',
+    'ai_audit_logs'
 ];
 
 $objectCollections = [
@@ -65,7 +70,8 @@ $objectCollections = [
     'company_settings',
     'company_master',
     'ebook_settings',
-    'ebook_counters'
+    'ebook_counters',
+    'ai_support_settings'
 ];
 
 $collection = preg_replace('/[^a-zA-Z0-9_-]/', '', $_GET['collection'] ?? '');
