@@ -208,10 +208,11 @@ class GalleryService {
   private memoryStories: GalleryStory[] | null = null;
   private memoryCategories: GalleryCategory[] | null = null;
   private isHydrated = false;
+  private hydratePromise: Promise<void> | null = null;
 
   constructor() {
     if (typeof window !== 'undefined') {
-      setTimeout(() => this.hydrateFromServer(), 60);
+      this.hydrateFromServer();
     }
   }
 
@@ -292,87 +293,94 @@ class GalleryService {
     return null;
   }
 
-  async hydrateFromServer(): Promise<void> {
-    if (typeof window === 'undefined' || this.isHydrated) return;
-    this.isHydrated = true;
+  async hydrateFromServer(force = false): Promise<void> {
+    if (typeof window === 'undefined') return;
+    if (this.hydratePromise && !force) return this.hydratePromise;
+    if (this.isHydrated && !force) return;
 
-    try {
-      const timestamp = Date.now();
-      const isAdmin = typeof window !== 'undefined' && (
-        localStorage.getItem('km_active_role') === 'admin' ||
-        Boolean(localStorage.getItem('km_active_admin_id'))
-      );
-      const reqHeaders: Record<string, string> = {
-        'Cache-Control': 'no-cache',
-        'Pragma': 'no-cache',
-      };
-      if (isAdmin) {
-        reqHeaders['X-Admin-Role'] = 'super_admin';
-        reqHeaders['Authorization'] = 'Bearer admin';
-      }
+    this.hydratePromise = (async () => {
+      try {
+        const timestamp = Date.now();
+        const isAdmin = typeof window !== 'undefined' && (
+          localStorage.getItem('km_active_role') === 'admin' ||
+          Boolean(localStorage.getItem('km_active_admin_id'))
+        );
+        const reqHeaders: Record<string, string> = {
+          'Cache-Control': 'no-cache',
+          'Pragma': 'no-cache',
+        };
+        if (isAdmin) {
+          reqHeaders['X-Admin-Role'] = 'super_admin';
+          reqHeaders['Authorization'] = 'Bearer admin';
+        }
 
-      // 1. Hydrate Stories from authoritative live server with anti-cache
-      const liveStoriesUrl = getProductionApiUrl(`/api/data.php?collection=stories&t=${timestamp}${isAdmin ? '&admin_role=super_admin' : ''}`);
-      let res = await fetch(liveStoriesUrl, {
-        cache: 'no-store',
-        headers: reqHeaders,
-      }).catch(() => null);
-      if (!res || !res.ok) {
-        res = await fetch(`/api/data/stories?t=${timestamp}${isAdmin ? '&admin_role=super_admin' : ''}`, {
+        // 1. Hydrate Stories from authoritative live server with anti-cache
+        const liveStoriesUrl = getProductionApiUrl(`/api/data.php?collection=stories&t=${timestamp}${isAdmin ? '&admin_role=super_admin' : ''}`);
+        let res = await fetch(liveStoriesUrl, {
           cache: 'no-store',
           headers: reqHeaders,
         }).catch(() => null);
-      }
-      if (res && res.ok) {
-        const serverData = await res.json();
-        if (Array.isArray(serverData) && serverData.length > 0) {
-          const cleanedStories: GalleryStory[] = [];
-          for (const item of serverData) {
-            if (!item) continue;
-            if (item.id && (item.title || item.name)) {
-              cleanedStories.push(item);
-            } else if ((item['0'] || item[0]) && !item.title) {
-              // Unpack corrupted batch object
-              for (const k of Object.keys(item)) {
-                const sub = item[k];
-                if (sub && typeof sub === 'object' && sub.id && (sub.title || sub.name)) {
-                  cleanedStories.push(sub);
+        if (!res || !res.ok) {
+          res = await fetch(`/api/data/stories?t=${timestamp}${isAdmin ? '&admin_role=super_admin' : ''}`, {
+            cache: 'no-store',
+            headers: reqHeaders,
+          }).catch(() => null);
+        }
+        if (res && res.ok) {
+          const serverData = await res.json();
+          if (Array.isArray(serverData)) {
+            const cleanedStories: GalleryStory[] = [];
+            for (const item of serverData) {
+              if (!item) continue;
+              if (item.id && (item.title || item.name)) {
+                cleanedStories.push(item);
+              } else if ((item['0'] || item[0]) && !item.title) {
+                // Unpack corrupted batch object
+                for (const k of Object.keys(item)) {
+                  const sub = item[k];
+                  if (sub && typeof sub === 'object' && sub.id && (sub.title || sub.name)) {
+                    cleanedStories.push(sub);
+                  }
                 }
               }
             }
-          }
 
-          if (cleanedStories.length > 0) {
             cleanedStories.sort((a, b) => (a.displayOrder || 0) - (b.displayOrder || 0));
             this.saveLocalStories(cleanedStories);
+            this.isHydrated = true;
             dataSyncBus.emit('stories', cleanedStories);
           }
         }
-      }
 
-      // 2. Hydrate Categories from authoritative live server
-      const liveCatsUrl = getProductionApiUrl(`/api/data.php?collection=gallery_categories&t=${timestamp}${isAdmin ? '&admin_role=super_admin' : ''}`);
-      let catRes = await fetch(liveCatsUrl, {
-        cache: 'no-store',
-        headers: reqHeaders,
-      }).catch(() => null);
-      if (!catRes || !catRes.ok) {
-        catRes = await fetch(`/api/data/gallery_categories?t=${timestamp}${isAdmin ? '&admin_role=super_admin' : ''}`, {
+        // 2. Hydrate Categories from authoritative live server
+        const liveCatsUrl = getProductionApiUrl(`/api/data.php?collection=gallery_categories&t=${timestamp}${isAdmin ? '&admin_role=super_admin' : ''}`);
+        let catRes = await fetch(liveCatsUrl, {
           cache: 'no-store',
           headers: reqHeaders,
         }).catch(() => null);
-      }
-      if (catRes && catRes.ok) {
-        const serverCats = await catRes.json();
-        if (Array.isArray(serverCats) && serverCats.length > 0) {
-          serverCats.sort((a, b) => (a.displayOrder || 0) - (b.displayOrder || 0));
-          this.saveLocalCategories(serverCats);
-          dataSyncBus.emit('gallery_categories', serverCats);
+        if (!catRes || !catRes.ok) {
+          catRes = await fetch(`/api/data/gallery_categories?t=${timestamp}${isAdmin ? '&admin_role=super_admin' : ''}`, {
+            cache: 'no-store',
+            headers: reqHeaders,
+          }).catch(() => null);
         }
+        if (catRes && catRes.ok) {
+          const serverCats = await catRes.json();
+          if (Array.isArray(serverCats)) {
+            serverCats.sort((a, b) => (a.displayOrder || 0) - (b.displayOrder || 0));
+            this.saveLocalCategories(serverCats);
+            this.isHydrated = true;
+            dataSyncBus.emit('gallery_categories', serverCats);
+          }
+        }
+      } catch {
+        // Non-blocking
       }
-    } catch {
-      // Non-blocking
-    }
+    })().finally(() => {
+      this.hydratePromise = null;
+    });
+
+    return this.hydratePromise;
   }
 
   /**
@@ -392,14 +400,13 @@ class GalleryService {
       if (typeof window !== 'undefined' && typeof localStorage !== 'undefined') {
         const data = localStorage.getItem(LOCAL_STORAGE_STORIES_KEY);
         if (!data) {
-          this.saveLocalStories(INITIAL_GALLERY_STORIES);
-          return INITIAL_GALLERY_STORIES;
+          return this.memoryStories || [];
         }
         return JSON.parse(data);
       }
-      return this.memoryStories || INITIAL_GALLERY_STORIES;
+      return this.memoryStories || [];
     } catch {
-      return this.memoryStories || INITIAL_GALLERY_STORIES;
+      return this.memoryStories || [];
     }
   }
 
@@ -419,8 +426,10 @@ class GalleryService {
       if (typeof window !== 'undefined' && typeof localStorage !== 'undefined') {
         const data = localStorage.getItem(LOCAL_STORAGE_CATEGORIES_KEY);
         if (!data) {
-          this.saveLocalCategories(INITIAL_GALLERY_CATEGORIES);
-          return INITIAL_GALLERY_CATEGORIES;
+          return (this.memoryCategories || []).map((c) => ({
+            ...c,
+            isActive: c.isActive !== false,
+          }));
         }
         const parsed: GalleryCategory[] = JSON.parse(data);
         return parsed.map((c) => ({
@@ -428,12 +437,12 @@ class GalleryService {
           isActive: c.isActive !== false,
         }));
       }
-      return (this.memoryCategories || INITIAL_GALLERY_CATEGORIES).map((c) => ({
+      return (this.memoryCategories || []).map((c) => ({
         ...c,
         isActive: c.isActive !== false,
       }));
     } catch {
-      return (this.memoryCategories || INITIAL_GALLERY_CATEGORIES).map((c) => ({
+      return (this.memoryCategories || []).map((c) => ({
         ...c,
         isActive: c.isActive !== false,
       }));

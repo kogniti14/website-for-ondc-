@@ -203,7 +203,7 @@ class RealtimeSyncService {
             const list = Array.isArray(raw) ? raw.filter(Boolean) : Object.values(raw || {});
             if (list.length > 0) {
               try {
-                localStorage.setItem('km_stories_v1', JSON.stringify(list));
+                localStorage.setItem('km_gallery_stories_v1', JSON.stringify(list));
               } catch {}
               dataSyncBus.emit('stories', list);
             }
@@ -214,6 +214,28 @@ class RealtimeSyncService {
         }
       );
       this.unsubscribers.set('stories', unsubsStories);
+
+      // 6d. Live Gallery Categories Listener
+      const galleryCatsRef = ref(db, 'gallery_categories');
+      const unsubsGalleryCats = onValue(
+        galleryCatsRef,
+        (snapshot) => {
+          if (snapshot.exists()) {
+            const raw = snapshot.val();
+            const list = Array.isArray(raw) ? raw.filter(Boolean) : Object.values(raw || {});
+            if (list.length > 0) {
+              try {
+                localStorage.setItem('km_gallery_categories_v1', JSON.stringify(list));
+              } catch {}
+              dataSyncBus.emit('gallery_categories', list);
+            }
+          }
+        },
+        (error) => {
+          console.warn('[RealtimeSync] Gallery categories listener notice:', error.message);
+        }
+      );
+      this.unsubscribers.set('gallery_categories', unsubsGalleryCats);
 
       // 7. Live B2B Quotations Listener
       const rfqsRef = ref(db, 'b2b_quotations');

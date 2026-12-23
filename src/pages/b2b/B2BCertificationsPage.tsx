@@ -33,7 +33,7 @@ export const B2BCertificationsPage: React.FC<B2BCertificationsPageProps> = ({
       status: 'published',
     })
   );
-  const [categories, setCategories] = useState(() => certificationService.getCategories());
+  const [categories, setCategories] = useState(() => certificationService.getActiveCategories());
 
   useEffect(() => {
     const refresh = () => {
@@ -43,9 +43,10 @@ export const B2BCertificationsPage: React.FC<B2BCertificationsPageProps> = ({
           status: 'published',
         })
       );
-      setCategories(certificationService.getCategories());
+      setCategories(certificationService.getActiveCategories());
     };
 
+    certificationService.hydrateFromServer(true);
     const unsubCerts = dataSyncBus.subscribe('certifications', refresh);
     const unsubCats = dataSyncBus.subscribe('certification_categories', refresh);
     return () => {

@@ -349,10 +349,11 @@ class CertificationService {
   private memoryCerts: CompanyCertification[] | null = null;
   private memoryCategories: CertificationCategory[] | null = null;
   private isHydrated = false;
+  private hydratePromise: Promise<void> | null = null;
 
   constructor() {
     if (typeof window !== 'undefined') {
-      setTimeout(() => this.hydrateFromServer(), 50);
+      this.hydrateFromServer();
     }
   }
 
@@ -441,93 +442,94 @@ class CertificationService {
     return null;
   }
 
-  async hydrateFromServer(): Promise<void> {
+  async hydrateFromServer(force = false): Promise<void> {
     if (typeof window === 'undefined') return;
+    if (this.hydratePromise && !force) return this.hydratePromise;
+    if (this.isHydrated && !force) return;
 
-    try {
-      const timestamp = Date.now();
-      const isAdmin = typeof window !== 'undefined' && (
-        localStorage.getItem('km_active_role') === 'admin' ||
-        Boolean(localStorage.getItem('km_active_admin_id'))
-      );
-      const reqHeaders: Record<string, string> = {
-        'Cache-Control': 'no-cache',
-        'Pragma': 'no-cache',
-      };
-      if (isAdmin) {
-        reqHeaders['X-Admin-Role'] = 'super_admin';
-        reqHeaders['Authorization'] = 'Bearer admin';
-      }
+    this.hydratePromise = (async () => {
+      try {
+        const timestamp = Date.now();
+        const isAdmin = typeof window !== 'undefined' && (
+          localStorage.getItem('km_active_role') === 'admin' ||
+          Boolean(localStorage.getItem('km_active_admin_id'))
+        );
+        const reqHeaders: Record<string, string> = {
+          'Cache-Control': 'no-cache',
+          'Pragma': 'no-cache',
+        };
+        if (isAdmin) {
+          reqHeaders['X-Admin-Role'] = 'super_admin';
+          reqHeaders['Authorization'] = 'Bearer admin';
+        }
 
-      // 1. Hydrate Certifications from authoritative live server with anti-cache
-      const liveCertsUrl = getProductionApiUrl(`/api/data.php?collection=certifications&t=${timestamp}${isAdmin ? '&admin_role=super_admin' : ''}`);
-      let res = await fetch(liveCertsUrl, {
-        cache: 'no-store',
-        headers: reqHeaders,
-      }).catch(() => null);
-      if (!res || !res.ok) {
-        res = await fetch(`/api/data/certifications?t=${timestamp}${isAdmin ? '&admin_role=super_admin' : ''}`, {
+        // 1. Hydrate Certifications from authoritative live server with anti-cache
+        const liveCertsUrl = getProductionApiUrl(`/api/data.php?collection=certifications&t=${timestamp}${isAdmin ? '&admin_role=super_admin' : ''}`);
+        let res = await fetch(liveCertsUrl, {
           cache: 'no-store',
           headers: reqHeaders,
         }).catch(() => null);
-      }
-      if (res && res.ok) {
-        const serverData = await res.json();
-        if (Array.isArray(serverData) && serverData.length > 0) {
-          const cleanedCerts: CompanyCertification[] = [];
-          for (const item of serverData) {
-            if (!item) continue;
-            if (item.id && (item.name || item.title)) {
-              cleanedCerts.push(item);
-            } else if ((item['0'] || item[0]) && !item.name && !item.title) {
-              // Unpack corrupted batch object
-              for (const k of Object.keys(item)) {
-                const sub = item[k];
-                if (sub && typeof sub === 'object' && sub.id && (sub.name || sub.title)) {
-                  cleanedCerts.push(sub);
+        if (!res || !res.ok) {
+          res = await fetch(`/api/data/certifications?t=${timestamp}${isAdmin ? '&admin_role=super_admin' : ''}`, {
+            cache: 'no-store',
+            headers: reqHeaders,
+          }).catch(() => null);
+        }
+        if (res && res.ok) {
+          const serverData = await res.json();
+          if (Array.isArray(serverData)) {
+            const cleanedCerts: CompanyCertification[] = [];
+            for (const item of serverData) {
+              if (!item) continue;
+              if (item.id && (item.name || item.title)) {
+                cleanedCerts.push(item);
+              } else if ((item['0'] || item[0]) && !item.name && !item.title) {
+                // Unpack corrupted batch object
+                for (const k of Object.keys(item)) {
+                  const sub = item[k];
+                  if (sub && typeof sub === 'object' && sub.id && (sub.name || sub.title)) {
+                    cleanedCerts.push(sub);
+                  }
                 }
               }
             }
-          }
 
-          // Ensure all official company certifications are retained if server returned a partial list
-          for (const initCert of INITIAL_CERTIFICATIONS) {
-            if (!cleanedCerts.some(c => c.id === initCert.id || c.certificateNumber === initCert.certificateNumber || c.slug === initCert.slug)) {
-              cleanedCerts.push(initCert);
-            }
-          }
-
-          if (cleanedCerts.length > 0) {
             cleanedCerts.sort((a, b) => (a.displayOrder || 0) - (b.displayOrder || 0));
             this.saveLocalCertificates(cleanedCerts);
+            this.isHydrated = true;
             dataSyncBus.emit('certifications', cleanedCerts);
           }
         }
-      }
 
-      // 2. Hydrate Categories from authoritative live server
-      const liveCatsUrl = getProductionApiUrl(`/api/data.php?collection=certification_categories&t=${timestamp}${isAdmin ? '&admin_role=super_admin' : ''}`);
-      let catRes = await fetch(liveCatsUrl, {
-        cache: 'no-store',
-        headers: reqHeaders,
-      }).catch(() => null);
-      if (!catRes || !catRes.ok) {
-        catRes = await fetch(`/api/data/certification_categories?t=${timestamp}${isAdmin ? '&admin_role=super_admin' : ''}`, {
+        // 2. Hydrate Categories from authoritative live server
+        const liveCatsUrl = getProductionApiUrl(`/api/data.php?collection=certification_categories&t=${timestamp}${isAdmin ? '&admin_role=super_admin' : ''}`);
+        let catRes = await fetch(liveCatsUrl, {
           cache: 'no-store',
           headers: reqHeaders,
         }).catch(() => null);
-      }
-      if (catRes && catRes.ok) {
-        const serverCats = await catRes.json();
-        if (Array.isArray(serverCats) && serverCats.length > 0) {
-          serverCats.sort((a, b) => (a.displayOrder || 0) - (b.displayOrder || 0));
-          this.saveLocalCategories(serverCats);
-          dataSyncBus.emit('certification_categories', serverCats);
+        if (!catRes || !catRes.ok) {
+          catRes = await fetch(`/api/data/certification_categories?t=${timestamp}${isAdmin ? '&admin_role=super_admin' : ''}`, {
+            cache: 'no-store',
+            headers: reqHeaders,
+          }).catch(() => null);
         }
+        if (catRes && catRes.ok) {
+          const serverCats = await catRes.json();
+          if (Array.isArray(serverCats)) {
+            serverCats.sort((a, b) => (a.displayOrder || 0) - (b.displayOrder || 0));
+            this.saveLocalCategories(serverCats);
+            this.isHydrated = true;
+            dataSyncBus.emit('certification_categories', serverCats);
+          }
+        }
+      } catch {
+        // Non-blocking
       }
-    } catch {
-      // Non-blocking
-    }
+    })().finally(() => {
+      this.hydratePromise = null;
+    });
+
+    return this.hydratePromise;
   }
 
   /**
@@ -547,14 +549,13 @@ class CertificationService {
       if (typeof window !== 'undefined' && typeof localStorage !== 'undefined') {
         const data = localStorage.getItem(LOCAL_STORAGE_CERTS_KEY);
         if (!data) {
-          this.saveLocalCertificates(INITIAL_CERTIFICATIONS);
-          return INITIAL_CERTIFICATIONS;
+          return this.memoryCerts || [];
         }
         return JSON.parse(data);
       }
-      return this.memoryCerts || INITIAL_CERTIFICATIONS;
+      return this.memoryCerts || [];
     } catch {
-      return this.memoryCerts || INITIAL_CERTIFICATIONS;
+      return this.memoryCerts || [];
     }
   }
 
@@ -574,8 +575,10 @@ class CertificationService {
       if (typeof window !== 'undefined' && typeof localStorage !== 'undefined') {
         const data = localStorage.getItem(LOCAL_STORAGE_CATEGORIES_KEY);
         if (!data) {
-          this.saveLocalCategories(INITIAL_CERTIFICATION_CATEGORIES);
-          return INITIAL_CERTIFICATION_CATEGORIES;
+          return (this.memoryCategories || []).map((c) => ({
+            ...c,
+            isActive: c.isActive !== false,
+          }));
         }
         const parsed: CertificationCategory[] = JSON.parse(data);
         return parsed.map((c) => ({
@@ -583,12 +586,12 @@ class CertificationService {
           isActive: c.isActive !== false,
         }));
       }
-      return (this.memoryCategories || INITIAL_CERTIFICATION_CATEGORIES).map((c) => ({
+      return (this.memoryCategories || []).map((c) => ({
         ...c,
         isActive: c.isActive !== false,
       }));
     } catch {
-      return (this.memoryCategories || INITIAL_CERTIFICATION_CATEGORIES).map((c) => ({
+      return (this.memoryCategories || []).map((c) => ({
         ...c,
         isActive: c.isActive !== false,
       }));

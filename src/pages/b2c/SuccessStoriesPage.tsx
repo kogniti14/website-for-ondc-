@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import {
   Sparkles,
   Search,
@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import { GalleryStory, GalleryCategory } from '../../types';
 import { galleryService } from '../../services/galleryService';
+import { dataSyncBus } from '../../services/dataSyncBus';
 
 interface SuccessStoriesPageProps {
   onOpenStory: (story: GalleryStory) => void;
@@ -24,20 +25,34 @@ export const SuccessStoriesPage: React.FC<SuccessStoriesPageProps> = ({
 }) => {
   const [selectedCategory, setSelectedCategory] = useState<string>('All');
   const [searchQuery, setSearchQuery] = useState<string>('');
+  const [syncTick, setSyncTick] = useState<number>(0);
+
+  useEffect(() => {
+    const refresh = () => setSyncTick((t) => t + 1);
+    galleryService.hydrateFromServer(true);
+    const unsubStories = dataSyncBus.subscribe('stories', refresh);
+    const unsubCats = dataSyncBus.subscribe('gallery_categories', refresh);
+    return () => {
+      unsubStories();
+      unsubCats();
+    };
+  }, []);
 
   const categories: GalleryCategory[] = useMemo(() => {
-    return galleryService.getCategories();
-  }, []);
+    void syncTick;
+    return galleryService.getActiveCategories();
+  }, [syncTick]);
 
   // Filter: strictly published and visible on B2C (b2c or both)
   const stories = useMemo(() => {
+    void syncTick;
     return galleryService.getStories({
       visibility: 'b2c',
       status: 'published',
       category: selectedCategory,
       search: searchQuery,
     });
-  }, [selectedCategory, searchQuery]);
+  }, [selectedCategory, searchQuery, syncTick]);
 
   return (
     <div style={{ backgroundColor: '#F8FAFC', minHeight: '100vh', paddingBottom: '5rem' }}>

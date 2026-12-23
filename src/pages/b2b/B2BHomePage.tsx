@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   Building2,
   FileText,
@@ -19,6 +19,7 @@ import { useAuth, isB2BProfileComplete } from '../../context/AuthContext';
 import { Product, GalleryStory, CompanyCertification } from '../../types';
 import { galleryService } from '../../services/galleryService';
 import { certificationService } from '../../services/certificationService';
+import { dataSyncBus } from '../../services/dataSyncBus';
 
 interface B2BHomePageProps {
   products: Product[];
@@ -39,6 +40,24 @@ export const B2BHomePage: React.FC<B2BHomePageProps> = ({
 }) => {
   const { role, b2bBusiness } = useAuth();
   const isApproved = role === 'b2b' && isB2BProfileComplete(b2bBusiness) && b2bBusiness?.status === 'approved';
+  const [, setSyncTick] = useState(0);
+
+  useEffect(() => {
+    const refresh = () => setSyncTick((t) => t + 1);
+    galleryService.hydrateFromServer(true);
+    certificationService.hydrateFromServer(true);
+    const unsub1 = dataSyncBus.subscribe('stories', refresh);
+    const unsub2 = dataSyncBus.subscribe('gallery_categories', refresh);
+    const unsub3 = dataSyncBus.subscribe('certifications', refresh);
+    const unsub4 = dataSyncBus.subscribe('certification_categories', refresh);
+    return () => {
+      unsub1();
+      unsub2();
+      unsub3();
+      unsub4();
+    };
+  }, []);
+
   const featuredStories = galleryService
     .getStories({ visibility: 'b2b', status: 'published', featuredOnly: true })
     .slice(0, 3);
