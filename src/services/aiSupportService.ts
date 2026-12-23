@@ -266,6 +266,23 @@ class AiSupportService {
     }
   }
 
+  async closeInactiveConversation(conversationId: string): Promise<AiConversation | null> {
+    if (!conversationId) return null;
+    try {
+      const { sessionToken } = this.getSessionState();
+      const res = await fetch(`${getProductionApiUrl('/api/ai-support.php')}?action=close_inactive`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'close_inactive', conversationId, sessionToken }),
+      });
+      const data = await res.json();
+      if (res.ok && data?.success && data.conversation) {
+        return data.conversation;
+      }
+    } catch {}
+    return null;
+  }
+
   async submitFeedback(input: {
     conversationId?: string;
     ticketNumber?: string;

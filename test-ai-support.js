@@ -324,6 +324,30 @@ async function run() {
     });
     assert(syncKbRes.status === 200 && syncKbRes.body.success, 'Admin live Catalog & Policies sync to KB succeeded');
 
+    // 10. 10-Minute Client Inactivity Auto-Close -> Ready for New Chat
+    const unauthClose = await reqJson('/api/ai-support.php?action=close_inactive', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'close_inactive', conversationId: quoteChat.body.conversation.conversationId, sessionToken: 'wrong_token_123' }),
+    });
+    assert(unauthClose.status === 403, 'Unauthorized token blocked from closing conversation');
+
+    const closeRes = await reqJson('/api/ai-support.php?action=close_inactive', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        action: 'close_inactive',
+        conversationId: quoteChat.body.conversation.conversationId,
+        sessionToken: quoteChat.body.conversation.sessionToken,
+      }),
+    });
+    assert(
+      closeRes.status === 200 &&
+        closeRes.body.conversation.resolutionState === 'closed' &&
+        closeRes.body.conversation.messages.some((m) => m.id.startsWith('msg_autoclose_')),
+      '10-minute inactivity auto-close sends closing message & marks chat closed for New Chat'
+    );
+
     console.log('\n================================================================================');
     console.log(`  ALL KOGNITI AI SUPPORT E2E TESTS PASSED: ${passed}/${total} (100% SUCCESS)`);
     console.log('================================================================================\n');

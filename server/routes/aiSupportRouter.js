@@ -1616,5 +1616,54 @@ aiSupportRouter.post('/', async (req, res) => {
     return res.json({ success: true, syncedCount });
   }
 
+  if (action === 'close_inactive') {
+    const convId = String(body.conversationId || '').trim();
+    const tok = String(body.sessionToken || '').trim();
+    if (!convId) return res.status(400).json({ success: false, error: 'conversationId is required' });
+    const now = new Date().toISOString();
+    const settings = getSettings(false);
+    let updatedConv = null;
+    let denied = false;
+    await withLock(async () => {
+      const convs = readJson('ai_conversations', []);
+      const idx = convs.findIndex((c) => c.conversationId === convId);
+      if (idx === -1) return;
+      const c = convs[idx];
+      if (!isAdminReq(req) && tok && c.sessionToken && c.sessionToken !== tok) {
+        denied = true;
+        return;
+      }
+      if (c.resolutionState === 'closed') {
+        updatedConv = c;
+        return;
+      }
+      const lang = c.detectedLanguage || 'en';
+      const closingText =
+        lang === 'hinglish' || lang === 'hi'
+          ? 'Pichle 10 minute se aapke side se koi response nahi mila hai, isliye main is chat ko abhi close kar raha hoon. Aap kabhi bhi niche **New Chat** button par click karke nayi baat shuru kar sakte hain!'
+          : "Since we haven't received a response from you for 10 minutes, I am closing this chat session for now. You are welcome to click **Start New Chat** anytime whenever you need assistance again!";
+      c.messages = c.messages || [];
+      c.messages.push({
+        id: `msg_autoclose_${crypto.randomBytes(4).toString('hex')}`,
+        role: 'assistant',
+        senderName: settings.assistantName || 'KOGNITI AI Support',
+        content: closingText,
+        askSatisfactionPrompt: false,
+        suggestedQuickReplies: [],
+        timestamp: now,
+      });
+      c.resolutionState = 'closed';
+      c.resolvedAt = c.resolvedAt || now;
+      c.updatedAt = now;
+      convs[idx] = c;
+      updatedConv = c;
+      writeJson('ai_conversations', convs, false);
+    });
+    if (denied) return res.status(403).json({ success: false, error: 'Unauthorized' });
+    if (!updatedConv) return res.status(404).json({ success: false, error: 'Conversation not found' });
+    await auditLog(updatedConv.customerEmail || 'guest', 'system', 'chat_auto_closed_inactivity', convId, 'Closed after 10 minutes client inactivity');
+    return res.json({ success: true, conversation: updatedConv });
+  }
+
   return res.status(400).json({ success: false, error: `Unknown action: ${action}` });
 });

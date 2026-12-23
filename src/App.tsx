@@ -17,7 +17,6 @@ import { B2BNavbar } from './components/layout/B2BNavbar';
 import { Footer } from './components/layout/Footer';
 import { PartnerCarousel } from './components/layout/PartnerCarousel';
 import { PolicyModal } from './components/common/PolicyModal';
-import { WhatsAppFloatingButton } from './components/common/WhatsAppFloatingButton';
 import { KognitiAiSupportWidget } from './components/support/KognitiAiSupportWidget';
 import { ErrorBoundary } from './components/common/ErrorBoundary';
 
@@ -1580,9 +1579,6 @@ const MainApp: React.FC = () => {
           }}
         />
       )}
-
-      {/* WhatsApp Business 1-Click Support Button */}
-      <WhatsAppFloatingButton />
 
       {/* KOGNITI AI Support Autonomous Level-1 Assistant */}
       {activeTab !== 'admin' && (

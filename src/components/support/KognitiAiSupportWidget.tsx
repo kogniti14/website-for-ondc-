@@ -186,10 +186,39 @@ export const KognitiAiSupportWidget: React.FC<KognitiAiSupportWidgetProps> = ({
   }, [isOpen, conversation?.conversationId, conversation?.resolutionState, conversation?.messages.length]);
 
   useEffect(() => {
-    if (isOpen) {
-      messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-    }
+    if (!isOpen) return;
+    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [isOpen, conversation?.messages.length, sending, showRatingForm]);
+
+  // Auto-close conversation after 10 minutes of no client response
+  useEffect(() => {
+    const CLIENT_INACTIVITY_MS = 10 * 60 * 1000;
+    if (!conversation?.conversationId) return;
+    if (['closed', 'ai_resolved'].includes(conversation.resolutionState)) return;
+    if (!conversation.messages || conversation.messages.length <= 1) return;
+
+    const lastMsg = conversation.messages[conversation.messages.length - 1];
+    const lastTs = new Date(lastMsg?.timestamp || conversation.updatedAt || Date.now()).getTime();
+    const elapsed = Date.now() - lastTs;
+
+    const triggerAutoClose = async () => {
+      const closed = await aiSupportService.closeInactiveConversation(conversation.conversationId);
+      if (closed) {
+        setConversation(closed);
+        aiSupportService.clearActiveConversation();
+        setAwaitingFollowupText(false);
+        setShowRatingForm(false);
+      }
+    };
+
+    if (elapsed >= CLIENT_INACTIVITY_MS) {
+      triggerAutoClose();
+      return;
+    }
+
+    const timer = setTimeout(triggerAutoClose, CLIENT_INACTIVITY_MS - elapsed);
+    return () => clearTimeout(timer);
+  }, [conversation?.conversationId, conversation?.resolutionState, conversation?.messages?.length, conversation?.updatedAt]);
 
   const speakText = (txt: string, lang: AiLanguage = 'en') => {
     if (!voiceSpeakEnabled || typeof window === 'undefined' || !('speechSynthesis' in window)) return;
@@ -301,7 +330,7 @@ export const KognitiAiSupportWidget: React.FC<KognitiAiSupportWidgetProps> = ({
       message: msgToSend,
       attachments: attachCopy,
       customer: customerCtx,
-      conversationId: conversation?.conversationId || '',
+      conversationId: conversation?.resolutionState === 'closed' ? '' : (conversation?.conversationId || ''),
       preferredLanguage,
     });
     setSending(false);
@@ -1191,6 +1220,45 @@ export const KognitiAiSupportWidget: React.FC<KognitiAiSupportWidgetProps> = ({
 
             <div ref={messagesEndRef} />
           </div>
+
+          {/* Auto-Closed / Ready for New Chat Banner */}
+          {conversation?.resolutionState === 'closed' && (
+            <div
+              style={{
+                padding: '0.6rem 0.85rem',
+                background: '#FDF4F9',
+                borderTop: '1px solid #E9D5E1',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: '0.5rem',
+              }}
+            >
+              <span style={{ fontSize: '0.74rem', fontWeight: 700, color: '#5B2C48' }}>
+                Chat closed due to inactivity. Ready for a new chat!
+              </span>
+              <button
+                type="button"
+                onClick={handleStartNewChat}
+                style={{
+                  background: '#5B2C48',
+                  color: '#FFFFFF',
+                  border: 'none',
+                  borderRadius: '8px',
+                  padding: '0.35rem 0.72rem',
+                  fontSize: '0.74rem',
+                  fontWeight: 800,
+                  cursor: 'pointer',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '0.28rem',
+                  whiteSpace: 'nowrap',
+                }}
+              >
+                <Plus size={13} /> New Chat
+              </button>
+            </div>
+          )}
 
           {/* Pending Attachments + Error */}
           {(pendingAttachments.length > 0 || errorMsg) && (

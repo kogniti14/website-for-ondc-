@@ -911,4 +911,55 @@ if ($postAction === 'sync_kb') {
     aiJsonOut(['success' => true, 'syncedCount' => $syncedCount]);
 }
 
+// Auto-Close Inactive Conversation after 10 Minutes of Client Silence
+if ($postAction === 'close_inactive') {
+    $convId = trim((string)($body['conversationId'] ?? ''));
+    $sessionToken = trim((string)($body['sessionToken'] ?? ''));
+    if ($convId === '') aiJsonOut(['success' => false, 'error' => 'conversationId is required'], 400);
+
+    $now = gmdate('c');
+    $settings = aiGetSettings(false);
+    $updatedConv = null;
+    $denied = false;
+
+    aiWithLock('ai_conversations', function () use ($convId, $sessionToken, $now, $settings, &$updatedConv, &$denied) {
+        $convs = aiReadCollection('ai_conversations', []);
+        foreach ($convs as $i => $c) {
+            if (($c['conversationId'] ?? '') === $convId) {
+                $isOwner = aiIsAdminAuthorized() || $sessionToken === '' || ($c['sessionToken'] ?? '') === $sessionToken;
+                if (!$isOwner) { $denied = true; return; }
+                if (($c['resolutionState'] ?? '') === 'closed') {
+                    $updatedConv = $c;
+                    return;
+                }
+                $lang = $c['detectedLanguage'] ?? 'en';
+                $closingText = ($lang === 'hinglish' || $lang === 'hi')
+                    ? "Pichle 10 minute se aapke side se koi response nahi mila hai, isliye main is chat ko abhi close kar raha hoon. Aap kabhi bhi niche **New Chat** button par click karke nayi baat shuru kar sakte hain!"
+                    : "Since we haven't received a response from you for 10 minutes, I am closing this chat session for now. You are welcome to click **Start New Chat** anytime whenever you need assistance again!";
+                $c['messages'][] = [
+                    'id' => 'msg_autoclose_' . bin2hex(random_bytes(4)),
+                    'role' => 'assistant',
+                    'senderName' => $settings['assistantName'] ?? 'KOGNITI AI Support',
+                    'content' => $closingText,
+                    'askSatisfactionPrompt' => false,
+                    'suggestedQuickReplies' => [],
+                    'timestamp' => $now,
+                ];
+                $c['resolutionState'] = 'closed';
+                $c['resolvedAt'] = $c['resolvedAt'] ?? $now;
+                $c['updatedAt'] = $now;
+                $convs[$i] = $c;
+                $updatedConv = $c;
+                aiWriteCollection('ai_conversations', $convs, false);
+                return;
+            }
+        }
+    });
+
+    if ($denied) aiJsonOut(['success' => false, 'error' => 'Unauthorized'], 403);
+    if (!$updatedConv) aiJsonOut(['success' => false, 'error' => 'Conversation not found'], 404);
+    aiAuditLog($updatedConv['customerEmail'] ?: 'guest', 'system', 'chat_auto_closed_inactivity', $convId, 'Closed after 10 minutes client inactivity');
+    aiJsonOut(['success' => true, 'conversation' => $updatedConv]);
+}
+
 aiJsonOut(['success' => false, 'error' => 'Unknown action: ' . htmlspecialchars($postAction)], 400);
