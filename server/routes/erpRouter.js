@@ -2012,6 +2012,33 @@ erpRouter.post('/expenses', (req, res) => {
   res.status(201).json({ success: true, expense: exp });
 });
 
+erpRouter.put('/expenses', (req, res) => {
+  const ctx = authorizeStoreAccess(req, res, 'expenses', 'edit');
+  if (!ctx) return;
+  const sid = ctx.store.store_id;
+  const b = req.body || {};
+  const list = erpStore.getTenantTable(sid, 'expenses', []);
+  const exp = list.find((e) => e.id === b.id);
+  if (!exp) return res.status(404).json({ success: false, error: 'Expense not found.' });
+  if (b.status) exp.status = b.status === 'payable' ? 'payable' : 'paid';
+  if (b.payment_mode !== undefined) exp.payment_mode = String(b.payment_mode);
+  if (b.reference_number !== undefined) exp.reference_number = String(b.reference_number).trim();
+  if (b.notes !== undefined) exp.notes = String(b.notes).trim();
+  exp.updated_at = new Date().toISOString();
+  erpStore.saveTenantTable(sid, 'expenses', list);
+  erpStore.appendAuditLog({
+    store_id: sid,
+    actor_id: ctx.actor.userId,
+    actor_email: ctx.actor.email,
+    actor_role: ctx.actor.membershipRole,
+    action: 'expense.update',
+    entity_type: 'expense',
+    entity_id: exp.id,
+    summary: `Updated expense ${exp.vendor_name} (${exp.status})`,
+  });
+  res.json({ success: true, expense: exp });
+});
+
 erpRouter.delete('/expenses', (req, res) => {
   const ctx = authorizeStoreAccess(req, res, 'expenses', 'delete');
   if (!ctx) return;

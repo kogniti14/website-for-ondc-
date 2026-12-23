@@ -454,6 +454,10 @@ class ErpService {
     return this.requestJson<{ success: boolean; expense: ErpExpense }>('expenses', { method: 'POST', storeId, body: payload });
   }
 
+  async updateExpense(storeId: string, payload: { id: string; status?: 'paid' | 'payable'; payment_mode?: string; reference_number?: string; notes?: string }) {
+    return this.requestJson<{ success: boolean; expense: ErpExpense }>('expenses', { method: 'PUT', storeId, body: payload });
+  }
+
   async deleteExpense(storeId: string, id: string) {
     return this.requestJson<any>('expenses', { method: 'DELETE', storeId, query: { id } });
   }

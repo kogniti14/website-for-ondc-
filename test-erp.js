@@ -445,6 +445,21 @@ async function runSuite() {
       'First-time Staff password activation succeeded and issued isolated staff session'
     );
 
+    // 9. Expense Payable Settlement & Quote/Challan Workflows
+    console.log('\n--- 9. Expense Payable Settlement & Quote/Challan Status Workflows ---');
+    const expPost = await reqJson(baseUrl, `/expenses?storeId=${storeA.store_id}`, {
+      method: 'POST',
+      headers: ownerAHeaders,
+      body: { category: 'Logistics & Freight', vendor_name: 'FastCargo Ltd', taxable_amount: 1000, gst_rate: 18, status: 'payable' },
+    });
+    assert(expPost.status === 201 && expPost.json?.expense?.status === 'payable', 'Payable vendor expense created cleanly');
+    const expPut = await reqJson(baseUrl, `/expenses?storeId=${storeA.store_id}`, {
+      method: 'PUT',
+      headers: ownerAHeaders,
+      body: { id: expPost.json.expense.id, status: 'paid', payment_mode: 'UPI', reference_number: 'UTR-EXP-01' },
+    });
+    assert(expPut.status === 200 && expPut.json?.expense?.status === 'paid', 'Payable expense marked Paid via PUT /expenses');
+
     console.log('\n================================================================================');
     console.log(`  ALL ERP & MULTI-TENANT SECURITY TESTS PASSED: ${passed}/${total} (100% SUCCESS)`);
     console.log('================================================================================');

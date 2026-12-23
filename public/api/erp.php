@@ -1892,7 +1892,7 @@ try {
 
     // Expenses
     if ($rawAction === 'expenses') {
-        $actMap = ['GET' => 'view', 'POST' => 'create', 'DELETE' => 'delete'];
+        $actMap = ['GET' => 'view', 'POST' => 'create', 'PUT' => 'edit', 'DELETE' => 'delete'];
         $ctx = erpAuthorize($body, 'expenses', $actMap[$method] ?? 'view');
         $sid = $ctx['store']['store_id'];
         if ($method === 'GET') erpJson(['success' => true, 'expenses' => erpReadJson(erpTFile($sid, 'expenses'), [])]);
@@ -1905,6 +1905,24 @@ try {
             array_unshift($list, $exp);
             erpWriteJson(erpTFile($sid, 'expenses'), $list);
             erpJson(['success' => true, 'expense' => $exp], 201);
+        }
+        if ($method === 'PUT') {
+            $id = erpSanitizeId($body['id'] ?? '');
+            $list = erpReadJson(erpTFile($sid, 'expenses'), []);
+            foreach ($list as &$e) {
+                if (($e['id'] ?? '') === $id) {
+                    if (isset($body['status'])) $e['status'] = $body['status'] === 'payable' ? 'payable' : 'paid';
+                    if (isset($body['payment_mode'])) $e['payment_mode'] = trim((string)$body['payment_mode']);
+                    if (isset($body['reference_number'])) $e['reference_number'] = trim((string)$body['reference_number']);
+                    if (isset($body['notes'])) $e['notes'] = trim((string)$body['notes']);
+                    $e['updated_at'] = gmdate('c');
+                    erpWriteJson(erpTFile($sid, 'expenses'), $list);
+                    erpAudit(['store_id' => $sid, 'actor_id' => $ctx['actor']['userId'], 'actor_email' => $ctx['actor']['email'], 'actor_role' => $ctx['actor']['membershipRole'], 'action' => 'expense.update', 'entity_type' => 'expense', 'entity_id' => $id, 'summary' => "Updated expense {$e['vendor_name']} ({$e['status']})"]);
+                    erpJson(['success' => true, 'expense' => $e]);
+                }
+            }
+            unset($e);
+            erpJson(['success' => false, 'error' => 'Expense not found'], 404);
         }
         if ($method === 'DELETE') {
             $id = erpSanitizeId($_GET['id'] ?? ($body['id'] ?? ''));

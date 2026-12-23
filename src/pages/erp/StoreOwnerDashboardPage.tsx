@@ -159,21 +159,21 @@ export const StoreOwnerDashboardPage: React.FC<StoreOwnerDashboardPageProps> = (
 
       // Load active store core datasets in parallel obeying RBAC
       const jobs: Promise<void>[] = [];
-      if (can('dashboard')) jobs.push(erpService.getDashboard(sid, dashPeriod).then((d) => setDashboardData(d)).catch(() => {}));
-      if (can('customers')) jobs.push(erpService.getCustomers(sid).then((d) => setCustomers(d.customers || [])).catch(() => {}));
-      if (can('inventory')) jobs.push(erpService.getInventory(sid).then((d) => setInventoryData(d)).catch(() => {}));
-      if (can('quotes')) jobs.push(erpService.getQuotes(sid).then((d) => setQuotes(d.quotes || [])).catch(() => {}));
-      if (can('invoices')) jobs.push(erpService.getInvoices(sid).then((d) => setInvoices(d.invoices || [])).catch(() => {}));
-      if (can('recurring_invoices')) jobs.push(erpService.getRecurringInvoices(sid).then((d) => setRecurring(d.templates || [])).catch(() => {}));
-      if (can('delivery_challans')) jobs.push(erpService.getDeliveryChallans(sid).then((d) => setChallans(d.challans || [])).catch(() => {}));
-      if (can('payments')) jobs.push(erpService.getPayments(sid).then((d) => setPayments(d.payments || [])).catch(() => {}));
-      if (can('credit_notes')) jobs.push(erpService.getCreditNotes(sid).then((d) => setCreditNotes(d.creditNotes || [])).catch(() => {}));
-      if (can('expenses')) jobs.push(erpService.getExpenses(sid).then((d) => setExpenses(d.expenses || [])).catch(() => {}));
-      if (can('time_tracking')) jobs.push(erpService.getTimeTracking(sid).then((d) => setTimeData(d)).catch(() => {}));
-      if (can('gst_filing')) jobs.push(erpService.getGstSummary(sid).then((d) => setGstData(d)).catch(() => {}));
-      if (can('reports')) jobs.push(erpService.getReports(sid).then((d) => setReportsData(d)).catch(() => {}));
-      if (can('team')) jobs.push(erpService.getTeam(sid).then((d) => setTeamData(d)).catch(() => {}));
-      if (can('settings')) jobs.push(erpService.getSettings(sid).then((d) => setSettingsData(d.settings)).catch(() => {}));
+      if (can('dashboard')) jobs.push(erpService.getDashboard(sid, dashPeriod).then((d) => setDashboardData(d)).catch(() => { }));
+      if (can('customers')) jobs.push(erpService.getCustomers(sid).then((d) => setCustomers(d.customers || [])).catch(() => { }));
+      if (can('inventory')) jobs.push(erpService.getInventory(sid).then((d) => setInventoryData(d)).catch(() => { }));
+      if (can('quotes')) jobs.push(erpService.getQuotes(sid).then((d) => setQuotes(d.quotes || [])).catch(() => { }));
+      if (can('invoices')) jobs.push(erpService.getInvoices(sid).then((d) => setInvoices(d.invoices || [])).catch(() => { }));
+      if (can('recurring_invoices')) jobs.push(erpService.getRecurringInvoices(sid).then((d) => setRecurring(d.templates || [])).catch(() => { }));
+      if (can('delivery_challans')) jobs.push(erpService.getDeliveryChallans(sid).then((d) => setChallans(d.challans || [])).catch(() => { }));
+      if (can('payments')) jobs.push(erpService.getPayments(sid).then((d) => setPayments(d.payments || [])).catch(() => { }));
+      if (can('credit_notes')) jobs.push(erpService.getCreditNotes(sid).then((d) => setCreditNotes(d.creditNotes || [])).catch(() => { }));
+      if (can('expenses')) jobs.push(erpService.getExpenses(sid).then((d) => setExpenses(d.expenses || [])).catch(() => { }));
+      if (can('time_tracking')) jobs.push(erpService.getTimeTracking(sid).then((d) => setTimeData(d)).catch(() => { }));
+      if (can('gst_filing')) jobs.push(erpService.getGstSummary(sid).then((d) => setGstData(d)).catch(() => { }));
+      if (can('reports')) jobs.push(erpService.getReports(sid).then((d) => setReportsData(d)).catch(() => { }));
+      if (can('team')) jobs.push(erpService.getTeam(sid).then((d) => setTeamData(d)).catch(() => { }));
+      if (can('settings')) jobs.push(erpService.getSettings(sid).then((d) => setSettingsData(d.settings)).catch(() => { }));
       await Promise.all(jobs);
     } catch (err: any) {
       if (!silent) showToast(err?.message || 'Error loading store ERP data.');

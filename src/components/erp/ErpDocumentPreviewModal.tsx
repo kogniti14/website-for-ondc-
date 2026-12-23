@@ -252,6 +252,27 @@ export const ErpDocumentPreviewModal: React.FC<ErpDocumentPreviewModalProps> = (
               <strong>Notes:</strong> {doc.notes}
             </div>
           )}
+
+          {(settings?.bank_details?.bank_name || settings?.bank_details?.account_number || settings?.bank_details?.upi_id) && (docType === 'invoice' || docType === 'quote') && (
+            <div style={{ marginTop: '0.75rem', fontSize: '0.76rem', color: '#1E293B', background: '#F8FAFC', padding: '0.6rem 0.75rem', borderRadius: '8px', border: '1px solid #E2E8F0' }}>
+              <strong>Bank / UPI Payment Details:</strong>{' '}
+              {[
+                settings.bank_details?.bank_name && `Bank: ${settings.bank_details.bank_name}`,
+                settings.bank_details?.account_number && `A/C: ${settings.bank_details.account_number}`,
+                settings.bank_details?.ifsc && `IFSC: ${settings.bank_details.ifsc}`,
+                settings.bank_details?.upi_id && `UPI: ${settings.bank_details.upi_id}`,
+              ]
+                .filter(Boolean)
+                .join(' • ')}
+            </div>
+          )}
+
+          {(doc.terms || settings?.terms_and_conditions) && (docType === 'invoice' || docType === 'quote') && (
+            <div style={{ marginTop: '0.6rem', fontSize: '0.72rem', color: '#64748B', whiteSpace: 'pre-line' }}>
+              <strong>Terms &amp; Conditions:</strong>
+              <div>{doc.terms || settings?.terms_and_conditions}</div>
+            </div>
+          )}
         </div>
       </div>
     </div>

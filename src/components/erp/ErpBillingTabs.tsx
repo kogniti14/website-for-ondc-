@@ -12,7 +12,12 @@ import {
   Pause,
   Play,
   XCircle,
+  Search,
+  ScanBarcode,
+  UserPlus,
+  CheckCircle2,
 } from 'lucide-react';
+import { INDIAN_STATES_GST } from '../../services/ebookService';
 import {
   OfflineStore,
   ErpCustomer,
@@ -61,10 +66,16 @@ export const ErpQuotesTab: React.FC<{
   const [validUntil, setValidUntil] = useState(new Date(Date.now() + 15 * 86400000).toISOString().slice(0, 10));
   const [shipping, setShipping] = useState(0);
   const [notes, setNotes] = useState('');
+  const [search, setSearch] = useState('');
   const [items, setItems] = useState<DraftLineItem[]>(() => [defaultRow(products)]);
 
   const selectedCust = customers.find((c) => c.id === customerId);
   const isInterstate = Boolean(selectedCust && selectedCust.state_code !== store.state_code);
+  const filteredQuotes = quotes.filter((q) => {
+    const term = search.trim().toLowerCase();
+    if (!term) return true;
+    return [q.quote_number, q.customer_name, q.status].some((v) => String(v || '').toLowerCase().includes(term));
+  });
 
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -88,11 +99,17 @@ export const ErpQuotesTab: React.FC<{
     <div className="card" style={{ padding: '1.35rem' }}>
       <div className="flex flex-wrap justify-between items-center gap-3" style={{ marginBottom: '1rem' }}>
         <h3 style={{ margin: 0, fontSize: '1.15rem', fontWeight: 800, display: 'flex', alignItems: 'center', gap: '0.45rem' }}>
-          <FileText size={18} color="#5B2C48" /> Quotations &amp; Estimates ({quotes.length})
+          <FileText size={18} color="#5B2C48" /> Quotations &amp; Estimates ({filteredQuotes.length})
         </h3>
-        <button type="button" onClick={() => { setCustomerId(''); setItems([defaultRow(products)]); setCreating(!creating); }} className="btn btn-primary btn-sm">
-          <Plus size={14} /> {creating ? 'Close Builder' : 'New Quotation'}
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <div style={{ position: 'relative' }}>
+            <Search size={14} style={{ position: 'absolute', left: '9px', top: '50%', transform: 'translateY(-50%)', color: '#64748B' }} />
+            <input className="form-input" style={{ paddingLeft: '1.9rem', width: '200px', fontSize: '0.8rem' }} placeholder="Search quotes..." value={search} onChange={(e) => setSearch(e.target.value)} />
+          </div>
+          <button type="button" onClick={() => { setCustomerId(''); setItems([defaultRow(products)]); setCreating(!creating); }} className="btn btn-primary btn-sm">
+            <Plus size={14} /> {creating ? 'Close Builder' : 'New Quotation'}
+          </button>
+        </div>
       </div>
 
       {creating && (
@@ -118,16 +135,30 @@ export const ErpQuotesTab: React.FC<{
         <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.82rem' }}>
           <thead><tr style={{ background: '#F8FAFC', borderBottom: '1px solid #E2E8F0', textAlign: 'left' }}><th style={{ padding: '0.6rem' }}>Quote #</th><th style={{ padding: '0.6rem' }}>Customer</th><th style={{ padding: '0.6rem' }}>Valid Until</th><th style={{ padding: '0.6rem', textAlign: 'right' }}>Total</th><th style={{ padding: '0.6rem' }}>Status</th><th style={{ padding: '0.6rem' }}>Actions</th></tr></thead>
           <tbody>
-            {quotes.map((q) => (
+            {filteredQuotes.map((q) => (
               <tr key={q.id} style={{ borderBottom: '1px solid #F1F5F9' }}>
                 <td style={{ padding: '0.6rem', fontWeight: 800, fontFamily: 'monospace' }}>{q.quote_number}</td>
                 <td style={{ padding: '0.6rem' }}>{q.customer_name}</td>
                 <td style={{ padding: '0.6rem' }}>{q.valid_until}</td>
                 <td style={{ padding: '0.6rem', textAlign: 'right', fontWeight: 800 }}>₹{q.grand_total.toLocaleString('en-IN')}</td>
-                <td style={{ padding: '0.6rem' }}><span className="badge badge-blue">{q.status}</span></td>
+                <td style={{ padding: '0.6rem' }}><span className={`badge ${q.status === 'accepted' || q.status === 'converted' ? 'badge-green' : q.status === 'declined' || q.status === 'expired' ? 'badge-rose' : 'badge-blue'}`}>{q.status}</span></td>
                 <td style={{ padding: '0.6rem' }}>
                   <div className="flex flex-wrap gap-1.5">
                     <button type="button" onClick={() => onPreviewDoc('quote', q)} className="btn btn-outline btn-xs"><Eye size={12} /> PDF / Share</button>
+                    {q.status !== 'converted' && q.status !== 'accepted' && (
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          await erpService.updateQuoteStatus(store.store_id, q.id, 'accepted');
+                          onToast(`Quote ${q.quote_number} marked Accepted.`);
+                          await onRefresh();
+                        }}
+                        className="btn btn-outline btn-xs"
+                        style={{ color: '#059669' }}
+                      >
+                        <CheckCircle2 size={12} /> Accept
+                      </button>
+                    )}
                     {q.status !== 'converted' && (
                       <button
                         type="button"
@@ -177,6 +208,75 @@ export const ErpInvoicesTab: React.FC<{
   const [notes, setNotes] = useState('');
   const [items, setItems] = useState<DraftLineItem[]>(() => [defaultRow(products)]);
   const [statusFilter, setStatusFilter] = useState<'all' | 'unpaid' | 'paid' | 'cancelled'>('all');
+  const [search, setSearch] = useState('');
+  const [scanCode, setScanCode] = useState('');
+  const [quickCustOpen, setQuickCustOpen] = useState(false);
+  const [quickCust, setQuickCust] = useState({ name: '', mobile: '', state: store.state, gstin: '' });
+
+  const handleBarcodeScanAdd = () => {
+    const code = scanCode.trim().toLowerCase();
+    if (!code) return;
+    const match = products.find(
+      (p) =>
+        String(p.barcode || '').toLowerCase() === code ||
+        String(p.sku || '').toLowerCase() === code ||
+        String(p.name || '').toLowerCase().includes(code)
+    );
+    if (!match) {
+      onToast(`No item matching "${scanCode.trim()}" found in Inventory.`);
+      return;
+    }
+    const unitPrice =
+      invoiceType === 'wholesale'
+        ? match.wholesale_price ?? match.selling_price ?? 0
+        : match.selling_price ?? match.retail_price ?? 0;
+    setItems((prev) => {
+      const idx = prev.findIndex((row) => row.product_id === match.id);
+      if (idx >= 0) {
+        return prev.map((r, i) => (i === idx ? { ...r, quantity: Number(r.quantity || 0) + 1 } : r));
+      }
+      const blankFirst = prev.length === 1 && !prev[0].product_id && !prev[0].name;
+      const newRow: DraftLineItem = {
+        product_id: match.id,
+        name: match.name,
+        sku: match.sku,
+        hsn_sac: match.hsn_sac || '4820',
+        unit: match.unit || 'PCS',
+        item_type: match.item_type || 'product',
+        quantity: 1,
+        unit_price: unitPrice,
+        discount_percent: 0,
+        gst_rate: match.gst_rate ?? 18,
+      };
+      return blankFirst ? [newRow] : [...prev, newRow];
+    });
+    setScanCode('');
+    onToast(`Added "${match.name}" to invoice.`);
+  };
+
+  const handleQuickCustomerSave = async () => {
+    if (!quickCust.name.trim() || !quickCust.mobile.trim()) {
+      onToast('Customer Name and Mobile are required.');
+      return;
+    }
+    try {
+      const res = await erpService.createCustomer(store.store_id, {
+        name: quickCust.name.trim(),
+        mobile: quickCust.mobile.trim(),
+        state: quickCust.state || store.state,
+        gstin: quickCust.gstin.trim().toUpperCase(),
+        customer_type: invoiceType === 'wholesale' ? 'wholesale' : 'retail',
+        billing_address: '',
+      });
+      await onRefresh();
+      setCustomerId(res.customer.id);
+      setQuickCustOpen(false);
+      setQuickCust({ name: '', mobile: '', state: store.state, gstin: '' });
+      onToast(`Customer "${res.customer.name}" added & selected!`);
+    } catch (err: any) {
+      onToast(err?.message || 'Failed to add quick customer.');
+    }
+  };
 
   // Direct Record Payment modal state for unpaid/partial invoices
   const [payInvoice, setPayInvoice] = useState<ErpInvoice | null>(null);
@@ -225,10 +325,12 @@ export const ErpInvoicesTab: React.FC<{
   };
 
   const filteredInvoices = invoices.filter((inv) => {
-    if (statusFilter === 'unpaid') return inv.balance_due > 0 && inv.payment_status !== 'cancelled' && inv.payment_status !== 'credited';
-    if (statusFilter === 'paid') return inv.payment_status === 'paid';
-    if (statusFilter === 'cancelled') return inv.payment_status === 'cancelled' || inv.payment_status === 'credited';
-    return true;
+    if (statusFilter === 'unpaid' && !(inv.balance_due > 0 && inv.payment_status !== 'cancelled' && inv.payment_status !== 'credited')) return false;
+    if (statusFilter === 'paid' && inv.payment_status !== 'paid') return false;
+    if (statusFilter === 'cancelled' && !(inv.payment_status === 'cancelled' || inv.payment_status === 'credited')) return false;
+    const term = search.trim().toLowerCase();
+    if (!term) return true;
+    return [inv.invoice_number, inv.customer_name, inv.customer_gstin, inv.payment_status].some((v) => String(v || '').toLowerCase().includes(term));
   });
 
   const handleCreate = async (e: React.FormEvent) => {
@@ -275,6 +377,10 @@ export const ErpInvoicesTab: React.FC<{
               {f.label}
             </button>
           ))}
+          <div style={{ position: 'relative' }}>
+            <Search size={14} style={{ position: 'absolute', left: '9px', top: '50%', transform: 'translateY(-50%)', color: '#64748B' }} />
+            <input className="form-input" style={{ paddingLeft: '1.9rem', width: '190px', fontSize: '0.8rem' }} placeholder="Search invoice / customer..." value={search} onChange={(e) => setSearch(e.target.value)} />
+          </div>
           <button type="button" onClick={() => { setCustomerId(''); setItems([defaultRow(products)]); setCreating(!creating); }} className="btn btn-primary btn-sm">
             <Plus size={14} /> {creating ? 'Close Builder' : 'Create Invoice'}
           </button>
@@ -285,7 +391,16 @@ export const ErpInvoicesTab: React.FC<{
         <form onSubmit={handleCreate} style={{ background: '#F8FAFC', border: '1px solid #CBD5E1', borderRadius: '12px', padding: '1rem', marginBottom: '1.25rem', display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
           <div className="grid" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '0.75rem' }}>
             <div>
-              <label className="form-label">Customer *</label>
+              <label className="form-label flex justify-between items-center">
+                <span>Customer *</span>
+                <button
+                  type="button"
+                  onClick={() => setQuickCustOpen(!quickCustOpen)}
+                  style={{ background: 'none', border: 'none', color: '#5B2C48', fontSize: '0.72rem', fontWeight: 700, cursor: 'pointer', padding: 0, display: 'inline-flex', alignItems: 'center', gap: '0.2rem' }}
+                >
+                  <UserPlus size={12} /> + Quick Customer
+                </button>
+              </label>
               <select className="form-select" required value={customerId} onChange={(e) => setCustomerId(e.target.value)}>
                 <option value="">-- Select Customer --</option>
                 {customers.filter((c) => c.status !== 'archived').map((c) => <option key={c.id} value={c.id}>{c.name} ({c.state})</option>)}
@@ -309,6 +424,36 @@ export const ErpInvoicesTab: React.FC<{
             </div>
           </div>
           <ErpLineItemsBuilder products={products} items={items} onChange={setItems} priceTier={invoiceType === 'wholesale' ? 'wholesale_price' : 'selling_price'} isInterstate={isInterstate} shippingCharge={shipping} amountPaid={initPayAmt} />
+          {quickCustOpen && (
+            <div style={{ background: '#FFFFFF', border: '1px solid #E9D5E1', borderRadius: '10px', padding: '0.75rem', display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(145px, 1fr))', gap: '0.55rem', alignItems: 'end' }}>
+              <div><label className="form-label">Name *</label><input className="form-input" value={quickCust.name} onChange={(e) => setQuickCust({ ...quickCust, name: e.target.value })} placeholder="Customer name" /></div>
+              <div><label className="form-label">Mobile *</label><input type="tel" className="form-input" value={quickCust.mobile} onChange={(e) => setQuickCust({ ...quickCust, mobile: e.target.value })} placeholder="10-digit mobile" /></div>
+              <div><label className="form-label">State</label>
+                <select className="form-select" value={quickCust.state} onChange={(e) => setQuickCust({ ...quickCust, state: e.target.value })}>
+                  {INDIAN_STATES_GST.map((s) => <option key={s.code} value={s.name}>{s.name}</option>)}
+                </select>
+              </div>
+              <div><label className="form-label">GSTIN (Optional)</label><input className="form-input" value={quickCust.gstin} onChange={(e) => setQuickCust({ ...quickCust, gstin: e.target.value.toUpperCase() })} placeholder="Optional" /></div>
+              <button type="button" onClick={handleQuickCustomerSave} className="btn btn-primary btn-sm">Save &amp; Select</button>
+            </div>
+          )}
+          <div className="flex flex-wrap items-center gap-2" style={{ background: '#FFFFFF', border: '1px dashed #94A3B8', borderRadius: '8px', padding: '0.55rem 0.75rem' }}>
+            <ScanBarcode size={16} color="#5B2C48" />
+            <input
+              className="form-input"
+              style={{ flex: '1 1 220px', fontSize: '0.82rem' }}
+              value={scanCode}
+              onChange={(e) => setScanCode(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  handleBarcodeScanAdd();
+                }
+              }}
+              placeholder="POS Fast Add: Scan or enter Barcode / SKU / Product name & press Enter"
+            />
+            <button type="button" onClick={handleBarcodeScanAdd} className="btn btn-secondary btn-xs">+ Add Item</button>
+          </div>
           <input className="form-input" value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Invoice notes or PO reference..." />
           <div className="flex justify-end"><button type="submit" className="btn btn-primary btn-sm">Issue Invoice &amp; Deduct Stock</button></div>
         </form>
@@ -623,6 +768,33 @@ export const ErpChallansTab: React.FC<{
                 <td style={{ padding: '0.6rem' }}>
                   <div className="flex flex-wrap gap-1.5">
                     <button type="button" onClick={() => onPreviewDoc('challan', dc)} className="btn btn-outline btn-xs"><Eye size={12} /> PDF / Print</button>
+                    {dc.status === 'draft' && (
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          await erpService.updateChallanStatus(store.store_id, dc.id, 'dispatched');
+                          onToast(`Challan ${dc.challan_number} marked Dispatched.`);
+                          await onRefresh();
+                        }}
+                        className="btn btn-secondary btn-xs"
+                      >
+                        Mark Dispatched
+                      </button>
+                    )}
+                    {dc.status === 'dispatched' && (
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          await erpService.updateChallanStatus(store.store_id, dc.id, 'delivered');
+                          onToast(`Challan ${dc.challan_number} marked Delivered.`);
+                          await onRefresh();
+                        }}
+                        className="btn btn-outline btn-xs"
+                        style={{ color: '#059669' }}
+                      >
+                        Mark Delivered
+                      </button>
+                    )}
                     {dc.status !== 'invoiced' && (
                       <button
                         type="button"

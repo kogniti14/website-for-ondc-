@@ -889,8 +889,8 @@ export const OfflineStorePortalPage: React.FC<OfflineStorePortalPageProps> = ({
                       {authSubmitting
                         ? 'Verifying...'
                         : staffActivateMode
-                        ? 'Set Password & Enter Store ERP'
-                        : 'Sign In as Store Staff'}
+                          ? 'Set Password & Enter Store ERP'
+                          : 'Sign In as Store Staff'}
                     </button>
                   </div>
                 </form>
@@ -1122,8 +1122,8 @@ export const OfflineStorePortalPage: React.FC<OfflineStorePortalPageProps> = ({
                   {submitting
                     ? 'Submitting Application...'
                     : resubmitStoreId
-                    ? 'Resubmit Store Application'
-                    : 'Submit Store Application for Approval'}
+                      ? 'Resubmit Store Application'
+                      : 'Submit Store Application for Approval'}
                 </button>
               </div>
             </form>

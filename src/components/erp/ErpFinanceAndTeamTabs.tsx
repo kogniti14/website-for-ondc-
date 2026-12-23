@@ -54,6 +54,8 @@ export const ErpExpensesTab: React.FC<{
   onToast: (m: string) => void;
 }> = ({ store, expenses, onRefresh, onToast }) => {
   const [creating, setCreating] = useState(false);
+  const [search, setSearch] = useState('');
+  const [statusFilter, setStatusFilter] = useState<'all' | 'paid' | 'payable'>('all');
   const [form, setForm] = useState({
     category: EXPENSE_CATEGORIES[0],
     vendor_name: '',
@@ -96,21 +98,35 @@ export const ErpExpensesTab: React.FC<{
   };
 
   const totalExp = expenses.reduce((s, e) => s + (e.total_amount || 0), 0);
+  const totalPayable = expenses.filter((e) => e.status === 'payable').reduce((s, e) => s + (e.total_amount || 0), 0);
   const totalItc = expenses.filter((e) => e.itc_eligible).reduce((s, e) => s + (e.gst_amount || 0), 0);
+  const filteredExpenses = expenses.filter((e) => {
+    if (statusFilter !== 'all' && e.status !== statusFilter) return false;
+    const term = search.trim().toLowerCase();
+    if (!term) return true;
+    return [e.category, e.vendor_name, e.vendor_gstin, e.notes].some((v) => String(v || '').toLowerCase().includes(term));
+  });
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '1.15rem' }}>
       <div className="grid" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '0.85rem' }}>
         <div className="card" style={{ padding: '0.9rem' }}><div style={{ fontSize: '0.72rem', color: '#64748B', fontWeight: 700 }}>TOTAL EXPENSES RECORDED</div><strong style={{ fontSize: '1.3rem', color: '#BE123C' }}>₹{totalExp.toLocaleString('en-IN')}</strong></div>
+        <div className="card" style={{ padding: '0.9rem' }}><div style={{ fontSize: '0.72rem', color: '#64748B', fontWeight: 700 }}>VENDOR PAYABLES DUE</div><strong style={{ fontSize: '1.3rem', color: '#D97706' }}>₹{totalPayable.toLocaleString('en-IN')}</strong></div>
         <div className="card" style={{ padding: '0.9rem' }}><div style={{ fontSize: '0.72rem', color: '#64748B', fontWeight: 700 }}>INPUT TAX CREDIT (ITC)</div><strong style={{ fontSize: '1.3rem', color: '#059669' }}>₹{totalItc.toLocaleString('en-IN')}</strong></div>
       </div>
 
       <div className="card" style={{ padding: '1.35rem' }}>
         <div className="flex flex-wrap justify-between items-center gap-3" style={{ marginBottom: '1rem' }}>
           <h3 style={{ margin: 0, fontSize: '1.15rem', fontWeight: 800, display: 'flex', alignItems: 'center', gap: '0.45rem' }}>
-            <Wallet size={18} color="#5B2C48" /> Business Expenses &amp; Vendor Bills ({expenses.length})
+            <Wallet size={18} color="#5B2C48" /> Business Expenses &amp; Vendor Bills ({filteredExpenses.length})
           </h3>
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2 items-center">
+            <input className="form-input" style={{ width: '175px', fontSize: '0.8rem' }} placeholder="Search vendor / GSTIN..." value={search} onChange={(e) => setSearch(e.target.value)} />
+            <select className="form-select" style={{ width: 'auto', fontSize: '0.8rem' }} value={statusFilter} onChange={(e) => setStatusFilter(e.target.value as any)}>
+              <option value="all">All Status</option>
+              <option value="paid">Paid</option>
+              <option value="payable">Payable Due</option>
+            </select>
             <a href={erpService.getReportExportUrl('expenses', 'csv', store.store_id)} target="_blank" rel="noreferrer" className="btn btn-outline btn-sm">
               <Download size={14} /> Export CSV
             </a>
@@ -152,15 +168,48 @@ export const ErpExpensesTab: React.FC<{
           <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.82rem' }}>
             <thead><tr style={{ background: '#F8FAFC', borderBottom: '1px solid #E2E8F0', textAlign: 'left' }}><th style={{ padding: '0.6rem' }}>Date</th><th style={{ padding: '0.6rem' }}>Category &amp; Vendor</th><th style={{ padding: '0.6rem' }}>GSTIN</th><th style={{ padding: '0.6rem', textAlign: 'right' }}>Taxable / GST</th><th style={{ padding: '0.6rem', textAlign: 'right' }}>Total</th><th style={{ padding: '0.6rem' }}>Action</th></tr></thead>
             <tbody>
-              {expenses.map((e) => (
+              {filteredExpenses.map((e) => (
                 <tr key={e.id} style={{ borderBottom: '1px solid #F1F5F9' }}>
                   <td style={{ padding: '0.6rem' }}>{e.expense_date}</td>
-                  <td style={{ padding: '0.6rem' }}><strong>{e.category}</strong><div style={{ fontSize: '0.72rem', color: '#64748B' }}>{e.vendor_name} • {e.status}</div></td>
+                  <td style={{ padding: '0.6rem' }}>
+                    <strong>{e.category}</strong>
+                    <div style={{ fontSize: '0.72rem', color: '#64748B' }}>
+                      {e.vendor_name} • <span style={{ color: e.status === 'payable' ? '#D97706' : '#059669', fontWeight: 700 }}>{e.status.toUpperCase()}</span>
+                    </div>
+                  </td>
                   <td style={{ padding: '0.6rem', fontFamily: 'monospace' }}>{e.vendor_gstin || '-'}</td>
                   <td style={{ padding: '0.6rem', textAlign: 'right' }}>₹{e.taxable_amount} + ₹{e.gst_amount}</td>
                   <td style={{ padding: '0.6rem', textAlign: 'right', fontWeight: 800 }}>₹{e.total_amount.toLocaleString('en-IN')}</td>
                   <td style={{ padding: '0.6rem' }}>
-                    <button type="button" onClick={async () => { await erpService.deleteExpense(store.store_id, e.id); await onRefresh(); }} className="btn btn-outline btn-xs" style={{ color: '#DC2626' }}><Trash2 size={12} /></button>
+                    <div className="flex flex-wrap gap-1.5">
+                      {e.status === 'payable' && (
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            await erpService.updateExpense(store.store_id, { id: e.id, status: 'paid' });
+                            onToast(`Expense to ${e.vendor_name} marked Paid.`);
+                            await onRefresh();
+                          }}
+                          className="btn btn-xs"
+                          style={{ background: '#059669', color: '#FFFFFF', border: 'none', fontWeight: 700 }}
+                        >
+                          Mark Paid
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          if (!window.confirm(`Delete expense for "${e.vendor_name}"?`)) return;
+                          await erpService.deleteExpense(store.store_id, e.id);
+                          onToast('Expense deleted.');
+                          await onRefresh();
+                        }}
+                        className="btn btn-outline btn-xs"
+                        style={{ color: '#DC2626' }}
+                      >
+                        <Trash2 size={12} />
+                      </button>
+                    </div>
                   </td>
                 </tr>
               ))}
@@ -705,6 +754,23 @@ export const ErpSettingsTab: React.FC<{
             <option value="modern_indigo">Modern Corporate ERP</option>
             <option value="compact_retail">Compact Retail POS</option>
           </select>
+        </div>
+        <div><label className="form-label">Store Phone</label><input className="form-input" value={form.phone || ''} onChange={(e) => setForm({ ...form, phone: e.target.value })} /></div>
+        <div><label className="form-label">Store Email</label><input className="form-input" value={form.email || ''} onChange={(e) => setForm({ ...form, email: e.target.value })} /></div>
+      </div>
+
+      <div>
+        <label className="form-label">Business Address</label>
+        <input className="form-input" value={form.address || ''} onChange={(e) => setForm({ ...form, address: e.target.value })} />
+      </div>
+
+      <div style={{ background: '#F8FAFC', border: '1px solid #E2E8F0', borderRadius: '10px', padding: '0.9rem' }}>
+        <strong style={{ display: 'block', fontSize: '0.84rem', color: '#0B2348', marginBottom: '0.55rem' }}>Bank &amp; UPI Payment Details (Printed on Invoices &amp; Quotes)</strong>
+        <div className="grid" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '0.75rem' }}>
+          <div><label className="form-label">Bank Name</label><input className="form-input" value={form.bank_details?.bank_name || ''} onChange={(e) => setForm({ ...form, bank_details: { ...(form.bank_details || {}), bank_name: e.target.value } })} placeholder="e.g. HDFC Bank" /></div>
+          <div><label className="form-label">Account Number</label><input className="form-input" value={form.bank_details?.account_number || ''} onChange={(e) => setForm({ ...form, bank_details: { ...(form.bank_details || {}), account_number: e.target.value } })} placeholder="Account No." /></div>
+          <div><label className="form-label">IFSC Code</label><input className="form-input" value={form.bank_details?.ifsc || ''} onChange={(e) => setForm({ ...form, bank_details: { ...(form.bank_details || {}), ifsc: e.target.value.toUpperCase() } })} placeholder="HDFC0001234" /></div>
+          <div><label className="form-label">UPI ID</label><input className="form-input" value={form.bank_details?.upi_id || ''} onChange={(e) => setForm({ ...form, bank_details: { ...(form.bank_details || {}), upi_id: e.target.value } })} placeholder="store@upi" /></div>
         </div>
       </div>
 

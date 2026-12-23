@@ -42,6 +42,18 @@ export const ErpHomeTab: React.FC<{
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
+      {/* Quick Counter Operations Bar */}
+      <div className="card flex flex-wrap items-center justify-between gap-2" style={{ padding: '0.85rem 1.25rem', background: 'linear-gradient(90deg, #FDF4F9 0%, #EFF6FF 100%)', border: '1px solid #E2E8F0' }}>
+        <div style={{ fontSize: '0.84rem', fontWeight: 800, color: '#0B2348' }}>Quick Store Actions</div>
+        <div className="flex flex-wrap gap-2">
+          <button type="button" onClick={() => onNavigateTab('invoices')} className="btn btn-primary btn-xs"><Receipt size={13} /> + New GST Invoice</button>
+          <button type="button" onClick={() => onNavigateTab('quotes')} className="btn btn-secondary btn-xs">+ New Quotation</button>
+          <button type="button" onClick={() => onNavigateTab('customers')} className="btn btn-outline btn-xs"><Users size={13} /> + Add Customer</button>
+          <button type="button" onClick={() => onNavigateTab('inventory')} className="btn btn-outline btn-xs"><Package size={13} /> + Add Stock / Item</button>
+          <button type="button" onClick={() => onNavigateTab('payments')} className="btn btn-outline btn-xs">Record Payment</button>
+        </div>
+      </div>
+
       {/* Filter Bar */}
       <div className="card flex flex-wrap items-center justify-between gap-3" style={{ padding: '0.9rem 1.25rem' }}>
         <div className="flex flex-wrap gap-1.5">
@@ -363,12 +375,32 @@ export const ErpCustomersTab: React.FC<{
                       <button type="button" onClick={() => openEdit(c)} className="btn btn-outline btn-xs"><Edit3 size={12} /> Edit</button>
                       <button
                         type="button"
-                        onClick={async () => { await erpService.archiveOrDeleteCustomer(store.store_id, c.id, false); await onRefresh(); }}
+                        onClick={async () => {
+                          await erpService.archiveOrDeleteCustomer(store.store_id, c.id, false);
+                          onToast(c.status === 'archived' ? `Customer "${c.name}" restored.` : `Customer "${c.name}" archived.`);
+                          await onRefresh();
+                        }}
                         className="btn btn-outline btn-xs"
-                        title="Archive / Restore"
+                        title={c.status === 'archived' ? 'Restore Customer' : 'Archive Customer'}
                       >
-                        <Archive size={12} />
+                        <Archive size={12} /> {c.status === 'archived' ? 'Restore' : 'Archive'}
                       </button>
+                      {c.status === 'archived' && (
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            if (!window.confirm(`Permanently delete archived customer "${c.name}"?`)) return;
+                            await erpService.archiveOrDeleteCustomer(store.store_id, c.id, true);
+                            onToast(`Customer "${c.name}" deleted.`);
+                            await onRefresh();
+                          }}
+                          className="btn btn-outline btn-xs"
+                          style={{ color: '#DC2626' }}
+                          title="Delete Permanently"
+                        >
+                          <Trash2 size={12} />
+                        </button>
+                      )}
                     </div>
                   </td>
                 </tr>
@@ -476,6 +508,7 @@ export const ErpInventoryTab: React.FC<{
   const [editing, setEditing] = useState<ErpProduct | null>(null);
   const [stockModal, setStockModal] = useState<{ prod: ErpProduct; txn_type: 'stock_in' | 'stock_out' | 'adjustment'; quantity: number; notes: string } | null>(null);
   const [showHistory, setShowHistory] = useState(false);
+  const [lowStockOnly, setLowStockOnly] = useState(false);
   const [newCatName, setNewCatName] = useState('');
 
   const [form, setForm] = useState({
@@ -521,6 +554,7 @@ export const ErpInventoryTab: React.FC<{
   };
 
   const filtered = products.filter((p) => {
+    if (lowStockOnly && !(p.item_type === 'product' && p.current_stock <= (p.min_stock_alert || 0))) return false;
     const q = search.trim().toLowerCase();
     if (!q) return true;
     return [p.name, p.sku, p.barcode, p.brand, p.category_name, p.hsn_sac].some((v) => String(v || '').toLowerCase().includes(q));
@@ -567,6 +601,9 @@ export const ErpInventoryTab: React.FC<{
             <Search size={15} style={{ position: 'absolute', left: '10px', top: '50%', transform: 'translateY(-50%)', color: '#64748B' }} />
             <input className="form-input" style={{ paddingLeft: '2.1rem' }} placeholder="Search SKU, barcode, name, HSN..." value={search} onChange={(e) => setSearch(e.target.value)} />
           </div>
+          <label className="flex items-center gap-1.5" style={{ fontSize: '0.8rem', fontWeight: 700, color: lowStockOnly ? '#DC2626' : '#334155' }}>
+            <input type="checkbox" checked={lowStockOnly} onChange={(e) => setLowStockOnly(e.target.checked)} /> Low Stock Only
+          </label>
           <input className="form-input" style={{ width: '170px' }} placeholder="New category name" value={newCatName} onChange={(e) => setNewCatName(e.target.value)} />
           <button
             type="button"
@@ -650,7 +687,7 @@ export const ErpInventoryTab: React.FC<{
                           <button type="button" onClick={() => { setEditing(p); setForm({ ...p, brand: p.brand || '', barcode: p.barcode || '', image_url: p.image_url || '', description: p.description || '' }); setModalOpen(true); }} className="btn btn-outline btn-xs">
                             <Edit3 size={12} />
                           </button>
-                          <button type="button" onClick={async () => { await erpService.deleteProduct(store.store_id, p.id); await onRefresh(); }} className="btn btn-outline btn-xs" style={{ color: '#DC2626' }}>
+                          <button type="button" onClick={async () => { if (!window.confirm(`Delete item "${p.name}" from inventory?`)) return; await erpService.deleteProduct(store.store_id, p.id); onToast(`Deleted "${p.name}".`); await onRefresh(); }} className="btn btn-outline btn-xs" style={{ color: '#DC2626' }}>
                             <Trash2 size={12} />
                           </button>
                         </div>
@@ -678,7 +715,19 @@ export const ErpInventoryTab: React.FC<{
                   </select>
                 </div>
                 <div><label className="form-label">Item Name *</label><input className="form-input" required value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} /></div>
-                <div><label className="form-label">SKU</label><input className="form-input" value={form.sku} onChange={(e) => setForm({ ...form, sku: e.target.value })} /></div>
+                <div>
+                  <label className="form-label flex justify-between items-center">
+                    <span>SKU</span>
+                    <button
+                      type="button"
+                      onClick={() => setForm((f) => ({ ...f, sku: `SKU-${Date.now().toString().slice(-5)}`, barcode: f.barcode || `890${Date.now().toString().slice(-9)}` }))}
+                      style={{ background: 'none', border: 'none', color: '#5B2C48', fontSize: '0.7rem', fontWeight: 700, cursor: 'pointer', padding: 0 }}
+                    >
+                      Auto-Generate
+                    </button>
+                  </label>
+                  <input className="form-input" value={form.sku} onChange={(e) => setForm({ ...form, sku: e.target.value })} />
+                </div>
                 <div><label className="form-label">Barcode</label><input className="form-input" value={form.barcode} onChange={(e) => setForm({ ...form, barcode: e.target.value })} /></div>
                 <div><label className="form-label">Category</label>
                   <select className="form-select" value={form.category_name} onChange={(e) => setForm({ ...form, category_name: e.target.value })}>
