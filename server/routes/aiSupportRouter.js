@@ -419,7 +419,7 @@ const detectSecondaryTopics = (normLower, primaryCat) => {
   if (primaryCat !== 'Website Technical Issues' && /\b(ebook|e-book|pdf download|library|read online)\b/i.test(normLower)) {
     topics.push('Website Technical Issues');
   }
-  if (primaryCat !== 'Delivery & Shipping Issues' && primaryCat !== 'Order Status' && /\b(delivery|tracking|track order|shipment|awb|kab aayega|order status|order show)\b/i.test(normLower)) {
+  if (primaryCat !== 'Delivery & Shipping Issues' && primaryCat !== 'Order Status' && !(primaryCat === 'Payment Issues' && /\border show nahi/i.test(normLower)) && /\b(delivery|tracking|track order|shipment|awb|kab aayega|order status)\b/i.test(normLower)) {
     topics.push('Delivery & Shipping Issues');
   }
   if (primaryCat !== 'Account & Login Issues' && /\b(otp|login|password)\b/i.test(normLower)) {
@@ -1136,7 +1136,7 @@ const runDiagnostics = async (userText, conv, contextUser, req, preferredLang = 
         : 'I understand the importance and urgency of this issue. Let me prioritize the investigation right away.'
     );
   } else {
-    const empIntro = buildEmpathyIntro(sentiment, lang, alreadyTried);
+    const empIntro = issueCat === 'Payment Issues' && !alreadyTried && sentiment === 'frustrated' ? '' : buildEmpathyIntro(sentiment, lang, alreadyTried);
     if (empIntro) replyLines.push(empIntro);
   }
 

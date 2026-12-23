@@ -636,7 +636,7 @@ function aiDetectSecondaryTopics($normLower, $primaryCat) {
     if ($primaryCat !== 'Website Technical Issues' && preg_match('/\b(ebook|e-book|pdf download|library|read online)\b/i', $normLower)) {
         $topics[] = 'Website Technical Issues';
     }
-    if ($primaryCat !== 'Delivery & Shipping Issues' && $primaryCat !== 'Order Status' && preg_match('/\b(delivery|tracking|track order|shipment|awb|kab aayega|order status|order show)\b/i', $normLower)) {
+    if ($primaryCat !== 'Delivery & Shipping Issues' && $primaryCat !== 'Order Status' && !($primaryCat === 'Payment Issues' && preg_match('/\border show nahi/i', $normLower)) && preg_match('/\b(delivery|tracking|track order|shipment|awb|kab aayega|order status)\b/i', $normLower)) {
         $topics[] = 'Delivery & Shipping Issues';
     }
     if ($primaryCat !== 'Account & Login Issues' && preg_match('/\b(otp|login|password)\b/i', $normLower)) {
@@ -1193,7 +1193,7 @@ function aiRunBackendDiagnosticsAndBuildReply($userText, &$conv, $contextUser, $
             ? "Main aapki pareshani aur urgency samajhta hoon — isko **Top Priority** par turant verify kar raha hoon."
             : "I understand the importance and urgency of this issue. Let me prioritize the investigation right away.";
     } else {
-        $empIntro = aiBuildEmpathyIntro($sentiment, $lang, $alreadyTried);
+        $empIntro = ($issueCat === 'Payment Issues' && !$alreadyTried && $sentiment === 'frustrated') ? '' : aiBuildEmpathyIntro($sentiment, $lang, $alreadyTried);
         if ($empIntro !== '') {
             $replyLines[] = $empIntro;
         }
@@ -1443,7 +1443,7 @@ function aiRunBackendDiagnosticsAndBuildReply($userText, &$conv, $contextUser, $
                 : "Understood — the OTP is not arriving on your **mobile number**. ";
         }
         if (!$emailReady) {
-            $replyLines[] = $channelAck . "I checked our backend OTP email configuration: the transactional email provider key (`RESEND_API_KEY`) is currently not configured on this server environment.";
+            $replyLines[] = $channelAck . "I checked our backend OTP email configuration: the transactional email provider key (`RESEND_API_KEY`) is currently not configured on this server environment. Meanwhile, you can sign in immediately using **Continue with Google** (no OTP needed).";
             $conv['aiSuggestedResolution'] = 'Configure RESEND_API_KEY on server or assist customer manually.';
             $autoTicket = aiCreateOrUpdateTicketFromConversation($conv, 'Transactional OTP email service unavailable', true);
             $actions[] = ['tool' => 'auto_ticket', 'status' => 'ticket_created', 'summary' => "Created {$autoTicket['ticketNumber']}"];
