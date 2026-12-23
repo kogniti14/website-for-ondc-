@@ -791,7 +791,10 @@ export const KognitiAiSupportWidget: React.FC<KognitiAiSupportWidgetProps> = ({
   return (
     <>
       {!isOpen && (
-        <div
+        <button
+          type="button"
+          onClick={() => setIsOpen(true)}
+          aria-label="Open KOGNITI AI Support"
           className="km-ai-launcher"
           style={{
             position: 'fixed',
@@ -800,78 +803,43 @@ export const KognitiAiSupportWidget: React.FC<KognitiAiSupportWidgetProps> = ({
             zIndex: 9995,
             display: 'flex',
             alignItems: 'center',
-            gap: '8px',
+            gap: '10px',
+            background: 'linear-gradient(135deg, #5B2C48 0%, #3E1A30 100%)',
+            color: '#FFFFFF',
+            border: '1.5px solid rgba(255,255,255,0.22)',
+            padding: '12px 18px',
+            borderRadius: '999px',
+            boxShadow: '0 10px 28px rgba(91, 44, 72, 0.45), 0 4px 12px rgba(0, 0, 0, 0.25)',
+            cursor: 'pointer',
+            fontWeight: 800,
+            fontSize: '0.88rem',
+            letterSpacing: '0.01em',
           }}
         >
-          <button
-            type="button"
-            title="Start Voice Command (Speak to KOGNITI AI)"
-            aria-label="Start AI Voice Command"
-            onClick={() => {
-              setIsOpen(true);
-              setTimeout(() => startVoiceListening(true), 140);
-            }}
+          <span
             style={{
-              width: '46px',
-              height: '46px',
+              width: '28px',
+              height: '28px',
               borderRadius: '50%',
-              background: 'linear-gradient(135deg, #059669 0%, #047857 100%)',
-              color: '#FFFFFF',
-              border: '1.5px solid rgba(255,255,255,0.28)',
-              boxShadow: '0 8px 22px rgba(5, 150, 105, 0.38)',
-              cursor: 'pointer',
+              background: 'rgba(255,255,255,0.16)',
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
             }}
           >
-            <Mic size={19} />
-          </button>
-          <button
-            type="button"
-            onClick={() => setIsOpen(true)}
-            aria-label="Open KOGNITI AI Support"
+            <Bot size={17} color="#FFFFFF" />
+          </span>
+          <span>KOGNITI AI Support</span>
+          <span
             style={{
-              display: 'flex',
-              alignItems: 'center',
-              gap: '10px',
-              background: 'linear-gradient(135deg, #5B2C48 0%, #3E1A30 100%)',
-              color: '#FFFFFF',
-              border: '1.5px solid rgba(255,255,255,0.22)',
-              padding: '12px 18px',
-              borderRadius: '999px',
-              boxShadow: '0 10px 28px rgba(91, 44, 72, 0.45), 0 4px 12px rgba(0, 0, 0, 0.25)',
-              cursor: 'pointer',
-              fontWeight: 800,
-              fontSize: '0.88rem',
-              letterSpacing: '0.01em',
+              width: '8px',
+              height: '8px',
+              borderRadius: '50%',
+              background: isDisabledByAdmin ? '#94A3B8' : '#34D399',
+              boxShadow: isDisabledByAdmin ? 'none' : '0 0 0 3px rgba(52, 211, 153, 0.25)',
             }}
-          >
-            <span
-              style={{
-                width: '28px',
-                height: '28px',
-                borderRadius: '50%',
-                background: 'rgba(255,255,255,0.16)',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-              }}
-            >
-              <Bot size={17} color="#FFFFFF" />
-            </span>
-            <span>KOGNITI AI Support</span>
-            <span
-              style={{
-                width: '8px',
-                height: '8px',
-                borderRadius: '50%',
-                background: isDisabledByAdmin ? '#94A3B8' : '#34D399',
-                boxShadow: isDisabledByAdmin ? 'none' : '0 0 0 3px rgba(52, 211, 153, 0.25)',
-              }}
-            />
-          </button>
-        </div>
+          />
+        </button>
       )}
 
       {isOpen && (
