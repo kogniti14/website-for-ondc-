@@ -177,6 +177,7 @@ class AiSupportService {
     attachments?: SupportTicketAttachment[];
     customer?: AiCustomerContext;
     conversationId?: string;
+    preferredLanguage?: 'auto' | 'en' | 'hi' | 'hinglish';
   }): Promise<{
     success: boolean;
     conversation?: AiConversation;
@@ -200,6 +201,7 @@ class AiSupportService {
             message: input.message,
             attachments: input.attachments || [],
             customer: input.customer || {},
+            preferredLanguage: input.preferredLanguage || 'auto',
           }),
         }
       );
@@ -291,6 +293,39 @@ class AiSupportService {
       };
     } catch (err: any) {
       return { success: false, error: err?.message || 'Network error.' };
+    }
+  }
+
+  async executeSelfServiceAction(payload: {
+    selfServiceAction: string;
+    conversationId?: string;
+    customer?: AiCustomerContext;
+    orderId?: string;
+  }): Promise<{ success: boolean; emailSent?: boolean; message?: string; error?: string }> {
+    try {
+      const res = await fetch(`${getProductionApiUrl('/api/ai-support.php')}?action=execute_action`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'execute_action', ...payload }),
+      });
+      const data = await res.json();
+      return res.ok && data?.success ? data : { success: false, error: data?.error || 'Action failed' };
+    } catch (err: any) {
+      return { success: false, error: err?.message || 'Network error' };
+    }
+  }
+
+  async syncCatalogAndPoliciesToKb(): Promise<{ success: boolean; syncedCount?: number; error?: string }> {
+    try {
+      const res = await fetch(`${getProductionApiUrl('/api/ai-support.php')}?action=sync_kb&admin_role=super_admin`, {
+        method: 'POST',
+        headers: getAdminAuthHeaders(),
+        body: JSON.stringify({ action: 'sync_kb' }),
+      });
+      const data = await res.json();
+      return res.ok && data?.success ? data : { success: false, error: data?.error || 'Sync failed' };
+    } catch (err: any) {
+      return { success: false, error: err?.message || 'Network error' };
     }
   }
 

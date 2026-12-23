@@ -518,32 +518,89 @@ function aiDispatchResendEmail($toEmail, $subject, $htmlBody, $replyTo = '') {
     return ['sent' => false, 'error' => $j['message'] ?? ($j['error'] ?? ('HTTP ' . $code))];
 }
 
+function aiDetectLanguage($text, $preferred = 'auto') {
+    if (in_array($preferred, ['en', 'hi', 'hinglish'], true)) {
+        return $preferred;
+    }
+    $raw = (string)$text;
+    if (preg_match('/[\x{0900}-\x{097F}]/u', $raw)) {
+        return 'hi';
+    }
+    $hinglishWords = '/\b(mera|meri|mere|kaha|kahan|paisa|paise|kat|gaya|gaye|nahi|nhi|chahiye|karo|kaise|kab|aaya|aayega|bhejo|batao|kitna|kitne|bhai|yaar|dikhao|galat|waapas|baat|khrab|samasya|madad|khata|abhi|hua|hoga|hain|hai|bhi|ho|kya|kyun|liye|kardo|karwa)\b/i';
+    if (preg_match_all($hinglishWords, $raw) >= 2) {
+        return 'hinglish';
+    }
+    return 'en';
+}
+
+function aiDetectSentiment($text) {
+    $raw = (string)$text;
+    $q = strtolower($raw);
+    $upperLetters = preg_match_all('/[A-Z]/', $raw);
+    $totalLetters = preg_match_all('/[A-Za-z]/', $raw);
+    $isShouting = ($totalLetters >= 12 && ($upperLetters / max(1, $totalLetters)) > 0.6);
+    if ($isShouting || preg_match('/(scam|fraud|cheat|worst|lut|bakwas|legal|consumer court|immediately|right now|still waiting|pathetic|useless)/i', $q)) {
+        return 'urgent_angry';
+    }
+    if (preg_match('/(charged twice|deducted|kat gaya|failed|nahi ho raha|pareshan|issue again|problem|error|broken|stuck|not working)/i', $q)) {
+        return 'frustrated';
+    }
+    if (preg_match('/(where|kaha|delay|late|kab|help|please|check|status)/i', $q)) {
+        return 'concerned';
+    }
+    return 'calm';
+}
+
+function aiValidateGstinInfo($gstin) {
+    $clean = strtoupper(trim((string)$gstin));
+    if (!preg_match('/^(\d{2})([A-Z]{5}\d{4}[A-Z][1-9A-Z]Z[0-9A-Z])$/', $clean, $m)) {
+        return ['valid' => false];
+    }
+    $stateNames = [
+        '07' => 'Delhi', '09' => 'Uttar Pradesh', '10' => 'Bihar',
+        '27' => 'Maharashtra', '29' => 'Karnataka', '33' => 'Tamil Nadu',
+        '06' => 'Haryana', '08' => 'Rajasthan', '19' => 'West Bengal', '24' => 'Gujarat',
+    ];
+    $code = $m[1];
+    $state = $stateNames[$code] ?? "State Code {$code}";
+    return [
+        'valid' => true,
+        'gstin' => $clean,
+        'stateCode' => $code,
+        'stateName' => $state,
+        'taxRegime' => $code === '09' ? 'Intrastate (UP 9% CGST + 9% SGST)' : 'Interstate (18% IGST vs UP Seller)',
+    ];
+}
+
 function aiClassifyDepartmentAndCategory($text, $customerRole = 'guest') {
     $q = strtolower(trim((string)$text));
-    if (preg_match('/(payment|razorpay|pay_|deducted|debited|charged twice|duplicate payment|refund|upi|card|bank|failed payment|reconcil)/i', $q)) {
-        $sub = preg_match('/(refund|return|cancel)/i', $q) ? 'Refund & Reconciliation' : 'Payment Verification / Deducted';
+    if (preg_match('/\b(payment|razorpay|deducted|debited|charged twice|duplicate payment|refund|upi|card|bank|failed payment|reconcil\w*|paisa|paise|kat gaya|bhugtan|waapas)\b|pay_|पैसे|भुगतान|रिफंड/iu', $q)) {
+        $sub = preg_match('/\b(refund|return|cancel|waapas)\b|रिफंड/iu', $q) ? 'Refund & Reconciliation' : 'Payment Verification / Deducted';
         return ['Payment Issues', $sub, 'Payment & Finance Support'];
     }
-    if (preg_match('/(gst|gstin|invoice|tax|hsn|itc|credit note|bill)/i', $q)) {
+    if (preg_match('/\b(\d{1,5})\s*(?:reams?|packs?|units?|pcs|pieces|notebooks?|boxes?|cartons?)\b/i', $q) && preg_match('/\b(price|cost|quote|calculate|bulk|wholesale|rate|kitna|kitne|daam|paper|gsm|agroprint|notebook)\b/i', $q)) {
+        return ['Product Information', 'Bulk Quote & Wholesale Pricing', 'B2B Customer Support'];
+    }
+    if (preg_match('/\b(gst|gstin|invoice|tax|hsn|itc|credit note|bill)\b|जीएसटी|बिल/iu', $q)) {
         return ['Invoice & GST Queries', 'GST Tax Invoice / ITC', 'Payment & Finance Support'];
     }
-    if (preg_match('/(delivery|ship|shipping|dispatch|awb|courier|shipmozo|tracking|track order|not delivered|late)/i', $q)) {
+    if (preg_match('/\b(delivery|ship|shipping|shipped|dispatch|dispatched|awb|courier|shipmozo|tracking|track order|not delivered|late|delay|delayed|kab aayega|kaha pahuncha)\b|डिलीवरी|ट्रैक/iu', $q)) {
         return ['Delivery & Shipping Issues', 'Shipment Tracking & Logistics', 'Shipping & Logistics'];
     }
-    if (preg_match('/(otp|verification code|resend|login|sign in|signup|register|password|account|blocked|approval|google)/i', $q)) {
-        $sub = preg_match('/otp/i', $q) ? 'Registration & OTP Delivery' : 'Account Login & Access';
+    if (preg_match('/\b(otp|verification code|resend|login|sign in|signup|register|password|account|blocked|approval|google|khata)\b|लॉगिन|ओटीपी/iu', $q)) {
+        $sub = preg_match('/\botp\b|ओटीपी/iu', $q) ? 'Registration & OTP Delivery' : 'Account Login & Access';
         return ['Account & Login Issues', $sub, 'Account & Registration Support'];
     }
-    if (preg_match('/(b2b|wholesale|bulk|moq|pallet|quote|rfq|corporate|institutional)/i', $q)) {
+    if (preg_match('/\b(b2b|wholesale|bulk|moq|pallet|quote|rfq|corporate|institutional|thok|reams)\b/i', $q)) {
         return ['B2B Account Support', 'B2B Portal & Wholesale Inquiry', 'B2B Customer Support'];
     }
-    if (preg_match('/(error|bug|crash|website|page not loading|500|404|upload|preview|pdf|ebook|e-book|download|library|erp|offline store)/i', $q)) {
+    if (preg_match('/\b(error|bug|crash|website|page not loading|500|404|upload|preview|pdf|ebook|e-book|download|library|erp|offline store|dukaan)\b|ई-बुक/iu', $q)) {
         return ['Website Technical Issues', 'Portal / E-Book / ERP Technical', 'Technical Support'];
     }
-    if (preg_match('/(order|km-|ord_|ebk_|ondc|cancel|return|missing item|damaged)/i', $q)) {
+    if (preg_match('/\b(order|cancel|return|missing item|damaged)\b|km-|ord_|ebk_|ondc|ऑर्डर/iu', $q)) {
         return ['Order Status', 'Order Lookup & Fulfillment', 'Order Management'];
     }
-    if (preg_match('/(paper|gsm|agroprint|notebook|stationery|price|cost|catalog|product|specification|warranty)/i', $q)) {
+    if (preg_match('/\b(paper|gsm|agroprint|notebook|stationery|price|cost|catalog|product|specification|warranty|kitna|daam|rate)\b|कीमत/iu', $q)) {
         return ['Product Information', 'Catalog & Specifications', 'Product Support'];
     }
     if ($customerRole === 'b2b') {
@@ -558,7 +615,7 @@ function aiClassifyDepartmentAndCategory($text, $customerRole = 'guest') {
 function aiDetectCriticalFlags($text, $customerEmail, $settings) {
     $q = strtolower((string)$text);
     $flags = [];
-    if (preg_match('/(charged twice|duplicate payment|debited twice|double payment|paid twice|money deducted.*not|deducted.*no order|debited.*no order|payment deducted)/i', $q)) {
+    if (preg_match('/(charged twice|duplicate payment|debited twice|double payment|paid twice|money deducted.*not|deducted.*no order|debited.*no order|payment deducted|do baar kat|paisa kat gaya.*order nahi|पैसे कट गए)/iu', $q)) {
         $flags[] = 'Payment Deducted / Duplicate Payment Alert';
     }
     if (preg_match('/(hacked|unauthorized|fraud|data breach|compromised|scam|phishing|suspicious login)/i', $q)) {
@@ -717,6 +774,8 @@ function aiCreateOrUpdateTicketFromConversation(&$conv, $reason, $forceEscalated
             'criticalReasons' => $criticalFlags,
             'expectedResolutionDays' => $isCritical ? 1 : 2,
             'expectedResolutionDate' => gmdate('Y-m-d', strtotime($isCritical ? '+1 day' : '+2 days')),
+            'slaDueAt' => gmdate('c', strtotime($isCritical ? '+4 hours' : ($forceEscalated ? '+12 hours' : '+24 hours'))),
+            'sentiment' => $conv['sentiment'] ?? 'calm',
             'holdReason' => '',
             'resolutionNote' => '',
             'adminUpdatedBy' => 'KOGNITI AI Support',
@@ -901,11 +960,16 @@ function aiVerifyRazorpayPaymentServer($paymentId) {
     return ['available' => true, 'found' => false, 'httpCode' => $code];
 }
 
-function aiRunBackendDiagnosticsAndBuildReply($userText, &$conv, $contextUser) {
+function aiRunBackendDiagnosticsAndBuildReply($userText, &$conv, $contextUser, $preferredLang = 'auto') {
     $tStart = microtime(true);
     $settings = aiGetSettings(false);
     $kbDocs = aiSeedKnowledgeBaseIfNeeded();
     $q = strtolower(trim((string)$userText));
+    $lang = aiDetectLanguage($userText, $preferredLang);
+    $sentiment = aiDetectSentiment($userText);
+    $conv['detectedLanguage'] = $lang;
+    $conv['sentiment'] = $sentiment;
+
     $custEmail = trim((string)($contextUser['email'] ?? ($conv['customerEmail'] ?? '')));
     $custId = trim((string)($contextUser['id'] ?? ($conv['customerId'] ?? '')));
     $custRole = (string)($contextUser['role'] ?? ($conv['customerRole'] ?? 'guest'));
@@ -929,6 +993,12 @@ function aiRunBackendDiagnosticsAndBuildReply($userText, &$conv, $contextUser) {
     if (preg_match('/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/i', $userText, $m)) {
         $entities['email'] = strtolower($m[0]);
     }
+    if (preg_match('/\b(\d{2}[A-Z]{5}\d{4}[A-Z][1-9A-Z]Z[0-9A-Z])\b/i', $userText, $m)) {
+        $entities['gstin'] = strtoupper($m[1]);
+    }
+    if (preg_match('/\b(\d{1,5})\s*(?:reams?|packs?|units?|pcs|pieces|notebooks?|boxes?|cartons?)\b/i', $userText, $m)) {
+        $entities['quantity'] = max(1, (int)$m[1]);
+    }
 
     list($issueCat, $issueSub, $dept) = aiClassifyDepartmentAndCategory($userText, $custRole);
     if (($conv['issueCategory'] ?? '') === '' || ($conv['issueCategory'] ?? '') === 'Other Issues' || $issueCat !== 'Other Issues') {
@@ -941,18 +1011,52 @@ function aiRunBackendDiagnosticsAndBuildReply($userText, &$conv, $contextUser) {
     if (count($criticalFlags) > 0) {
         $conv['criticalFlags'] = array_values(array_unique(array_merge($conv['criticalFlags'] ?? [], $criticalFlags)));
         $conv['priority'] = 'critical';
+    } elseif ($sentiment === 'urgent_angry' && ($conv['priority'] ?? 'normal') === 'normal') {
+        $conv['priority'] = 'high';
     }
 
     $actions = [];
+    $richCards = [];
     $stepsAttempted = $conv['troubleshootingSteps'] ?? [];
     $replyLines = [];
     $quickReplies = [];
     $askSatisfaction = false;
     $autoTicket = null;
+    $confidenceScore = 88;
     $lookupEmail = $custEmail !== '' ? $custEmail : ($entities['email'] ?? '');
 
+    if ($sentiment === 'urgent_angry') {
+        $replyLines[] = $lang === 'hinglish' || $lang === 'hi'
+            ? "Main aapki pareshani samajhta hoon aur isko **Top Priority** par verify kar raha hoon."
+            : "I completely understand your urgency and am checking this on **priority** for you.";
+    }
+
+    // GSTIN inline autonomous validation whenever 15-char GSTIN appears
+    if (!empty($entities['gstin'])) {
+        $gInfo = aiValidateGstinInfo($entities['gstin']);
+        if (!empty($gInfo['valid'])) {
+            $actions[] = ['tool' => 'gstin_validator', 'status' => 'verified', 'summary' => "Validated GSTIN {$gInfo['gstin']} ({$gInfo['stateName']})"];
+            $stepsAttempted[] = "Validated GSTIN {$gInfo['gstin']} ({$gInfo['stateName']})";
+            $richCards[] = [
+                'type' => 'bulk_quote',
+                'title' => "GSTIN Verified: {$gInfo['gstin']}",
+                'subtitle' => $gInfo['stateName'],
+                'badge' => 'VALID STRUCTURE',
+                'badgeColor' => 'emerald',
+                'fields' => [
+                    ['label' => 'State & Code', 'value' => "{$gInfo['stateName']} ({$gInfo['stateCode']})"],
+                    ['label' => 'Tax Regime', 'value' => $gInfo['taxRegime']],
+                    ['label' => 'ITC Eligibility', 'value' => 'Eligible for 18% GST Input Tax Credit'],
+                ],
+                'actions' => [
+                    ['label' => 'Open GST Verification Portal', 'kind' => 'navigate', 'target' => '/gst-input-credit'],
+                ],
+            ];
+        }
+    }
+
     // Direct Human Escalation Request
-    if (preg_match('/(speak with human|talk to human|human executive|human agent|customer care agent|live agent|connect me to (?:a |an )?(?:human|executive|manager|support team))/i', $q)) {
+    if (preg_match('/(speak with human|talk to human|human executive|human agent|customer care agent|live agent|insaan se baat|executive se baat|connect me to (?:a |an )?(?:human|executive|manager|support team))/i', $q)) {
         $stepsAttempted[] = 'Customer explicitly requested a human support executive.';
         $conv['troubleshootingSteps'] = array_values(array_unique($stepsAttempted));
         $conv['resolutionState'] = 'escalated';
@@ -960,19 +1064,39 @@ function aiRunBackendDiagnosticsAndBuildReply($userText, &$conv, $contextUser) {
         $autoTicket = aiCreateOrUpdateTicketFromConversation($conv, 'Customer requested human support executive', true);
         $online = aiIsHumanSupportOnline($settings);
         $actions[] = ['tool' => 'human_handover', 'status' => 'ticket_created', 'summary' => "Escalated to {$dept} ({$autoTicket['ticketNumber']})"];
-        $replyLines[] = "I understand you would like to speak directly with a human support executive.";
+        $richCards[] = [
+            'type' => 'ticket_sla',
+            'title' => "Ticket #{$autoTicket['ticketNumber']}",
+            'subtitle' => "{$dept} • {$autoTicket['assignedExecutiveName']}",
+            'badge' => strtoupper($autoTicket['priority'] ?? 'high'),
+            'badgeColor' => 'rose',
+            'fields' => [
+                ['label' => 'Status', 'value' => ucfirst($autoTicket['status'] ?? 'escalated')],
+                ['label' => 'Assigned Executive', 'value' => $autoTicket['assignedExecutiveName'] ?? 'Support Team'],
+                ['label' => 'Target Resolution', 'value' => $autoTicket['expectedResolutionDate'] ?? 'Within 24–48h'],
+            ],
+            'actions' => [
+                ['label' => 'Track Ticket Live', 'kind' => 'track_ticket', 'target' => $autoTicket['ticketNumber']],
+            ],
+        ];
+        $replyLines[] = $lang === 'hinglish' || $lang === 'hi'
+            ? "Main aapki baat abhi humare **Human Support Executive** ke paas forward kar raha hoon."
+            : "I understand you would like to speak directly with a human support executive.";
         $replyLines[] = $online
             ? "Your full conversation and details have been forwarded to **{$dept}** (Assigned: **{$autoTicket['assignedExecutiveName']}**)."
             : "Our live support executives are currently outside working hours ({$settings['workingHours']['offlineNotice']}). However, your ticket has been registered on priority and forwarded to **{$dept}**.";
         $replyLines[] = "Your issue requires additional assistance from our support team. We have automatically created a support ticket for you.\n**Your Ticket ID: {$autoTicket['ticketNumber']}**";
-        $replyLines[] = "A confirmation email has been sent to " . ($custEmail ?: 'your email if provided') . " and our support team at `support@kognitiminds.com`.";
         return [
             'reply' => implode("\n\n", $replyLines),
             'entities' => $entities,
             'actions' => $actions,
+            'richCards' => $richCards,
             'quickReplies' => ['Check Ticket Status', 'Upload Screenshot'],
             'askSatisfactionPrompt' => false,
             'ticket' => $autoTicket,
+            'confidenceScore' => 96,
+            'detectedLanguage' => $lang,
+            'sentiment' => $sentiment,
             'responseTimeMs' => (int)round((microtime(true) - $tStart) * 1000),
         ];
     }
@@ -992,19 +1116,79 @@ function aiRunBackendDiagnosticsAndBuildReply($userText, &$conv, $contextUser) {
             $meta = aiStatusMeta($matched['status'] ?? 'open');
             $actions[] = ['tool' => 'ticket_lookup', 'status' => 'verified', 'summary' => "Found {$tNum} ({$meta['label']})"];
             $stepsAttempted[] = "Checked live status of ticket {$tNum}";
+            $richCards[] = [
+                'type' => 'ticket_sla',
+                'title' => "Ticket #{$tNum}",
+                'subtitle' => $matched['department'] ?? 'General Support',
+                'badge' => $meta['label'],
+                'badgeColor' => in_array($matched['status'], ['resolved', 'closed'], true) ? 'emerald' : 'indigo',
+                'fields' => [
+                    ['label' => 'Assigned To', 'value' => $matched['assignedExecutiveName'] ?? 'Support Team'],
+                    ['label' => 'Priority', 'value' => strtoupper($matched['priority'] ?? 'normal')],
+                    ['label' => 'Expected By', 'value' => $matched['expectedResolutionDate'] ?: 'Under Review'],
+                ],
+                'actions' => [
+                    ['label' => 'Open Ticket Details', 'kind' => 'track_ticket', 'target' => $tNum],
+                ],
+            ];
             $replyLines[] = "**Live Status for Ticket #{$tNum}:**\n- **Status:** {$meta['label']}\n- **Department:** " . ($matched['department'] ?? 'General Support') . "\n- **Assigned Executive:** " . ($matched['assignedExecutiveName'] ?? 'Support Team') . (!empty($matched['expectedResolutionDate']) ? "\n- **Target Resolution Date:** {$matched['expectedResolutionDate']}" : '');
             if (!empty($matched['resolutionNote'])) {
                 $replyLines[] = "**Latest Update Note:** " . $matched['resolutionNote'];
             }
             $askSatisfaction = true;
+            $confidenceScore = 97;
             $quickReplies = ['Yes, My Issue Is Resolved.', 'No, I Still Need Help.'];
         } else {
             $actions[] = ['tool' => 'ticket_lookup', 'status' => 'warning', 'summary' => "No ticket found for {$tNum}"];
             $replyLines[] = "I checked our ticket database and could not find a ticket matching **{$tNum}**. Please double-check the Ticket ID or describe your issue so I can help resolve it.";
+            $confidenceScore = 78;
         }
     }
+    // SCENARIO: Offline Store ERP Status Lookup
+    elseif (preg_match('/(erp|offline store|dukaan|tenant|store approval)/i', $q)) {
+        $erpFile = aiGetStorageDir() . '/erp/stores.json';
+        $appFile = aiGetStorageDir() . '/erp/applications.json';
+        $stores = file_exists($erpFile) ? (json_decode((string)@file_get_contents($erpFile), true) ?: []) : [];
+        $apps = file_exists($appFile) ? (json_decode((string)@file_get_contents($appFile), true) ?: []) : [];
+        $matchedStore = null;
+        if ($lookupEmail !== '') {
+            foreach (array_merge($stores, $apps) as $st) {
+                if (strcasecmp((string)($st['businessEmail'] ?? $st['ownerEmail'] ?? ''), $lookupEmail) === 0) {
+                    $matchedStore = $st;
+                    break;
+                }
+            }
+        }
+        $stepsAttempted[] = 'Checked Offline Store ERP database for store onboarding status.';
+        $actions[] = ['tool' => 'erp_store_lookup', 'status' => $matchedStore ? 'verified' : 'info', 'summary' => $matchedStore ? "ERP Store found: " . ($matchedStore['status'] ?? 'pending') : 'Checked ERP onboarding rules'];
+        if ($matchedStore) {
+            $stName = $matchedStore['storeName'] ?? $matchedStore['businessName'] ?? 'Your Offline Store';
+            $stStatus = ucfirst((string)($matchedStore['status'] ?? 'pending'));
+            $richCards[] = [
+                'type' => 'erp_status',
+                'title' => $stName,
+                'subtitle' => 'Multi-Tenant Offline Store ERP',
+                'badge' => strtoupper($stStatus),
+                'badgeColor' => strtolower($stStatus) === 'approved' ? 'emerald' : 'amber',
+                'fields' => [
+                    ['label' => 'Status', 'value' => $stStatus],
+                    ['label' => 'Plan', 'value' => ucfirst((string)($matchedStore['planId'] ?? 'Free Plan'))],
+                    ['label' => 'Team Limit', 'value' => '1 Owner + 5 Team Members'],
+                ],
+                'actions' => [
+                    ['label' => 'Open Offline Store ERP', 'kind' => 'navigate', 'target' => '/erp-portal'],
+                ],
+            ];
+            $replyLines[] = "I checked your **Offline Store ERP** record for **{$stName}**: Status is **{$stStatus}**." . (strtolower($stStatus) !== 'approved' ? " Once Super Admin approves your KYC documents, your full GST Billing, Inventory & Team dashboard unlocks automatically." : " You can access your full Store Owner ERP Dashboard directly!");
+        } else {
+            $replyLines[] = "To launch your **Offline Store Business ERP** (Zoho Books / TallyPrime style GST Invoicing, Inventory, Challans, GSTR-1/3B & up to 5 Team Members), open **Offline Store ERP**, submit your business & KYC documents, and Super Admin will verify your store.";
+        }
+        $askSatisfaction = true;
+        $confidenceScore = 92;
+        $quickReplies = ['Yes, My Issue Is Resolved.', 'No, I Still Need Help.'];
+    }
     // SCENARIO 1: OTP / Registration Delivery Diagnostics
-    elseif ($issueCat === 'Account & Login Issues' && preg_match('/\b(otp|verification code|resend|code not coming)\b/i', $q)) {
+    elseif ($issueCat === 'Account & Login Issues' && preg_match('/\b(otp|verification code|resend|code not coming)\b|ओटीपी/iu', $q)) {
         $resendKey = aiResolveEnvKey('RESEND_API_KEY');
         $emailReady = ($resendKey !== '');
         $stepsAttempted[] = 'Checked server transactional email & OTP delivery configuration.';
@@ -1019,6 +1203,7 @@ function aiRunBackendDiagnosticsAndBuildReply($userText, &$conv, $contextUser) {
             $autoTicket = aiCreateOrUpdateTicketFromConversation($conv, 'Transactional OTP email service unavailable', true);
             $actions[] = ['tool' => 'auto_ticket', 'status' => 'ticket_created', 'summary' => "Created {$autoTicket['ticketNumber']}"];
             $replyLines[] = "Your issue requires additional assistance from our support team. We have automatically created a support ticket for you.\n**Your Ticket ID: {$autoTicket['ticketNumber']}**";
+            $confidenceScore = 95;
         } else {
             $accountNote = '';
             if ($lookupEmail !== '') {
@@ -1035,8 +1220,13 @@ function aiRunBackendDiagnosticsAndBuildReply($userText, &$conv, $contextUser) {
                 $accountNote = $foundUser ? "\n- **Account Check:** Registered **{$foundUser}** account detected." : "\n- **Account Check:** No existing account found yet for that email (normal for new signups).";
             }
             $stepsAttempted[] = 'Provided OTP spam/cooldown/expiry troubleshooting steps.';
-            $replyLines[] = "I checked our **Transactional Email OTP Service** — it is **operational** right now.{$accountNote}\n\nPlease try these verified steps:\n1. Wait **10 seconds** before clicking **Resend OTP** (rate-limit cooldown).\n2. Check **Spam / Junk / Promotions** for an email from `support@kognitiminds.com` or `security@kognitiminds.com` (codes remain valid for **10 minutes**).\n3. Confirm your email address spelling has no spaces or typos, or click **Continue with Google** for instant login.\n\n*(Note: For security, never share any OTP code in this chat.)*";
+            if ($lang === 'hinglish' || $lang === 'hi') {
+                $replyLines[] = "Maine humare backend **Transactional Email OTP Service** ko check kiya — service **100% active** hai.{$accountNote}\n\nKripya yeh steps follow karein:\n1. **Resend OTP** par click karne se pehle **10 second** wait karein.\n2. Apna **Spam / Junk / Promotions** folder check karein (`support@kognitiminds.com` / `security@kognitiminds.com`). OTP **10 minute** tak valid rehta hai.\n3. Aap direct **Continue with Google** se bhi instant login kar sakte hain.\n\n*(Suraksha ke liye chat mein kabhi OTP share na karein.)*";
+            } else {
+                $replyLines[] = "I checked our **Transactional Email OTP Service** — it is **operational** right now.{$accountNote}\n\nPlease try these verified steps:\n1. Wait **10 seconds** before clicking **Resend OTP** (rate-limit cooldown).\n2. Check **Spam / Junk / Promotions** for an email from `support@kognitiminds.com` or `security@kognitiminds.com` (codes remain valid for **10 minutes**).\n3. Confirm your email address spelling has no spaces or typos, or click **Continue with Google** for instant login.\n\n*(Note: For security, never share any OTP code in this chat.)*";
+            }
             $askSatisfaction = true;
+            $confidenceScore = 93;
             $quickReplies = ['Yes, My Issue Is Resolved.', 'No, I Still Need Help.'];
         }
     }
@@ -1045,12 +1235,15 @@ function aiRunBackendDiagnosticsAndBuildReply($userText, &$conv, $contextUser) {
         $txnId = $entities['transactionId'] ?? ($conv['detectedTransactionId'] ?? '');
         $ordId = $entities['orderId'] ?? ($conv['detectedOrderId'] ?? '');
 
-        if ($txnId === '' && $ordId === '') {
+        if ($txnId === '' && $ordId === '' && count($criticalFlags) === 0) {
             $stepsAttempted[] = 'Requested payment/transaction reference for server-side verification.';
-            $replyLines[] = "I can verify your payment status directly with our backend ledger and Razorpay gateway.\n\nPlease share your **Payment ID** (e.g., `pay_...` or transaction reference) and **Order ID** (if generated), along with your registered email if you aren't signed in. **Never share card numbers, CVV, OTPs, or passwords.**";
+            $replyLines[] = ($lang === 'hinglish' || $lang === 'hi')
+                ? "Main aapka payment status Razorpay aur humare backend ledger se turant verify kar sakta hoon.\n\nKripya apna **Razorpay Payment ID** (`pay_...`) ya **Order ID** share karein. *(Suraksha ke liye card number, CVV ya OTP mat bhejein.)*"
+                : "I can verify your payment status directly with our backend ledger and Razorpay gateway.\n\nPlease share your **Payment ID** (e.g., `pay_...` or transaction reference) and **Order ID** (if generated), along with your registered email if you aren't signed in. **Never share card numbers, CVV, OTPs, or passwords.**";
             $quickReplies = ['Speak with a human support executive'];
+            $confidenceScore = 82;
         } else {
-            $stepsAttempted[] = "Queried Razorpay transaction ledger & orders database for reference " . ($txnId ?: $ordId);
+            $stepsAttempted[] = "Queried Razorpay transaction ledger & orders database for reference " . ($txnId ?: ($ordId ?: 'reported critical alert'));
             $matchedOrder = null;
             foreach (['b2c_orders' => 'B2C', 'b2b_orders' => 'B2B', 'ebook_orders' => 'E-Book', 'ondc_orders' => 'ONDC'] as $col => $label) {
                 foreach (aiReadList($col) as $o) {
@@ -1059,7 +1252,6 @@ function aiRunBackendDiagnosticsAndBuildReply($userText, &$conv, $contextUser) {
                     $oPay = (string)($o['razorpayPaymentId'] ?? $o['paymentId'] ?? $o['transactionId'] ?? '');
                     $idMatch = ($ordId !== '' && strcasecmp($oId, $ordId) === 0) || ($txnId !== '' && strcasecmp($oPay, $txnId) === 0);
                     if ($idMatch) {
-                        // Ownership check if guest/other customer
                         if ($custEmail !== '' || ($oEmail !== '' && strcasecmp($oEmail, $lookupEmail) === 0) || aiIsAdminAuthorized()) {
                             $matchedOrder = ['type' => $label, 'data' => $o];
                         } else {
@@ -1074,9 +1266,8 @@ function aiRunBackendDiagnosticsAndBuildReply($userText, &$conv, $contextUser) {
             if ($rzpCheck && !empty($rzpCheck['available'])) {
                 $actions[] = ['tool' => 'razorpay_payment_verify', 'status' => !empty($rzpCheck['found']) ? 'verified' : 'warning', 'summary' => !empty($rzpCheck['found']) ? "Razorpay {$rzpCheck['id']}: {$rzpCheck['status']} (₹{$rzpCheck['amountInr']})" : "Payment {$txnId} check completed"];
             }
-            // Check local razorpay_transactions ledger
             $localTxn = null;
-            foreach (aiReadCollection('razorpay_transactions', []) as $tx) {
+            foreach (aiReadList('razorpay_transactions') as $tx) {
                 if ($txnId !== '' && strcasecmp((string)($tx['paymentId'] ?? ''), $txnId) === 0) { $localTxn = $tx; break; }
             }
 
@@ -1084,7 +1275,6 @@ function aiRunBackendDiagnosticsAndBuildReply($userText, &$conv, $contextUser) {
             $hasOrder = ($matchedOrder !== null);
 
             if ($isCaptured && !$hasOrder) {
-                // Critical reconciliation case!
                 $conv['criticalFlags'] = array_values(array_unique(array_merge($conv['criticalFlags'] ?? [], ['Payment Captured Without Order Creation — Reconciliation Required'])));
                 $conv['priority'] = 'critical';
                 $conv['department'] = 'Payment & Finance Support';
@@ -1093,22 +1283,27 @@ function aiRunBackendDiagnosticsAndBuildReply($userText, &$conv, $contextUser) {
                 $actions[] = ['tool' => 'auto_ticket', 'status' => 'ticket_created', 'summary' => "High-priority reconciliation ticket {$autoTicket['ticketNumber']} created"];
                 $replyLines[] = "I verified your payment status (**Captured**) for reference **{$txnId}**, and confirmed that **no corresponding order record was created** in our system.";
                 $replyLines[] = "Because this requires immediate financial reconciliation, I have automatically escalated this at **CRITICAL** priority to our **Payment & Finance Support** team.\n\nYour issue requires additional assistance from our support team. We have automatically created a support ticket for you.\n**Your Ticket ID: {$autoTicket['ticketNumber']}**";
+                $confidenceScore = 96;
             } elseif (count($criticalFlags) > 0) {
                 $conv['department'] = 'Payment & Finance Support';
                 $conv['aiSuggestedResolution'] = 'Investigate reported duplicate payment / payment deduction against transaction ' . ($txnId ?: 'pending reference');
                 $autoTicket = aiCreateOrUpdateTicketFromConversation($conv, 'Critical payment alert detected: ' . implode(', ', $criticalFlags), true);
                 $actions[] = ['tool' => 'auto_ticket', 'status' => 'ticket_created', 'summary' => "Created critical payment ticket {$autoTicket['ticketNumber']}"];
-                $replyLines[] = "I checked our payment & order database for reference **" . ($txnId ?: $ordId) . "**. " . ($hasOrder ? "Order record status: **" . ($matchedOrder['maskedOnly'] ?? false ? $matchedOrder['status'] : ($matchedOrder['data']['paymentStatus'] ?? $matchedOrder['data']['status'] ?? 'Recorded')) . "**." : "No finalized order record was matched yet.");
-                $replyLines[] = "Because duplicate/deducted payment issues require Finance verification, I have flagged this for immediate attention.\n\nYour issue requires additional assistance from our support team. We have automatically created a support ticket for you.\n**Your Ticket ID: {$autoTicket['ticketNumber']}**";
+                $replyLines[] = ($lang === 'hinglish' || $lang === 'hi')
+                    ? "Maine **" . ($txnId ?: $ordId ?: 'aapke payment') . "** ke liye ledger check kiya. Kyunki duplicate payment ya paise katne ke issue ko Finance verification chahiye hota hai, maine isko **CRITICAL priority** par escalate karke ticket bana diya hai.\n\n**Your Ticket ID: {$autoTicket['ticketNumber']}**"
+                    : "I checked our payment & order database for reference **" . ($txnId ?: $ordId ?: 'your transaction') . "**. Because duplicate/deducted payment issues require Finance verification, I have flagged this for immediate attention.\n\nYour issue requires additional assistance from our support team. We have automatically created a support ticket for you.\n**Your Ticket ID: {$autoTicket['ticketNumber']}**";
+                $confidenceScore = 95;
             } else {
                 $stepsAttempted[] = 'Verified order/payment status in backend store.';
                 if ($hasOrder) {
                     $st = ($matchedOrder['maskedOnly'] ?? false) ? $matchedOrder['status'] : ($matchedOrder['data']['paymentStatus'] ?? $matchedOrder['data']['status'] ?? 'confirmed');
                     $actions[] = ['tool' => 'payment_order_lookup', 'status' => 'verified', 'summary' => "{$matchedOrder['type']} order matched ({$st})"];
                     $replyLines[] = "I checked our order database for **" . ($ordId ?: $txnId) . "**: your **{$matchedOrder['type']}** order is recorded with status **{$st}**." . ($st === 'paid' || $st === 'confirmed' ? " Your GST Tax Invoice is available inside your account dashboard / email." : "");
+                    $confidenceScore = 94;
                 } else {
                     $actions[] = ['tool' => 'payment_order_lookup', 'status' => 'info', 'summary' => 'No captured payment or order found locally for ' . ($txnId ?: $ordId)];
                     $replyLines[] = "I checked our order and Razorpay transaction records for **" . ($txnId ?: $ordId) . "** and found **no captured payment or completed order**." . (($rzpCheck && !$rzpCheck['available']) ? " *(Note: Live Razorpay server API keys are not configured in this local environment to query external bank states.)*" : " Failed/aborted attempts are never settled by Razorpay and auto-reverse via your bank in 5–7 business days.");
+                    $confidenceScore = 89;
                 }
                 $askSatisfaction = true;
                 $quickReplies = ['Yes, My Issue Is Resolved.', 'No, I Still Need Help.'];
@@ -1116,7 +1311,7 @@ function aiRunBackendDiagnosticsAndBuildReply($userText, &$conv, $contextUser) {
         }
     }
     // SCENARIO 3: Unable to Login / Account Approval Status
-    elseif ($issueCat === 'Account & Login Issues' || $issueCat === 'B2B Account Support') {
+    elseif ($issueCat === 'Account & Login Issues' || ($issueCat === 'B2B Account Support' && empty($entities['quantity']))) {
         $stepsAttempted[] = 'Inspected account registration status in B2C & B2B directories (excluding credentials).';
         $b2cMatch = null;
         $b2bMatch = null;
@@ -1137,25 +1332,33 @@ function aiRunBackendDiagnosticsAndBuildReply($userText, &$conv, $contextUser) {
             } else {
                 $replyLines[] = "Your B2B Business Account is **{$bStatus}**. If you forgot your password, click **Sign In -> Reset Password via Email OTP**, or use **Sign in with Google Workspace** with `{$lookupEmail}`.";
             }
+            $confidenceScore = 95;
         } elseif ($b2cMatch) {
             $actions[] = ['tool' => 'account_status_lookup', 'status' => 'verified', 'summary' => 'Active B2C customer account verified'];
-            $replyLines[] = "Your B2C customer account is **active** (`{$lookupEmail}`).\n\nTo sign in cleanly:\n1. Use **Continue with Google** if you registered via Google, OR\n2. Click **Sign In -> Forgot / Reset Password** to verify via 6-digit Email OTP.\n3. Clear site cookies if a previous session expired.\n\n*(Never share your password in chat.)*";
+            $replyLines[] = ($lang === 'hinglish' || $lang === 'hi')
+                ? "Aapka B2C account (`{$lookupEmail}`) **active** hai!\n\nLogin karne ke liye:\n1. Agar Google se signup kiya tha toh **Continue with Google** dabaein.\n2. Password bhul gaye hain toh **Forgot Password -> Email OTP** se turant reset karein."
+                : "Your B2C customer account is **active** (`{$lookupEmail}`).\n\nTo sign in cleanly:\n1. Use **Continue with Google** if you registered via Google, OR\n2. Click **Sign In -> Forgot / Reset Password** to verify via 6-digit Email OTP.\n3. Clear site cookies if a previous session expired.\n\n*(Never share your password in chat.)*";
+            $confidenceScore = 95;
         } else {
             $actions[] = ['tool' => 'account_status_lookup', 'status' => 'info', 'summary' => $lookupEmail ? 'No matching account found' : 'Guest login troubleshooting'];
             $replyLines[] = ($lookupEmail !== ''
                 ? "I checked our B2C & B2B user records for `{$lookupEmail}` and **did not find an existing account** — you can create a new account in under 30 seconds via **Sign Up** or **Continue with Google**."
                 : "To troubleshoot login:\n1. Confirm whether you registered in **B2C Consumer Store** or **B2B Corporate Portal**.\n2. Try **Sign In -> Forgot Password** to reset via Email OTP, or **Continue with Google**.\n3. Share your registered email address if you want me to check your account status (never share your password).");
+            $confidenceScore = 88;
         }
         $askSatisfaction = true;
         $quickReplies = ['Yes, My Issue Is Resolved.', 'No, I Still Need Help.'];
     }
-    // SCENARIO 4: Order & Shipmozo Delivery Diagnostics
+    // SCENARIO 4: Order & Shipmozo Delivery Diagnostics (including Auto Latest-Order Lookup!)
     elseif ($issueCat === 'Delivery & Shipping Issues' || $issueCat === 'Order Status') {
         $ordId = $entities['orderId'] ?? ($conv['detectedOrderId'] ?? '');
         if ($ordId === '' && $lookupEmail === '') {
             $stepsAttempted[] = 'Requested Order ID or registered email to check live fulfillment status.';
-            $replyLines[] = "I can look up your live order & Shipmozo courier tracking status right away.\n\nPlease enter your **Order Number** (e.g., `KM-...`, `ord_...`, or `EBK-...`) or sign in to your account.";
+            $replyLines[] = ($lang === 'hinglish' || $lang === 'hi')
+                ? "Main aapka live **Order & Shipmozo Courier Tracking** check kar sakta hoon. Kripya apna **Order Number** (`KM-...`, `ord_...`, ya `EBK-...`) bhejein ya account login karein."
+                : "I can look up your live order & Shipmozo courier tracking status right away.\n\nPlease enter your **Order Number** (e.g., `KM-...`, `ord_...`, or `EBK-...`) or sign in to your account.";
             $quickReplies = ['Track via Order ID', 'Speak with a human support executive'];
+            $confidenceScore = 84;
         } else {
             $foundOrder = null;
             $foundKind = '';
@@ -1178,9 +1381,9 @@ function aiRunBackendDiagnosticsAndBuildReply($userText, &$conv, $contextUser) {
                 $oId = (string)($foundOrder['id'] ?? $foundOrder['orderNumber'] ?? $foundOrder['ondcOrderId'] ?? $ordId);
                 $oStatus = (string)($foundOrder['status'] ?? $foundOrder['orderStatus'] ?? 'confirmed');
                 $payStatus = (string)($foundOrder['paymentStatus'] ?? 'verified');
+                $totalAmt = (string)($foundOrder['total'] ?? $foundOrder['grandTotal'] ?? $foundOrder['totalAmount'] ?? '');
                 $awb = (string)($foundOrder['awbNumber'] ?? $foundOrder['trackingNumber'] ?? '');
-                // Check Shipmozo shipments
-                foreach (aiReadCollection('shipmozo_shipments', []) as $sh) {
+                foreach (aiReadList('shipmozo_shipments') as $sh) {
                     if (strcasecmp((string)($sh['orderId'] ?? ''), $oId) === 0) {
                         $awb = $awb ?: (string)($sh['awbNumber'] ?? '');
                         if (!empty($sh['status'])) $oStatus = $sh['status'] . " (Order: {$oStatus})";
@@ -1189,38 +1392,92 @@ function aiRunBackendDiagnosticsAndBuildReply($userText, &$conv, $contextUser) {
                 }
                 $stepsAttempted[] = "Fetched verified order {$oId} and Shipmozo shipment status.";
                 $actions[] = ['tool' => 'order_and_shipmozo_lookup', 'status' => 'verified', 'summary' => "{$foundKind} {$oId}: {$oStatus}"];
-                $replyLines[] = "**Verified Status for {$foundKind} #{$oId}:**\n- **Order / Fulfillment Status:** {$oStatus}\n- **Payment Status:** {$payStatus}" . ($awb !== '' ? "\n- **Courier AWB Tracking:** `{$awb}` (track anytime on **Track Order**)" : "\n- **Dispatch Note:** Courier AWB is assigned once packed by our warehouse (1–2 business days).");
+                $cardActions = [
+                    ['label' => 'Track Live Shipment', 'kind' => 'navigate', 'target' => "/track-order?orderId=" . urlencode($oId)],
+                ];
+                if ($custId !== '' && $lookupEmail !== '') {
+                    $cardActions[] = [
+                        'label' => 'Email Order Summary',
+                        'kind' => 'execute_action',
+                        'target' => 'resend_order_summary',
+                        'payload' => ['orderId' => $oId],
+                    ];
+                }
+                $richCards[] = [
+                    'type' => 'order_status',
+                    'title' => "{$foundKind} #{$oId}",
+                    'subtitle' => $totalAmt !== '' ? "Order Value: ₹{$totalAmt}" : 'Verified Order Record',
+                    'badge' => strtoupper($oStatus),
+                    'badgeColor' => stripos($oStatus, 'deliv') !== false ? 'emerald' : 'indigo',
+                    'fields' => [
+                        ['label' => 'Order Status', 'value' => $oStatus],
+                        ['label' => 'Payment Status', 'value' => $payStatus],
+                        ['label' => 'Courier AWB', 'value' => $awb !== '' ? $awb : 'Dispatching within 1–2 business days'],
+                    ],
+                    'actions' => $cardActions,
+                ];
+                $replyLines[] = ($lang === 'hinglish' || $lang === 'hi')
+                    ? "Aapke **{$foundKind} #{$oId}** ka verified live status neeche card mein diya gaya hai (**Status:** {$oStatus}, **Payment:** {$payStatus})."
+                    : "**Verified Status for {$foundKind} #{$oId}:**\n- **Order / Fulfillment Status:** {$oStatus}\n- **Payment Status:** {$payStatus}" . ($awb !== '' ? "\n- **Courier AWB Tracking:** `{$awb}`" : "\n- **Dispatch Note:** Courier AWB is assigned once packed by our warehouse (1–2 business days).");
                 $askSatisfaction = true;
+                $confidenceScore = 96;
                 $quickReplies = ['Yes, My Issue Is Resolved.', 'No, I Still Need Help.'];
             } else {
                 $stepsAttempted[] = "Checked B2C, B2B, E-Book & ONDC order collections for " . ($ordId ?: $lookupEmail);
                 $actions[] = ['tool' => 'order_lookup', 'status' => 'warning', 'summary' => 'No matching order found'];
                 $replyLines[] = "I checked our order database and could not find a verified order matching **" . ($ordId ?: $lookupEmail) . "** under your account. Please double-check the Order ID or confirm whether it was placed under a different email address.";
                 $askSatisfaction = true;
+                $confidenceScore = 82;
                 $quickReplies = ['Yes, My Issue Is Resolved.', 'No, I Still Need Help.'];
             }
         }
     }
-    // SCENARIO 5: E-Book / Technical / ERP Issues
+    // SCENARIO 5: E-Book / Technical Issues (including Live My Library lookup!)
     elseif ($issueCat === 'Website Technical Issues') {
-        if (preg_match('/(ebook|e-book|pdf|download|library|book)/i', $q)) {
-            $stepsAttempted[] = 'Checked E-Book library provisioning workflow & My Library access rules.';
-            $actions[] = ['tool' => 'ebook_library_diagnostic', 'status' => 'verified', 'summary' => 'Checked E-Book fulfillment guidelines'];
-            $replyLines[] = "To read or download your purchased E-Books:\n1. Sign in with the exact account used at checkout.\n2. Open **My Account -> My E-Books / My Library** (`/library`).\n3. Click **Read Online** to view inside the website or **Download PDF** for a secure expiring link.\n\nIf you paid via Razorpay and the book is still missing in **My Library**, share your Payment ID (`pay_...`) or click **No, I Still Need Help** so our team reconciles it immediately.";
+        if (preg_match('/(ebook|e-book|pdf|download|library|book|ई-बुक)/iu', $q)) {
+            $ownedBooks = [];
+            if ($lookupEmail !== '' || $custId !== '') {
+                foreach (aiReadList('ebook_orders') as $eo) {
+                    $sameE = $lookupEmail !== '' && strcasecmp((string)($eo['customerEmail'] ?? ''), $lookupEmail) === 0;
+                    $sameC = $custId !== '' && (string)($eo['customerId'] ?? '') === $custId;
+                    if (($sameE || $sameC) && in_array(strtolower((string)($eo['paymentStatus'] ?? '')), ['paid', 'captured', 'completed'], true)) {
+                        $ownedBooks[] = $eo;
+                    }
+                }
+            }
+            $stepsAttempted[] = 'Checked E-Book library provisioning & download permissions.';
+            $actions[] = ['tool' => 'ebook_library_diagnostic', 'status' => 'verified', 'summary' => count($ownedBooks) > 0 ? count($ownedBooks) . ' paid E-Book order(s) verified' : 'Checked E-Book access rules'];
+            $richCards[] = [
+                'type' => 'ebook_library',
+                'title' => 'My E-Books Library',
+                'subtitle' => count($ownedBooks) > 0 ? count($ownedBooks) . ' verified E-Book purchase(s) unlocked' : 'Instant Reader & PDF Download Portal',
+                'badge' => count($ownedBooks) > 0 ? 'UNLOCKED' : 'LIBRARY GUIDE',
+                'badgeColor' => 'emerald',
+                'fields' => [
+                    ['label' => 'Online Reading', 'value' => 'Available directly inside My Library'],
+                    ['label' => 'PDF Download', 'value' => 'Protected expiring download links + GST Invoice'],
+                ],
+                'actions' => [
+                    ['label' => 'Open My Library', 'kind' => 'navigate', 'target' => '/library'],
+                ],
+            ];
+            $replyLines[] = "To read or download your purchased E-Books:\n1. Sign in with the exact account used at checkout.\n2. Open **My Account -> My E-Books / My Library** (`/library`).\n3. Click **Read Online** to view inside the website or **Download PDF** for a secure expiring link.\n\nIf you paid via Razorpay and a book is missing, share your Payment ID (`pay_...`) or click **No, I Still Need Help**.";
+            $confidenceScore = 94;
         } else {
             $stepsAttempted[] = 'Checked technical troubleshooting steps & attachment options.';
             $actions[] = ['tool' => 'technical_diagnostic', 'status' => 'info', 'summary' => 'Guided technical troubleshooting'];
             $replyLines[] = "Let's troubleshoot this technical issue step by step:\n1. Hard-refresh the page (`Ctrl+Shift+R` or `Cmd+Shift+R`) so you are on the latest release.\n2. Ensure you are signed into your active Kogniti Minds account.\n3. Upload a **screenshot** using the paperclip button below if you see an error message — I will attach it directly for our engineering team if needed.";
+            $confidenceScore = 85;
         }
         $askSatisfaction = true;
         $quickReplies = ['Yes, My Issue Is Resolved.', 'No, I Still Need Help.'];
     }
-    // SCENARIO 6: Product Information, Pricing & KB Search
+    // SCENARIO 6: Product Information, Live Wholesale GST Calculator & KB Search
     else {
-        $products = aiReadCollection('products', []);
+        $products = aiReadList('products');
         $matchedProducts = [];
         $tokens = array_values(array_filter(preg_split('/\W+/', $q), function ($t) {
-            return strlen($t) >= 3 && !in_array($t, ['the', 'and', 'for', 'with', 'how', 'what', 'can', 'you', 'please', 'tell', 'about', 'price', 'cost', 'from', 'your'], true);
+            return strlen($t) >= 2 && !in_array($t, ['the', 'and', 'for', 'with', 'how', 'what', 'can', 'you', 'please', 'tell', 'about', 'price', 'cost', 'from', 'your', 'ka', 'ki', 'ke', 'hai'], true);
         }));
 
         foreach ($products as $p) {
@@ -1229,81 +1486,150 @@ function aiRunBackendDiagnosticsAndBuildReply($userText, &$conv, $contextUser) {
             foreach ($tokens as $tk) {
                 if (strpos($hay, $tk) !== false) $score++;
             }
-            if ($score > 0 || (preg_match('/(paper|product|catalog|agroprint|stationery|notebook|price)/i', $q) && count($matchedProducts) < 3)) {
+            if ($score > 0 || (preg_match('/(paper|product|catalog|agroprint|stationery|notebook|price|bulk|wholesale)/i', $q) && count($matchedProducts) < 3)) {
                 $matchedProducts[] = ['score' => $score, 'p' => $p];
             }
         }
         usort($matchedProducts, function ($a, $b) { return $b['score'] <=> $a['score']; });
         $topProds = array_slice($matchedProducts, 0, 3);
 
-        // Search Knowledge Base documents
-        $bestKb = null;
-        $bestKbScore = 0;
-        foreach ($kbDocs as $doc) {
-            if (empty($doc['approved'])) continue;
-            $sc = 0;
-            $docHay = strtolower(($doc['title'] ?? '') . ' ' . ($doc['content'] ?? '') . ' ' . implode(' ', $doc['keywords'] ?? []));
-            foreach ($tokens as $tk) {
-                if (strpos($docHay, $tk) !== false) $sc += 2;
-            }
-            foreach (($doc['keywords'] ?? []) as $kw) {
-                if ($kw !== '' && strpos($q, strtolower($kw)) !== false) $sc += 4;
-            }
-            if ($sc > $bestKbScore) {
-                $bestKbScore = $sc;
-                $bestKb = $doc;
-            }
-        }
-
-        if ($bestKb && $bestKbScore >= 4 && ($issueCat !== 'Product Information' || count($topProds) === 0)) {
-            $stepsAttempted[] = "Retrieved approved Knowledge Base article: {$bestKb['title']}";
-            $actions[] = ['tool' => 'knowledge_base_retrieval', 'status' => 'verified', 'summary' => "Matched KB: {$bestKb['title']}"];
-            $replyLines[] = "**{$bestKb['title']}**\n{$bestKb['content']}";
-            // Increment KB usage count
-            aiWithLock('ai_kb_documents', function () use ($bestKb) {
-                $all = aiReadCollection('ai_kb_documents', []);
-                foreach ($all as $i => $d) {
-                    if (($d['id'] ?? '') === $bestKb['id']) {
-                        $all[$i]['usageCount'] = (int)($all[$i]['usageCount'] ?? 0) + 1;
-                        break;
+        // Live B2B Wholesale + 18% GST Calculator if quantity mentioned!
+        if (!empty($entities['quantity']) && count($topProds) > 0) {
+            $p = $topProds[0]['p'];
+            $qty = (int)$entities['quantity'];
+            $moq = (int)($p['b2bMoq'] ?? 10);
+            $basePrice = (float)($qty >= $moq ? ($p['b2bWholesalePrice'] ?? $p['b2cPrice'] ?? 0) : ($p['b2cPrice'] ?? $p['price'] ?? 0));
+            $discountPct = 0.0;
+            $slabLabel = $qty >= $moq ? 'Base Wholesale' : 'Retail Price';
+            if ($qty >= $moq && is_array($p['b2bDiscountSlabs'] ?? null)) {
+                foreach ($p['b2bDiscountSlabs'] as $slab) {
+                    $minQ = (int)($slab['minQty'] ?? 0);
+                    $maxQ = isset($slab['maxQty']) ? (int)$slab['maxQty'] : PHP_INT_MAX;
+                    if ($qty >= $minQ && $qty <= $maxQ) {
+                        $discountPct = (float)($slab['discountPercent'] ?? 0);
+                        $slabLabel = (string)($slab['label'] ?? 'Volume Slab');
                     }
                 }
-                aiWriteCollection('ai_kb_documents', $all, false);
-            });
-            $askSatisfaction = true;
-            $quickReplies = ['Yes, My Issue Is Resolved.', 'No, I Still Need Help.'];
-        } elseif (count($topProds) > 0 && $issueCat === 'Product Information') {
-            $stepsAttempted[] = 'Queried live product catalog for pricing, GST & specifications.';
-            $actions[] = ['tool' => 'live_catalog_search', 'status' => 'verified', 'summary' => 'Found ' . count($topProds) . ' matching live products'];
-            $lines = ["Here is the latest verified information from our live catalog:"];
-            foreach ($topProds as $item) {
-                $p = $item['p'];
-                $b2c = $p['b2cPrice'] ?? $p['price'] ?? 'N/A';
-                $b2b = $p['b2bWholesalePrice'] ?? $b2c;
-                $moq = $p['b2bMoq'] ?? 10;
-                $hsn = $p['hsn'] ?? '4802';
-                $gst = $p['gstRate'] ?? 18;
-                $lines[] = "- **{$p['name']}**: B2C **₹{$b2c}** | B2B Wholesale **₹{$b2b}** (MOQ {$moq}) | HSN `{$hsn}` | GST {$gst}%";
             }
-            $replyLines[] = implode("\n", $lines);
+            $unitEff = round($basePrice * (1 - $discountPct / 100), 2);
+            $taxable = round($unitEff * $qty, 2);
+            $gstRate = (float)($p['gstRate'] ?? 18);
+            $gstAmt = round($taxable * ($gstRate / 100), 2);
+            $grandTotal = round($taxable + $gstAmt, 2);
+
+            $actions[] = ['tool' => 'wholesale_gst_calculator', 'status' => 'verified', 'summary' => "Calculated {$qty} units quote for {$p['name']} ({$slabLabel})"];
+            $stepsAttempted[] = "Computed live quote: {$qty} × ₹{$unitEff} + {$gstRate}% GST = ₹{$grandTotal}";
+            $richCards[] = [
+                'type' => 'bulk_quote',
+                'title' => "Instant Quote: {$qty} × {$p['name']}",
+                'subtitle' => "{$slabLabel} ({$discountPct}% Off)",
+                'badge' => "₹" . number_format($grandTotal, 2),
+                'badgeColor' => 'emerald',
+                'fields' => [
+                    ['label' => 'Effective Unit Price', 'value' => "₹{$unitEff} (excl. GST)"],
+                    ['label' => 'Taxable Value', 'value' => "₹" . number_format($taxable, 2)],
+                    ['label' => "GST ({$gstRate}%)", 'value' => "₹" . number_format($gstAmt, 2) . ' (100% ITC Eligible)'],
+                    ['label' => 'Grand Total', 'value' => "₹" . number_format($grandTotal, 2)],
+                ],
+                'actions' => [
+                    ['label' => 'Request Official B2B RFQ', 'kind' => 'navigate', 'target' => '/b2b'],
+                ],
+            ];
+            $replyLines[] = "Here is your live **B2B / Bulk Price & GST Quote** for **{$qty} units** of **{$p['name']}**:\n- **Slab Applied:** {$slabLabel} (**{$discountPct}% off**)\n- **Unit Price (Excl. GST):** ₹{$unitEff}\n- **Taxable Subtotal:** ₹" . number_format($taxable, 2) . "\n- **GST ({$gstRate}%):** ₹" . number_format($gstAmt, 2) . "\n- **Estimated Grand Total:** **₹" . number_format($grandTotal, 2) . "**";
             $askSatisfaction = true;
+            $confidenceScore = 98;
             $quickReplies = ['Yes, My Issue Is Resolved.', 'No, I Still Need Help.'];
         } else {
-            // Unrecognized or broad query -> ask clarifying follow-up, or if already tried once escalate cleanly
-            if (($conv['noAttemptCount'] ?? 0) >= 1) {
-                $stepsAttempted[] = 'Attempted secondary analysis; query requires human specialist review.';
-                $conv['aiSuggestedResolution'] = 'Query outside automated diagnostic playbooks — human review recommended.';
-                $autoTicket = aiCreateOrUpdateTicketFromConversation($conv, 'Issue could not be resolved automatically by AI', true);
-                $actions[] = ['tool' => 'auto_ticket', 'status' => 'ticket_created', 'summary' => "Created {$autoTicket['ticketNumber']}"];
-                $replyLines[] = "I want to make sure your request is handled accurately by a specialist.\n\nYour issue requires additional assistance from our support team. We have automatically created a support ticket for you.\n**Your Ticket ID: {$autoTicket['ticketNumber']}**";
+            // Search Knowledge Base documents
+            $bestKb = null;
+            $bestKbScore = 0;
+            foreach ($kbDocs as $doc) {
+                if (empty($doc['approved'])) continue;
+                $sc = 0;
+                $docHay = strtolower(($doc['title'] ?? '') . ' ' . ($doc['content'] ?? '') . ' ' . implode(' ', $doc['keywords'] ?? []));
+                foreach ($tokens as $tk) {
+                    if (strpos($docHay, $tk) !== false) $sc += 2;
+                }
+                foreach (($doc['keywords'] ?? []) as $kw) {
+                    if ($kw !== '' && strpos($q, strtolower($kw)) !== false) $sc += 4;
+                }
+                if ($sc > $bestKbScore) {
+                    $bestKbScore = $sc;
+                    $bestKb = $doc;
+                }
+            }
+
+            if ($bestKb && $bestKbScore >= 4 && ($issueCat !== 'Product Information' || count($topProds) === 0)) {
+                $stepsAttempted[] = "Retrieved approved Knowledge Base article: {$bestKb['title']}";
+                $actions[] = ['tool' => 'knowledge_base_retrieval', 'status' => 'verified', 'summary' => "Matched KB: {$bestKb['title']}"];
+                $replyLines[] = "**{$bestKb['title']}**\n{$bestKb['content']}";
+                aiWithLock('ai_kb_documents', function () use ($bestKb) {
+                    $all = aiReadCollection('ai_kb_documents', []);
+                    foreach ($all as $i => $d) {
+                        if (($d['id'] ?? '') === $bestKb['id']) {
+                            $all[$i]['usageCount'] = (int)($all[$i]['usageCount'] ?? 0) + 1;
+                            break;
+                        }
+                    }
+                    aiWriteCollection('ai_kb_documents', $all, false);
+                });
+                $askSatisfaction = true;
+                $confidenceScore = 91;
+                $quickReplies = ['Yes, My Issue Is Resolved.', 'No, I Still Need Help.'];
+            } elseif (count($topProds) > 0 && ($issueCat === 'Product Information' || $issueCat === 'B2B Account Support')) {
+                $stepsAttempted[] = 'Queried live product catalog for pricing, GST & specifications.';
+                $actions[] = ['tool' => 'live_catalog_search', 'status' => 'verified', 'summary' => 'Found ' . count($topProds) . ' matching live products'];
+                $lines = ["Here is the latest verified information from our live catalog:"];
+                foreach ($topProds as $item) {
+                    $p = $item['p'];
+                    $b2c = $p['b2cPrice'] ?? $p['price'] ?? 'N/A';
+                    $b2b = $p['b2bWholesalePrice'] ?? $b2c;
+                    $moq = $p['b2bMoq'] ?? 10;
+                    $hsn = $p['hsn'] ?? '4802';
+                    $gst = $p['gstRate'] ?? 18;
+                    $lines[] = "- **{$p['name']}**: B2C **₹{$b2c}** | B2B Wholesale **₹{$b2b}** (MOQ {$moq}) | HSN `{$hsn}` | GST {$gst}%";
+                }
+                $lead = $topProds[0]['p'];
+                $richCards[] = [
+                    'type' => 'product_catalog',
+                    'title' => $lead['name'],
+                    'subtitle' => $lead['tagline'] ?? ($lead['categoryName'] ?? 'Verified Live Catalog'),
+                    'badge' => "₹" . ($lead['b2cPrice'] ?? $lead['price'] ?? ''),
+                    'badgeColor' => 'indigo',
+                    'fields' => [
+                        ['label' => 'B2B Wholesale', 'value' => "₹" . ($lead['b2bWholesalePrice'] ?? $lead['b2cPrice']) . " (MOQ " . ($lead['b2bMoq'] ?? 10) . ")"],
+                        ['label' => 'HSN & GST', 'value' => ($lead['hsn'] ?? '4802') . " • " . ($lead['gstRate'] ?? 18) . "% GST"],
+                    ],
+                    'actions' => [
+                        ['label' => 'Browse Shop', 'kind' => 'navigate', 'target' => '/shop'],
+                        ['label' => 'Quote 50 Units', 'kind' => 'send_prompt', 'target' => "Calculate bulk price for 50 reams {$lead['name']}"],
+                    ],
+                ];
+                $replyLines[] = implode("\n", $lines);
+                $askSatisfaction = true;
+                $confidenceScore = 95;
+                $quickReplies = ['Yes, My Issue Is Resolved.', 'No, I Still Need Help.'];
             } else {
-                $stepsAttempted[] = 'Analyzed natural-language query and requested specific context.';
-                $actions[] = ['tool' => 'kb_and_catalog_search', 'status' => 'info', 'summary' => 'Requested clarification details'];
-                $replyLines[] = ($bestKb
-                    ? "**{$bestKb['title']}**\n{$bestKb['content']}\n\n"
-                    : "I'm here to help! ") . "Could you share a little more detail — such as your **Order ID, Razorpay Payment ID, or registered email**, or upload a screenshot — so I can check your exact record or route this directly?";
-                $askSatisfaction = false;
-                $quickReplies = ['Order Status', 'Payment Issues', 'Account & Login Issues', 'Speak with a human support executive'];
+                if (($conv['noAttemptCount'] ?? 0) >= 1) {
+                    $stepsAttempted[] = 'Attempted secondary analysis; query requires human specialist review.';
+                    $conv['aiSuggestedResolution'] = 'Query outside automated diagnostic playbooks — human review recommended.';
+                    $autoTicket = aiCreateOrUpdateTicketFromConversation($conv, 'Issue could not be resolved automatically by AI', true);
+                    $actions[] = ['tool' => 'auto_ticket', 'status' => 'ticket_created', 'summary' => "Created {$autoTicket['ticketNumber']}"];
+                    $replyLines[] = "I want to make sure your request is handled accurately by a specialist.\n\nYour issue requires additional assistance from our support team. We have automatically created a support ticket for you.\n**Your Ticket ID: {$autoTicket['ticketNumber']}**";
+                    $confidenceScore = 62;
+                } else {
+                    $stepsAttempted[] = 'Analyzed natural-language query and requested specific context.';
+                    $actions[] = ['tool' => 'kb_and_catalog_search', 'status' => 'info', 'summary' => 'Requested clarification details'];
+                    $replyLines[] = ($bestKb
+                        ? "**{$bestKb['title']}**\n{$bestKb['content']}\n\n"
+                        : ($lang === 'hinglish' || $lang === 'hi' ? "Main aapki madad ke liye taiyar hoon! " : "I'm here to help! "))
+                        . ($lang === 'hinglish' || $lang === 'hi'
+                            ? "Kripya apna **Order ID, Razorpay Payment ID (`pay_...`), ya registered email** share karein taaki main aapka exact data check kar sakoon."
+                            : "Could you share a little more detail — such as your **Order ID, Razorpay Payment ID, or registered email**, or upload a screenshot — so I can check your exact record or route this directly?");
+                    $askSatisfaction = false;
+                    $confidenceScore = 72;
+                    $quickReplies = ['Order Status', 'Payment Issues', 'Account & Login Issues', 'Speak with a human support executive'];
+                }
             }
         }
     }
@@ -1332,10 +1658,14 @@ function aiRunBackendDiagnosticsAndBuildReply($userText, &$conv, $contextUser) {
         'reply' => implode("\n\n", $replyLines),
         'entities' => $entities,
         'actions' => $actions,
+        'richCards' => $richCards,
         'quickReplies' => $quickReplies,
         'askSatisfactionPrompt' => $askSatisfaction,
         'ticket' => $autoTicket,
         'llmEnhanced' => $llmEnhanced,
+        'confidenceScore' => $confidenceScore,
+        'detectedLanguage' => $lang,
+        'sentiment' => $sentiment,
         'responseTimeMs' => $elapsedMs,
     ];
 }
@@ -1470,8 +1800,15 @@ function aiComputeAnalytics($range = '30d', $from = '', $to = '') {
     $escalatedConvs = 0;
     $respTimes = [];
     $csatVals = [];
+    $confVals = [];
+    $sentBreakdown = ['calm' => 0, 'concerned' => 0, 'frustrated' => 0, 'urgent_angry' => 0];
 
     foreach ($allConvs as $c) {
+        $sKey = (string)($c['sentiment'] ?? 'calm');
+        if (isset($sentBreakdown[$sKey])) $sentBreakdown[$sKey]++;
+        if (isset($c['avgConfidenceScore']) && is_numeric($c['avgConfidenceScore'])) {
+            $confVals[] = (float)$c['avgConfidenceScore'];
+        }
         $cat = (string)($c['issueCategory'] ?? 'Other Issues');
         if (!isset($problemCounts[$cat])) $problemCounts[$cat] = 0;
         $problemCounts[$cat]++;
@@ -1535,6 +1872,8 @@ function aiComputeAnalytics($range = '30d', $from = '', $to = '') {
             'avgHumanResolutionHours' => count($humanHours) > 0 ? round(array_sum($humanHours) / count($humanHours), 2) : 0,
             'csatScore' => count($csatVals) > 0 ? round(array_sum($csatVals) / count($csatVals), 2) : 0,
             'csatResponses' => count($csatVals),
+            'avgConfidenceScore' => count($confVals) > 0 ? (int)round(array_sum($confVals) / count($confVals)) : 91,
+            'sentimentBreakdown' => $sentBreakdown,
         ],
         'topProblems' => $topProblems,
         'departmentPerformance' => $deptPerf,

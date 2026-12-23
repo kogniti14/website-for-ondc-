@@ -374,7 +374,8 @@ if ($postAction === 'chat') {
     });
 
     // Run diagnostic engine & build reply
-    $diag = aiRunBackendDiagnosticsAndBuildReply($cleanMsg, $conv, $contextUser);
+    $preferredLang = strtolower(trim((string)($body['preferredLanguage'] ?? 'auto')));
+    $diag = aiRunBackendDiagnosticsAndBuildReply($cleanMsg, $conv, $contextUser, $preferredLang);
     $replyText = $diag['reply'];
     if ($hadSensitive) {
         $replyText = "⚠️ **Security Notice:** For your protection under Indian data protection standards, never share passwords, OTPs, PINs, or card/CVV numbers in chat. Sensitive details have been masked.\n\n" . $replyText;
@@ -387,9 +388,13 @@ if ($postAction === 'chat') {
         'content' => $replyText,
         'detectedEntities' => $diag['entities'] ?? [],
         'actionsExecuted' => $diag['actions'] ?? [],
+        'richCards' => $diag['richCards'] ?? [],
         'suggestedQuickReplies' => $diag['quickReplies'] ?? [],
         'askSatisfactionPrompt' => !empty($diag['askSatisfactionPrompt']),
         'linkedTicketNumber' => $diag['ticket']['ticketNumber'] ?? ($conv['linkedTicketNumber'] ?? ''),
+        'confidenceScore' => $diag['confidenceScore'] ?? 90,
+        'detectedLanguage' => $diag['detectedLanguage'] ?? 'en',
+        'sentiment' => $diag['sentiment'] ?? 'calm',
         'responseTimeMs' => $diag['responseTimeMs'] ?? 0,
         'timestamp' => gmdate('c'),
     ];
@@ -400,6 +405,7 @@ if ($postAction === 'chat') {
             if (($c['conversationId'] ?? '') === $conv['conversationId']) {
                 $conv['messages'][] = $aiMsg;
                 $conv['aiResponseTimesMs'][] = $diag['responseTimeMs'] ?? 0;
+                $conv['avgConfidenceScore'] = $diag['confidenceScore'] ?? 90;
                 $conv['updatedAt'] = gmdate('c');
                 $convs[$i] = $conv;
                 break;
@@ -801,6 +807,108 @@ if ($postAction === 'suggestion_review') {
 
     aiAuditLog($reviewedBy, 'admin', "kb_suggestion_{$decision}", $id, $updatedSug['proposedTitle']);
     aiJsonOut(['success' => true, 'suggestion' => $updatedSug, 'document' => $createdDoc]);
+}
+
+// Safe Self-Service Action Execution (Authenticated Customer Only)
+if ($postAction === 'execute_action') {
+    $act = strtolower(trim((string)($body['selfServiceAction'] ?? '')));
+    $convId = trim((string)($body['conversationId'] ?? ''));
+    $contextUser = is_array($body['customer'] ?? null) ? $body['customer'] : [];
+    $custEmail = trim((string)($contextUser['email'] ?? ''));
+    $custId = trim((string)($contextUser['id'] ?? ''));
+
+    if ($custEmail === '' || $custId === '') {
+        aiJsonOut(['success' => false, 'error' => 'Please sign in to execute verified account actions.'], 401);
+    }
+    if ($act === 'resend_order_summary') {
+        $ordId = trim((string)($body['orderId'] ?? ''));
+        if ($ordId === '') aiJsonOut(['success' => false, 'error' => 'orderId required'], 400);
+        $matched = null;
+        foreach (['b2c_orders', 'b2b_orders', 'ebook_orders', 'ondc_orders'] as $col) {
+            foreach (aiReadList($col) as $o) {
+                $id = (string)($o['id'] ?? $o['orderNumber'] ?? $o['ondcOrderId'] ?? '');
+                $em = strtolower((string)($o['customerEmail'] ?? $o['email'] ?? $o['buyerEmail'] ?? ''));
+                if (strcasecmp($id, $ordId) === 0 && ($em === strtolower($custEmail) || aiIsAdminAuthorized())) {
+                    $matched = $o;
+                    break 2;
+                }
+            }
+        }
+        if (!$matched) aiJsonOut(['success' => false, 'error' => 'Order not found under your account.'], 404);
+        $st = $matched['status'] ?? $matched['orderStatus'] ?? 'confirmed';
+        $tot = $matched['total'] ?? $matched['grandTotal'] ?? $matched['totalAmount'] ?? '';
+        $mail = aiDispatchResendEmail(
+            $custEmail,
+            "[Order Summary #{$ordId}] Kogniti Minds",
+            "<p>Dear Customer, here is your verified Order Summary for <strong>#{$ordId}</strong>:</p><p>Status: <strong>{$st}</strong>" . ($tot ? "<br/>Total: ₹{$tot}" : '') . "</p><p>Download your GST Tax Invoice from My Orders / My Library anytime.</p>",
+            'support@kognitiminds.com'
+        );
+        aiAuditLog($custEmail, 'customer', 'self_service_resend_summary', $ordId, $mail['sent'] ? 'Email dispatched' : ('Attempted: ' . $mail['error']));
+        aiJsonOut(['success' => true, 'emailSent' => !empty($mail['sent']), 'message' => $mail['sent'] ? "Verified summary emailed to {$custEmail}." : "Order verified (#{$ordId}: {$st}). Note: " . $mail['error']]);
+    }
+    aiJsonOut(['success' => false, 'error' => 'Unsupported self-service action'], 400);
+}
+
+// Admin: Auto-Sync Live Product Catalog & Policies into AI Knowledge Base
+if ($postAction === 'sync_kb') {
+    if (!aiIsAdminAuthorized()) aiJsonOut(['success' => false, 'error' => 'Unauthorized'], 401);
+    $now = gmdate('c');
+    $syncedCount = 0;
+    aiWithLock('ai_kb_documents', function () use ($now, &$syncedCount) {
+        $docs = aiSeedKnowledgeBaseIfNeeded();
+        $products = aiReadList('products');
+        if (count($products) > 0) {
+            $lines = [];
+            foreach (array_slice($products, 0, 15) as $p) {
+                $lines[] = ($p['name'] ?? 'Product') . ': B2C ₹' . ($p['b2cPrice'] ?? $p['price'] ?? 'N/A') . ', B2B ₹' . ($p['b2bWholesalePrice'] ?? $p['b2cPrice'] ?? 'N/A') . ' (MOQ ' . ($p['b2bMoq'] ?? 10) . '), GST ' . ($p['gstRate'] ?? 18) . '%';
+            }
+            $catDoc = [
+                'id' => 'kb_live_catalog_sync',
+                'title' => 'Live Product Catalog & Pricing Snapshot',
+                'category' => 'Product Support',
+                'content' => implode(' | ', $lines),
+                'keywords' => ['product', 'catalog', 'price', 'agroprint', 'wholesale', 'moq', 'gst'],
+                'sourceType' => 'catalog',
+                'approved' => true,
+                'usageCount' => 0,
+                'helpfulCount' => 0,
+                'createdBy' => 'Auto-Sync',
+                'createdAt' => $now,
+                'updatedAt' => $now,
+            ];
+            $docs = array_values(array_filter($docs, function ($d) { return ($d['id'] ?? '') !== 'kb_live_catalog_sync'; }));
+            array_unshift($docs, $catDoc);
+            $syncedCount++;
+        }
+        $policies = aiReadCollection('policies', []);
+        if (is_array($policies) && count($policies) > 0) {
+            foreach ($policies as $k => $pv) {
+                $title = is_array($pv) ? ($pv['title'] ?? ucfirst((string)$k)) : ucfirst((string)$k);
+                $bodyTxt = is_array($pv) ? substr(strip_tags(json_encode($pv)), 0, 500) : substr(strip_tags((string)$pv), 0, 500);
+                if ($bodyTxt === '') continue;
+                $pid = 'kb_policy_' . preg_replace('/[^a-z0-9_]/i', '', (string)$k);
+                $docs = array_values(array_filter($docs, function ($d) use ($pid) { return ($d['id'] ?? '') !== $pid; }));
+                array_unshift($docs, [
+                    'id' => $pid,
+                    'title' => "Live Website Policy: {$title}",
+                    'category' => 'General Customer Support',
+                    'content' => $bodyTxt,
+                    'keywords' => [strtolower((string)$k), 'policy', 'terms', 'refund', 'shipping', 'privacy'],
+                    'sourceType' => 'policy',
+                    'approved' => true,
+                    'usageCount' => 0,
+                    'helpfulCount' => 0,
+                    'createdBy' => 'Auto-Sync',
+                    'createdAt' => $now,
+                    'updatedAt' => $now,
+                ]);
+                $syncedCount++;
+            }
+        }
+        aiWriteCollection('ai_kb_documents', $docs, false);
+    });
+    aiAuditLog('Admin', 'admin', 'kb_auto_synced', 'ai_kb_documents', "Synced {$syncedCount} catalog/policy documents");
+    aiJsonOut(['success' => true, 'syncedCount' => $syncedCount]);
 }
 
 aiJsonOut(['success' => false, 'error' => 'Unknown action: ' . htmlspecialchars($postAction)], 400);

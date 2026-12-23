@@ -1227,6 +1227,8 @@ export interface SupportTicket {
   satisfactionFeedback?: string;
   satisfactionStatus?: 'satisfied' | 'dissatisfied' | null;
   reopenedCount?: number;
+  sentiment?: AiSentiment;
+  slaDueAt?: string;
   emailNotificationStatus?: {
     customerSent: boolean;
     supportDeskSent: boolean;
@@ -1238,6 +1240,24 @@ export interface SupportTicket {
   updatedAt: string;
   firstResponseAt?: string;
   resolvedAt?: string;
+}
+
+export type AiSentiment = 'calm' | 'concerned' | 'frustrated' | 'urgent_angry';
+export type AiLanguage = 'auto' | 'en' | 'hi' | 'hinglish';
+
+export interface AiRichCard {
+  type: 'order_status' | 'product_catalog' | 'bulk_quote' | 'ticket_sla' | 'erp_status' | 'ebook_library' | 'self_service';
+  title: string;
+  subtitle?: string;
+  badge?: string;
+  badgeColor?: 'emerald' | 'amber' | 'rose' | 'indigo' | 'slate';
+  fields?: Array<{ label: string; value: string }>;
+  actions?: Array<{
+    label: string;
+    kind: 'navigate' | 'execute_action' | 'send_prompt' | 'track_ticket';
+    target?: string;
+    payload?: Record<string, any>;
+  }>;
 }
 
 export interface AiDiagnosticAction {
@@ -1258,11 +1278,17 @@ export interface AiMessage {
     transactionId?: string;
     ticketNumber?: string;
     email?: string;
+    gstin?: string;
+    quantity?: number;
   };
   actionsExecuted?: AiDiagnosticAction[];
+  richCards?: AiRichCard[];
   suggestedQuickReplies?: string[];
   askSatisfactionPrompt?: boolean;
   linkedTicketNumber?: string;
+  confidenceScore?: number;
+  detectedLanguage?: AiLanguage;
+  sentiment?: AiSentiment;
   responseTimeMs?: number;
   timestamp: string;
 }
@@ -1303,6 +1329,9 @@ export interface AiConversation {
   assignedExecutiveName?: string;
   humanAgentRequired?: boolean;
   humanAgentsAvailable?: boolean;
+  sentiment?: AiSentiment;
+  detectedLanguage?: AiLanguage;
+  avgConfidenceScore?: number;
   messages: AiMessage[];
   aiResponseTimesMs?: number[];
   createdAt: string;
@@ -1410,6 +1439,8 @@ export interface AiAnalyticsSummary {
     avgHumanResolutionHours: number;
     csatScore: number;
     csatResponses: number;
+    avgConfidenceScore?: number;
+    sentimentBreakdown?: Record<AiSentiment, number>;
   };
   topProblems: Array<{ category: string; count: number }>;
   departmentPerformance: Array<{

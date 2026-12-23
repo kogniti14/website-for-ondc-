@@ -17,10 +17,20 @@ import {
   Headphones,
   Loader2,
   Image as ImageIcon,
+  Mic,
+  MicOff,
+  Volume2,
+  VolumeX,
+  ChevronDown,
+  ChevronUp,
+  Cpu,
+  Globe,
 } from 'lucide-react';
 import {
   AiConversation,
+  AiLanguage,
   AiMessage,
+  AiRichCard,
   AiSupportSettings,
   SupportTicketAttachment,
 } from '../../types';
@@ -48,6 +58,14 @@ const QUICK_ACTIONS = [
 
 const DEFAULT_WELCOME =
   'Hello! Welcome to KOGNITI MINDS. I am your AI Support Assistant. How can I help you today?';
+
+const CARD_BADGE_COLORS: Record<string, { bg: string; color: string }> = {
+  emerald: { bg: '#DCFCE7', color: '#15803D' },
+  amber: { bg: '#FEF3C7', color: '#B45309' },
+  rose: { bg: '#FEE2E2', color: '#B91C1C' },
+  indigo: { bg: '#E0F2FE', color: '#0369A1' },
+  slate: { bg: '#F1F5F9', color: '#475569' },
+};
 
 const formatMessageText = (text: string): React.ReactNode => {
   const lines = String(text || '').split('\n');
@@ -96,10 +114,18 @@ export const KognitiAiSupportWidget: React.FC<KognitiAiSupportWidgetProps> = ({
   const [showHistory, setShowHistory] = useState(false);
 
   const [inputText, setInputText] = useState('');
+  const [preferredLanguage, setPreferredLanguage] = useState<AiLanguage>('auto');
   const [pendingAttachments, setPendingAttachments] = useState<SupportTicketAttachment[]>([]);
   const [uploading, setUploading] = useState(false);
   const [sending, setSending] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
+  const [actionToast, setActionToast] = useState('');
+
+  // Voice & Diagnostic Trace controls
+  const [listening, setListening] = useState(false);
+  const [voiceSpeakEnabled, setVoiceSpeakEnabled] = useState(false);
+  const [expandedTraces, setExpandedTraces] = useState<Record<string, boolean>>({});
+  const recognitionRef = useRef<any>(null);
 
   // Satisfaction & Follow-up states
   const [awaitingFollowupText, setAwaitingFollowupText] = useState(false);
@@ -134,7 +160,6 @@ export const KognitiAiSupportWidget: React.FC<KognitiAiSupportWidgetProps> = ({
     }
   }, [b2cUser?.id, b2bBusiness?.id]);
 
-  // Listen for custom open events from SupportPage or Help links
   useEffect(() => {
     const handler = (ev: Event) => {
       const detail = (ev as CustomEvent)?.detail || {};
@@ -147,7 +172,6 @@ export const KognitiAiSupportWidget: React.FC<KognitiAiSupportWidgetProps> = ({
     return () => window.removeEventListener('km:open-ai-support', handler);
   });
 
-  // Live poll active escalated/human_active conversations so executive replies appear in real time
   useEffect(() => {
     if (!isOpen || !conversation?.conversationId) return;
     if (!['escalated', 'human_active', 'assigned'].includes(conversation.resolutionState)) return;
@@ -167,6 +191,48 @@ export const KognitiAiSupportWidget: React.FC<KognitiAiSupportWidgetProps> = ({
     }
   }, [isOpen, conversation?.messages.length, sending, showRatingForm]);
 
+  const speakText = (txt: string, lang: AiLanguage = 'en') => {
+    if (!voiceSpeakEnabled || typeof window === 'undefined' || !('speechSynthesis' in window)) return;
+    try {
+      window.speechSynthesis.cancel();
+      const plain = txt.replace(/\*\*|`/g, '').slice(0, 420);
+      const utter = new SpeechSynthesisUtterance(plain);
+      utter.lang = lang === 'hi' ? 'hi-IN' : 'en-IN';
+      window.speechSynthesis.speak(utter);
+    } catch {}
+  };
+
+  const toggleVoiceInput = () => {
+    if (typeof window === 'undefined') return;
+    const SpeechRec = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
+    if (!SpeechRec) {
+      setErrorMsg('Voice input is not supported in this browser. Please type your query.');
+      return;
+    }
+    if (listening && recognitionRef.current) {
+      recognitionRef.current.stop();
+      setListening(false);
+      return;
+    }
+    setErrorMsg('');
+    const rec = new SpeechRec();
+    rec.lang = preferredLanguage === 'hi' ? 'hi-IN' : 'en-IN';
+    rec.interimResults = false;
+    rec.maxAlternatives = 1;
+    rec.onresult = (ev: any) => {
+      const transcript = ev.results?.[0]?.[0]?.transcript || '';
+      if (transcript) {
+        setInputText((prev) => (prev ? `${prev} ${transcript}` : transcript));
+      }
+      setListening(false);
+    };
+    rec.onerror = () => setListening(false);
+    rec.onend = () => setListening(false);
+    recognitionRef.current = rec;
+    setListening(true);
+    rec.start();
+  };
+
   const handleLoadHistory = async () => {
     const list = await aiSupportService.listMyConversations(customerCtx);
     setPastConversations(list);
@@ -181,6 +247,7 @@ export const KognitiAiSupportWidget: React.FC<KognitiAiSupportWidgetProps> = ({
     setRatingSubmitted(false);
     setShowHistory(false);
     setErrorMsg('');
+    setActionToast('');
   };
 
   const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -207,6 +274,7 @@ export const KognitiAiSupportWidget: React.FC<KognitiAiSupportWidgetProps> = ({
     }
 
     setErrorMsg('');
+    setActionToast('');
     setSending(true);
     if (!overrideText) setInputText('');
     const attachCopy = [...pendingAttachments];
@@ -234,13 +302,45 @@ export const KognitiAiSupportWidget: React.FC<KognitiAiSupportWidgetProps> = ({
       attachments: attachCopy,
       customer: customerCtx,
       conversationId: conversation?.conversationId || '',
+      preferredLanguage,
     });
     setSending(false);
     if (res.success && res.conversation) {
       setConversation(res.conversation);
       if (res.humanOnline !== undefined) setHumanOnline(res.humanOnline);
+      if (res.reply?.content) {
+        speakText(res.reply.content, res.reply.detectedLanguage || 'en');
+      }
     } else {
       setErrorMsg(res.error || 'Could not send message. Please try again.');
+    }
+  };
+
+  const handleCardAction = async (act: NonNullable<AiRichCard['actions']>[number]) => {
+    if (act.kind === 'track_ticket' && act.target && onTrackTicket) {
+      setIsOpen(false);
+      onTrackTicket(act.target);
+      return;
+    }
+    if (act.kind === 'navigate' && act.target) {
+      setIsOpen(false);
+      window.history.pushState(null, '', act.target);
+      window.dispatchEvent(new PopStateEvent('popstate'));
+      return;
+    }
+    if (act.kind === 'send_prompt' && act.target) {
+      handleSendMessage(act.target);
+      return;
+    }
+    if (act.kind === 'execute_action' && act.target) {
+      setActionToast('Executing verified account action...');
+      const res = await aiSupportService.executeSelfServiceAction({
+        selfServiceAction: act.target,
+        conversationId: conversation?.conversationId,
+        customer: customerCtx,
+        orderId: act.payload?.orderId,
+      });
+      setActionToast(res.success ? (res.message || 'Done!') : (res.error || 'Action failed.'));
     }
   };
 
@@ -311,7 +411,6 @@ export const KognitiAiSupportWidget: React.FC<KognitiAiSupportWidgetProps> = ({
 
   return (
     <>
-      {/* Bottom-Right Floating Launcher */}
       {!isOpen && (
         <button
           type="button"
@@ -364,7 +463,6 @@ export const KognitiAiSupportWidget: React.FC<KognitiAiSupportWidgetProps> = ({
         </button>
       )}
 
-      {/* Responsive Chat Drawer */}
       {isOpen && (
         <div
           role="dialog"
@@ -373,8 +471,8 @@ export const KognitiAiSupportWidget: React.FC<KognitiAiSupportWidgetProps> = ({
             position: 'fixed',
             bottom: '16px',
             right: '16px',
-            width: 'min(420px, calc(100vw - 24px))',
-            height: 'min(650px, calc(100vh - 32px))',
+            width: 'min(440px, calc(100vw - 24px))',
+            height: 'min(680px, calc(100vh - 30px))',
             zIndex: 10010,
             backgroundColor: '#FFFFFF',
             borderRadius: '18px',
@@ -389,18 +487,18 @@ export const KognitiAiSupportWidget: React.FC<KognitiAiSupportWidgetProps> = ({
             style={{
               background: 'linear-gradient(135deg, #5B2C48 0%, #331729 100%)',
               color: '#FFFFFF',
-              padding: '0.85rem 1rem',
+              padding: '0.8rem 0.95rem',
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'space-between',
               gap: '0.5rem',
             }}
           >
-            <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem', minWidth: 0 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', minWidth: 0 }}>
               <div
                 style={{
-                  width: '38px',
-                  height: '38px',
+                  width: '36px',
+                  height: '36px',
                   borderRadius: '12px',
                   background: 'rgba(255,255,255,0.16)',
                   display: 'flex',
@@ -409,13 +507,16 @@ export const KognitiAiSupportWidget: React.FC<KognitiAiSupportWidgetProps> = ({
                   flexShrink: 0,
                 }}
               >
-                <Sparkles size={19} color="#FDE68A" />
+                <Sparkles size={18} color="#FDE68A" />
               </div>
               <div style={{ minWidth: 0 }}>
-                <div style={{ fontWeight: 800, fontSize: '0.94rem', display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
+                <div style={{ fontWeight: 800, fontSize: '0.92rem', display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
                   <span>{config?.assistantName || 'KOGNITI AI Support'}</span>
+                  <span style={{ fontSize: '0.6rem', background: 'rgba(52, 211, 153, 0.22)', color: '#A7F3D0', padding: '0.1rem 0.38rem', borderRadius: '999px' }}>
+                    AGENTIC AI
+                  </span>
                 </div>
-                <div style={{ fontSize: '0.7rem', color: '#E2E8F0', display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
+                <div style={{ fontSize: '0.68rem', color: '#E2E8F0', display: 'flex', alignItems: 'center', gap: '0.32rem' }}>
                   <span
                     style={{
                       width: '7px',
@@ -428,14 +529,39 @@ export const KognitiAiSupportWidget: React.FC<KognitiAiSupportWidgetProps> = ({
                     {isDisabledByAdmin
                       ? 'AI Temporarily Paused'
                       : humanOnline
-                      ? 'AI Online • Human Desk Available'
-                      : 'AI Online 24×7 • Offline Ticket Queue Active'}
+                      ? 'EN • हिंदी • Hinglish | Live DB Connected'
+                      : 'AI 24×7 • Offline Ticket Queue Active'}
                   </span>
                 </div>
               </div>
             </div>
 
-            <div style={{ display: 'flex', alignItems: 'center', gap: '0.3rem' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.28rem' }}>
+              <button
+                type="button"
+                title={voiceSpeakEnabled ? 'Mute Voice Playback' : 'Read Replies Aloud'}
+                onClick={() => {
+                  const next = !voiceSpeakEnabled;
+                  setVoiceSpeakEnabled(next);
+                  if (!next && typeof window !== 'undefined' && 'speechSynthesis' in window) {
+                    window.speechSynthesis.cancel();
+                  }
+                }}
+                style={{
+                  background: voiceSpeakEnabled ? 'rgba(52,211,153,0.28)' : 'rgba(255,255,255,0.12)',
+                  border: 'none',
+                  color: '#fff',
+                  width: '28px',
+                  height: '28px',
+                  borderRadius: '8px',
+                  cursor: 'pointer',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                }}
+              >
+                {voiceSpeakEnabled ? <Volume2 size={14} /> : <VolumeX size={14} />}
+              </button>
               <button
                 type="button"
                 title="Conversation History"
@@ -444,8 +570,8 @@ export const KognitiAiSupportWidget: React.FC<KognitiAiSupportWidgetProps> = ({
                   background: 'rgba(255,255,255,0.12)',
                   border: 'none',
                   color: '#fff',
-                  width: '30px',
-                  height: '30px',
+                  width: '28px',
+                  height: '28px',
                   borderRadius: '8px',
                   cursor: 'pointer',
                   display: 'flex',
@@ -453,7 +579,7 @@ export const KognitiAiSupportWidget: React.FC<KognitiAiSupportWidgetProps> = ({
                   justifyContent: 'center',
                 }}
               >
-                <History size={15} />
+                <History size={14} />
               </button>
               <button
                 type="button"
@@ -463,8 +589,8 @@ export const KognitiAiSupportWidget: React.FC<KognitiAiSupportWidgetProps> = ({
                   background: 'rgba(255,255,255,0.12)',
                   border: 'none',
                   color: '#fff',
-                  width: '30px',
-                  height: '30px',
+                  width: '28px',
+                  height: '28px',
                   borderRadius: '8px',
                   cursor: 'pointer',
                   display: 'flex',
@@ -472,7 +598,7 @@ export const KognitiAiSupportWidget: React.FC<KognitiAiSupportWidgetProps> = ({
                   justifyContent: 'center',
                 }}
               >
-                <Plus size={15} />
+                <Plus size={14} />
               </button>
               <button
                 type="button"
@@ -482,8 +608,8 @@ export const KognitiAiSupportWidget: React.FC<KognitiAiSupportWidgetProps> = ({
                   background: 'rgba(255,255,255,0.12)',
                   border: 'none',
                   color: '#fff',
-                  width: '30px',
-                  height: '30px',
+                  width: '28px',
+                  height: '28px',
                   borderRadius: '8px',
                   cursor: 'pointer',
                   display: 'flex',
@@ -491,50 +617,58 @@ export const KognitiAiSupportWidget: React.FC<KognitiAiSupportWidgetProps> = ({
                   justifyContent: 'center',
                 }}
               >
-                <X size={16} />
+                <X size={15} />
               </button>
             </div>
           </div>
 
-          {/* Security Strip */}
+          {/* Language Selector + Security Strip */}
           <div
             style={{
               background: '#FDF4F9',
               borderBottom: '1px solid #F3E8EE',
-              padding: '0.38rem 0.85rem',
-              fontSize: '0.68rem',
+              padding: '0.35rem 0.75rem',
+              fontSize: '0.67rem',
               color: '#5B2C48',
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'space-between',
               gap: '0.4rem',
+              flexWrap: 'wrap',
             }}
           >
-            <span style={{ display: 'flex', alignItems: 'center', gap: '0.3rem', fontWeight: 600 }}>
-              <ShieldCheck size={12} /> Never share passwords, OTPs, PINs, or CVV in chat.
+            <span style={{ display: 'flex', alignItems: 'center', gap: '0.28rem', fontWeight: 600 }}>
+              <ShieldCheck size={12} /> Never share OTP/passwords/CVV
             </span>
-            {conversation?.linkedTicketNumber && (
-              <button
-                type="button"
-                onClick={() => {
-                  setIsOpen(false);
-                  if (onTrackTicket) onTrackTicket(conversation.linkedTicketNumber!);
-                }}
-                style={{
-                  background: '#5B2C48',
-                  color: '#fff',
-                  border: 'none',
-                  borderRadius: '999px',
-                  padding: '0.12rem 0.5rem',
-                  fontSize: '0.66rem',
-                  fontWeight: 700,
-                  cursor: 'pointer',
-                  fontFamily: 'monospace',
-                }}
-              >
-                #{conversation.linkedTicketNumber}
-              </button>
-            )}
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.25rem' }}>
+              <Globe size={11} />
+              {(
+                [
+                  ['auto', 'Auto'],
+                  ['en', 'EN'],
+                  ['hinglish', 'Hinglish'],
+                  ['hi', 'हिंदी'],
+                ] as const
+              ).map(([id, label]) => (
+                <button
+                  key={id}
+                  type="button"
+                  onClick={() => setPreferredLanguage(id)}
+                  style={{
+                    border: 'none',
+                    borderRadius: '999px',
+                    padding: '0.1rem 0.42rem',
+                    fontSize: '0.64rem',
+                    fontWeight: 700,
+                    cursor: 'pointer',
+                    background: preferredLanguage === id ? '#5B2C48' : 'rgba(91,44,72,0.1)',
+                    color: preferredLanguage === id ? '#fff' : '#5B2C48',
+                  }}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
           </div>
 
           {/* History Drawer */}
@@ -595,7 +729,7 @@ export const KognitiAiSupportWidget: React.FC<KognitiAiSupportWidgetProps> = ({
             style={{
               flex: 1,
               overflowY: 'auto',
-              padding: '0.9rem',
+              padding: '0.85rem',
               background: '#F8FAFC',
               display: 'flex',
               flexDirection: 'column',
@@ -605,6 +739,7 @@ export const KognitiAiSupportWidget: React.FC<KognitiAiSupportWidgetProps> = ({
             {displayedMessages.map((msg) => {
               const isUser = msg.role === 'user';
               const isHuman = msg.role === 'human_agent';
+              const traceOpen = Boolean(expandedTraces[msg.id]);
               return (
                 <div
                   key={msg.id}
@@ -622,37 +757,101 @@ export const KognitiAiSupportWidget: React.FC<KognitiAiSupportWidgetProps> = ({
                       marginBottom: '0.2rem',
                       display: 'flex',
                       alignItems: 'center',
-                      gap: '0.25rem',
+                      gap: '0.3rem',
                     }}
                   >
                     {isHuman && <Headphones size={11} />}
                     <span>{msg.senderName || (isUser ? 'You' : isHuman ? 'Support Executive' : 'KOGNITI AI')}</span>
+                    {!isUser && typeof msg.confidenceScore === 'number' && (
+                      <span style={{ color: '#059669', fontSize: '0.62rem' }}>• {msg.confidenceScore}% verified</span>
+                    )}
                   </div>
 
                   <div
                     style={{
-                      maxWidth: '88%',
+                      maxWidth: '90%',
                       padding: '0.68rem 0.85rem',
                       borderRadius: isUser ? '14px 14px 4px 14px' : '14px 14px 14px 4px',
-                      background: isUser
-                        ? '#5B2C48'
-                        : isHuman
-                        ? '#EFF6FF'
-                        : '#FFFFFF',
+                      background: isUser ? '#5B2C48' : isHuman ? '#EFF6FF' : '#FFFFFF',
                       color: isUser ? '#FFFFFF' : '#1E293B',
-                      border: isUser
-                        ? 'none'
-                        : isHuman
-                        ? '1px solid #93C5FD'
-                        : '1px solid #E2E8F0',
-                      fontSize: '0.83rem',
+                      border: isUser ? 'none' : isHuman ? '1px solid #93C5FD' : '1px solid #E2E8F0',
+                      fontSize: '0.82rem',
                       lineHeight: 1.5,
                       boxShadow: '0 1px 2px rgba(15, 23, 42, 0.05)',
                     }}
                   >
                     {formatMessageText(msg.content)}
 
-                    {/* Uploaded Attachments */}
+                    {/* Rich Interactive Backend Cards */}
+                    {Array.isArray(msg.richCards) && msg.richCards.length > 0 && (
+                      <div style={{ marginTop: '0.55rem', display: 'flex', flexDirection: 'column', gap: '0.45rem' }}>
+                        {msg.richCards.map((card, cIdx) => {
+                          const bc = CARD_BADGE_COLORS[card.badgeColor || 'indigo'] || CARD_BADGE_COLORS.indigo;
+                          return (
+                            <div
+                              key={cIdx}
+                              style={{
+                                borderRadius: '10px',
+                                border: '1px solid #CBD5E1',
+                                background: '#F8FAFC',
+                                padding: '0.65rem',
+                              }}
+                            >
+                              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '0.4rem', marginBottom: '0.35rem' }}>
+                                <div>
+                                  <div style={{ fontWeight: 800, fontSize: '0.8rem', color: '#0F172A' }}>{card.title}</div>
+                                  {card.subtitle && <div style={{ fontSize: '0.7rem', color: '#64748B' }}>{card.subtitle}</div>}
+                                </div>
+                                {card.badge && (
+                                  <span style={{ fontSize: '0.64rem', fontWeight: 800, padding: '0.14rem 0.48rem', borderRadius: '999px', background: bc.bg, color: bc.color, whiteSpace: 'nowrap' }}>
+                                    {card.badge}
+                                  </span>
+                                )}
+                              </div>
+                              {card.fields && card.fields.length > 0 && (
+                                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.3rem 0.5rem', fontSize: '0.72rem', marginBottom: card.actions?.length ? '0.45rem' : 0 }}>
+                                  {card.fields.map((f, fIdx) => (
+                                    <div key={fIdx}>
+                                      <div style={{ color: '#64748B', fontSize: '0.64rem' }}>{f.label}</div>
+                                      <div style={{ fontWeight: 700, color: '#0F172A' }}>{f.value}</div>
+                                    </div>
+                                  ))}
+                                </div>
+                              )}
+                              {card.actions && card.actions.length > 0 && (
+                                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.35rem' }}>
+                                  {card.actions.map((act, aIdx) => (
+                                    <button
+                                      key={aIdx}
+                                      type="button"
+                                      onClick={() => handleCardAction(act)}
+                                      style={{
+                                        background: '#5B2C48',
+                                        color: '#fff',
+                                        border: 'none',
+                                        borderRadius: '6px',
+                                        padding: '0.26rem 0.55rem',
+                                        fontSize: '0.7rem',
+                                        fontWeight: 700,
+                                        cursor: 'pointer',
+                                        display: 'inline-flex',
+                                        alignItems: 'center',
+                                        gap: '0.25rem',
+                                      }}
+                                    >
+                                      <span>{act.label}</span>
+                                      <ExternalLink size={10} />
+                                    </button>
+                                  ))}
+                                </div>
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+
+                    {/* Attachments */}
                     {Array.isArray(msg.attachments) && msg.attachments.length > 0 && (
                       <div style={{ marginTop: '0.45rem', display: 'flex', flexWrap: 'wrap', gap: '0.35rem' }}>
                         {msg.attachments.map((att) => (
@@ -683,37 +882,52 @@ export const KognitiAiSupportWidget: React.FC<KognitiAiSupportWidgetProps> = ({
                       </div>
                     )}
 
-                    {/* Diagnostic Verification Pills */}
+                    {/* Collapsible Live Backend Diagnostic Trace */}
                     {Array.isArray(msg.actionsExecuted) && msg.actionsExecuted.length > 0 && (
-                      <div style={{ marginTop: '0.5rem', display: 'flex', flexDirection: 'column', gap: '0.25rem' }}>
-                        {msg.actionsExecuted.map((act, idx) => (
-                          <div
-                            key={idx}
-                            style={{
-                              fontSize: '0.7rem',
-                              padding: '0.22rem 0.45rem',
-                              borderRadius: '6px',
-                              background:
-                                act.status === 'verified'
-                                  ? '#ECFDF5'
-                                  : act.status === 'ticket_created'
-                                  ? '#FEF3C7'
-                                  : '#F1F5F9',
-                              color:
-                                act.status === 'verified'
-                                  ? '#065F46'
-                                  : act.status === 'ticket_created'
-                                  ? '#92400E'
-                                  : '#475569',
-                              display: 'flex',
-                              alignItems: 'center',
-                              gap: '0.3rem',
-                            }}
-                          >
-                            <CheckCircle2 size={11} />
-                            <span>{act.summary}</span>
+                      <div style={{ marginTop: '0.45rem' }}>
+                        <button
+                          type="button"
+                          onClick={() => setExpandedTraces((prev) => ({ ...prev, [msg.id]: !prev[msg.id] }))}
+                          style={{
+                            background: '#F1F5F9',
+                            border: 'none',
+                            borderRadius: '6px',
+                            padding: '0.18rem 0.48rem',
+                            fontSize: '0.67rem',
+                            fontWeight: 700,
+                            color: '#475569',
+                            cursor: 'pointer',
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '0.25rem',
+                          }}
+                        >
+                          <Cpu size={11} />
+                          <span>{msg.actionsExecuted.length} live backend tool(s) verified</span>
+                          {traceOpen ? <ChevronUp size={11} /> : <ChevronDown size={11} />}
+                        </button>
+                        {traceOpen && (
+                          <div style={{ marginTop: '0.3rem', display: 'flex', flexDirection: 'column', gap: '0.2rem' }}>
+                            {msg.actionsExecuted.map((act, idx) => (
+                              <div
+                                key={idx}
+                                style={{
+                                  fontSize: '0.69rem',
+                                  padding: '0.2rem 0.45rem',
+                                  borderRadius: '6px',
+                                  background: act.status === 'verified' ? '#ECFDF5' : act.status === 'ticket_created' ? '#FEF3C7' : '#F1F5F9',
+                                  color: act.status === 'verified' ? '#065F46' : act.status === 'ticket_created' ? '#92400E' : '#475569',
+                                  display: 'flex',
+                                  alignItems: 'center',
+                                  gap: '0.28rem',
+                                }}
+                              >
+                                <CheckCircle2 size={10} />
+                                <span>{act.summary}</span>
+                              </div>
+                            ))}
                           </div>
-                        ))}
+                        )}
                       </div>
                     )}
 
@@ -721,8 +935,8 @@ export const KognitiAiSupportWidget: React.FC<KognitiAiSupportWidgetProps> = ({
                     {msg.linkedTicketNumber && (
                       <div
                         style={{
-                          marginTop: '0.55rem',
-                          padding: '0.55rem 0.65rem',
+                          marginTop: '0.5rem',
+                          padding: '0.5rem 0.65rem',
                           borderRadius: '8px',
                           background: '#FDF4F9',
                           border: '1px solid #E9D5E1',
@@ -733,7 +947,7 @@ export const KognitiAiSupportWidget: React.FC<KognitiAiSupportWidgetProps> = ({
                         }}
                       >
                         <div>
-                          <div style={{ fontSize: '0.67rem', fontWeight: 700, color: '#5B2C48' }}>SUPPORT TICKET</div>
+                          <div style={{ fontSize: '0.66rem', fontWeight: 700, color: '#5B2C48' }}>SUPPORT TICKET</div>
                           <div style={{ fontFamily: 'monospace', fontWeight: 800, fontSize: '0.84rem', color: '#0F172A' }}>
                             {msg.linkedTicketNumber}
                           </div>
@@ -750,7 +964,7 @@ export const KognitiAiSupportWidget: React.FC<KognitiAiSupportWidgetProps> = ({
                               color: '#fff',
                               border: 'none',
                               borderRadius: '6px',
-                              padding: '0.3rem 0.55rem',
+                              padding: '0.28rem 0.55rem',
                               fontSize: '0.72rem',
                               fontWeight: 700,
                               cursor: 'pointer',
@@ -770,19 +984,24 @@ export const KognitiAiSupportWidget: React.FC<KognitiAiSupportWidgetProps> = ({
               );
             })}
 
-            {/* Typing Indicator */}
             {sending && (
               <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', color: '#64748B', fontSize: '0.78rem' }}>
                 <Loader2 size={14} className="animate-spin" />
-                <span>KOGNITI AI Support is verifying backend records...</span>
+                <span>KOGNITI AI Support is running live backend diagnostics...</span>
               </div>
             )}
 
-            {/* Quick Action Suggestion Chips (initial state) */}
+            {actionToast && (
+              <div style={{ fontSize: '0.75rem', padding: '0.45rem 0.65rem', borderRadius: '8px', background: '#ECFDF5', color: '#065F46', border: '1px solid #A7F3D0', fontWeight: 600 }}>
+                {actionToast}
+              </div>
+            )}
+
+            {/* Quick Actions */}
             {(!conversation || displayedMessages.length <= 1) && !sending && (
-              <div style={{ marginTop: '0.25rem' }}>
+              <div style={{ marginTop: '0.2rem' }}>
                 <div style={{ fontSize: '0.7rem', fontWeight: 700, color: '#64748B', marginBottom: '0.4rem' }}>
-                  QUICK SUPPORT TOPICS
+                  QUICK SUPPORT TOPICS (ENGLISH • हिंदी • HINGLISH)
                 </div>
                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.35rem' }}>
                   {QUICK_ACTIONS.map((topic) => (
@@ -794,8 +1013,8 @@ export const KognitiAiSupportWidget: React.FC<KognitiAiSupportWidgetProps> = ({
                         background: '#FFFFFF',
                         border: '1px solid #CBD5E1',
                         borderRadius: '999px',
-                        padding: '0.3rem 0.65rem',
-                        fontSize: '0.72rem',
+                        padding: '0.28rem 0.62rem',
+                        fontSize: '0.71rem',
                         fontWeight: 600,
                         color: '#1E293B',
                         cursor: 'pointer',
@@ -808,20 +1027,20 @@ export const KognitiAiSupportWidget: React.FC<KognitiAiSupportWidgetProps> = ({
               </div>
             )}
 
-            {/* Interactive Resolution Confirmation Prompt */}
+            {/* Interactive Resolution Confirmation */}
             {showConfirmationBar && (
               <div
                 style={{
                   background: '#FFFFFF',
                   border: '1.5px solid #5B2C48',
                   borderRadius: '12px',
-                  padding: '0.75rem',
+                  padding: '0.72rem',
                 }}
               >
                 <div style={{ fontWeight: 800, fontSize: '0.8rem', color: '#0F172A', marginBottom: '0.5rem' }}>
                   Was your issue resolved successfully?
                 </div>
-                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.4rem' }}>
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.38rem' }}>
                   <button
                     type="button"
                     onClick={() => handleResolutionChoice('yes')}
@@ -830,8 +1049,8 @@ export const KognitiAiSupportWidget: React.FC<KognitiAiSupportWidgetProps> = ({
                       color: '#fff',
                       border: 'none',
                       borderRadius: '8px',
-                      padding: '0.42rem 0.7rem',
-                      fontSize: '0.75rem',
+                      padding: '0.4rem 0.68rem',
+                      fontSize: '0.74rem',
                       fontWeight: 700,
                       cursor: 'pointer',
                     }}
@@ -846,8 +1065,8 @@ export const KognitiAiSupportWidget: React.FC<KognitiAiSupportWidgetProps> = ({
                       color: '#fff',
                       border: 'none',
                       borderRadius: '8px',
-                      padding: '0.42rem 0.7rem',
-                      fontSize: '0.75rem',
+                      padding: '0.4rem 0.68rem',
+                      fontSize: '0.74rem',
                       fontWeight: 700,
                       cursor: 'pointer',
                     }}
@@ -862,13 +1081,13 @@ export const KognitiAiSupportWidget: React.FC<KognitiAiSupportWidgetProps> = ({
                       color: '#0F172A',
                       border: '1px solid #CBD5E1',
                       borderRadius: '8px',
-                      padding: '0.42rem 0.7rem',
-                      fontSize: '0.75rem',
+                      padding: '0.4rem 0.68rem',
+                      fontSize: '0.74rem',
                       fontWeight: 700,
                       cursor: 'pointer',
                       display: 'inline-flex',
                       alignItems: 'center',
-                      gap: '0.3rem',
+                      gap: '0.28rem',
                     }}
                   >
                     <UserCheck size={13} /> Speak with Human Support Executive
@@ -896,8 +1115,8 @@ export const KognitiAiSupportWidget: React.FC<KognitiAiSupportWidgetProps> = ({
                         border: '1px solid #5B2C48',
                         color: '#5B2C48',
                         borderRadius: '999px',
-                        padding: '0.28rem 0.65rem',
-                        fontSize: '0.72rem',
+                        padding: '0.26rem 0.62rem',
+                        fontSize: '0.71rem',
                         fontWeight: 700,
                         cursor: 'pointer',
                       }}
@@ -908,7 +1127,7 @@ export const KognitiAiSupportWidget: React.FC<KognitiAiSupportWidgetProps> = ({
                 </div>
               )}
 
-            {/* Post-Resolution Feedback & Rating Card */}
+            {/* Post-Resolution Feedback & Rating */}
             {showRatingForm && !ratingSubmitted && (
               <form
                 onSubmit={handleSubmitRating}
@@ -916,7 +1135,7 @@ export const KognitiAiSupportWidget: React.FC<KognitiAiSupportWidgetProps> = ({
                   background: '#ECFDF5',
                   border: '1px solid #A7F3D0',
                   borderRadius: '12px',
-                  padding: '0.75rem',
+                  padding: '0.72rem',
                 }}
               >
                 <div style={{ fontSize: '0.78rem', fontWeight: 800, color: '#065F46', marginBottom: '0.35rem' }}>
@@ -1012,19 +1231,19 @@ export const KognitiAiSupportWidget: React.FC<KognitiAiSupportWidgetProps> = ({
             </div>
           )}
 
-          {/* Composer */}
+          {/* Composer with Voice Input & Attachments */}
           <form
             onSubmit={(e) => {
               e.preventDefault();
               handleSendMessage();
             }}
             style={{
-              padding: '0.65rem 0.75rem',
+              padding: '0.6rem 0.7rem',
               background: '#FFFFFF',
               borderTop: '1px solid #E2E8F0',
               display: 'flex',
               alignItems: 'center',
-              gap: '0.45rem',
+              gap: '0.38rem',
             }}
           >
             <input
@@ -1043,7 +1262,7 @@ export const KognitiAiSupportWidget: React.FC<KognitiAiSupportWidgetProps> = ({
                 background: '#F1F5F9',
                 border: '1px solid #E2E8F0',
                 color: '#334155',
-                width: '36px',
+                width: '34px',
                 height: '36px',
                 borderRadius: '10px',
                 cursor: 'pointer',
@@ -1053,24 +1272,48 @@ export const KognitiAiSupportWidget: React.FC<KognitiAiSupportWidgetProps> = ({
                 flexShrink: 0,
               }}
             >
-              {uploading ? <Loader2 size={16} className="animate-spin" /> : <Paperclip size={16} />}
+              {uploading ? <Loader2 size={15} className="animate-spin" /> : <Paperclip size={15} />}
+            </button>
+            <button
+              type="button"
+              title={listening ? 'Stop Voice Input' : 'Speak Query (English / Hindi)'}
+              onClick={toggleVoiceInput}
+              disabled={sending}
+              style={{
+                background: listening ? '#FEE2E2' : '#F1F5F9',
+                border: `1px solid ${listening ? '#FCA5A5' : '#E2E8F0'}`,
+                color: listening ? '#DC2626' : '#334155',
+                width: '34px',
+                height: '36px',
+                borderRadius: '10px',
+                cursor: 'pointer',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                flexShrink: 0,
+              }}
+            >
+              {listening ? <MicOff size={15} /> : <Mic size={15} />}
             </button>
             <input
               type="text"
               value={inputText}
               onChange={(e) => setInputText(e.target.value)}
               placeholder={
-                awaitingFollowupText
+                listening
+                  ? 'Listening... speak now'
+                  : awaitingFollowupText
                   ? 'Explain what is still wrong...'
-                  : 'Ask about orders, payments, OTP, GST, products...'
+                  : 'Ask in English, हिंदी or Hinglish...'
               }
               style={{
                 flex: 1,
                 border: '1px solid #CBD5E1',
                 borderRadius: '10px',
-                padding: '0.52rem 0.72rem',
-                fontSize: '0.84rem',
+                padding: '0.5rem 0.68rem',
+                fontSize: '0.82rem',
                 outline: 'none',
+                minWidth: 0,
               }}
             />
             <button
@@ -1081,7 +1324,7 @@ export const KognitiAiSupportWidget: React.FC<KognitiAiSupportWidgetProps> = ({
                 background: '#5B2C48',
                 color: '#FFFFFF',
                 border: 'none',
-                width: '38px',
+                width: '36px',
                 height: '36px',
                 borderRadius: '10px',
                 cursor: 'pointer',
@@ -1092,7 +1335,7 @@ export const KognitiAiSupportWidget: React.FC<KognitiAiSupportWidgetProps> = ({
                 opacity: sending || (!inputText.trim() && pendingAttachments.length === 0) ? 0.55 : 1,
               }}
             >
-              <Send size={16} />
+              <Send size={15} />
             </button>
           </form>
         </div>

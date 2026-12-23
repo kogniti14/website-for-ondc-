@@ -141,7 +141,7 @@ export const SupportTicketManagement: React.FC<SupportTicketManagementProps> = (
   useEffect(() => {
     loadTickets();
     const unsub = dataSyncBus.subscribe('support_tickets', () => {
-      supportTicketService.listTicketsForAdmin().then((list) => setTickets(list)).catch(() => {});
+      supportTicketService.listTicketsForAdmin().then((list) => setTickets(list)).catch(() => { });
     });
     const refreshTickets = () => {
       if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
@@ -551,6 +551,16 @@ export const SupportTicketManagement: React.FC<SupportTicketManagementProps> = (
                               AI
                             </span>
                           )}
+                          {(t.sentiment === 'urgent_angry' || t.sentiment === 'frustrated') && (
+                            <span style={{ fontSize: '0.62rem', fontWeight: 800, padding: '0.1rem 0.4rem', borderRadius: '4px', background: '#FEE2E2', color: '#B91C1C' }}>
+                              {t.sentiment === 'urgent_angry' ? 'URGENT TONE' : 'FRUSTRATED'}
+                            </span>
+                          )}
+                          {t.slaDueAt && !['resolved', 'closed'].includes(t.status) && (
+                            <span style={{ fontSize: '0.62rem', fontWeight: 700, padding: '0.1rem 0.4rem', borderRadius: '4px', background: new Date(t.slaDueAt).getTime() < Date.now() ? '#FEF2F2' : '#ECFDF5', color: new Date(t.slaDueAt).getTime() < Date.now() ? '#DC2626' : '#047857' }}>
+                              SLA {new Date(t.slaDueAt).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}
+                            </span>
+                          )}
                         </div>
                         <span
                           style={{
@@ -731,6 +741,23 @@ export const SupportTicketManagement: React.FC<SupportTicketManagementProps> = (
                         ))}
                       </div>
                     ) : null}
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.35rem', marginBottom: '0.45rem' }}>
+                      {[
+                        ['Payment Reconciled', 'We have verified your payment with Razorpay and updated your order status cleanly. Please check My Account.'],
+                        ['Shipment Dispatched', 'Your order has been dispatched via Shipmozo courier. Live AWB tracking is now active on /track-order.'],
+                        ['B2B KYC Approved', 'Your B2B wholesale account KYC is verified and approved. Tiered wholesale pricing and 18% GST ITC invoices are unlocked.'],
+                        ['E-Book Unlocked', 'Your E-Book purchase has been provisioned to My Account -> My Library for instant online reading and PDF download.'],
+                      ].map(([label, text]) => (
+                        <button
+                          key={label}
+                          type="button"
+                          onClick={() => setReplyText(text)}
+                          style={{ fontSize: '0.68rem', fontWeight: 700, padding: '0.18rem 0.5rem', borderRadius: '999px', background: '#F8FAFC', border: '1px solid #CBD5E1', color: '#334155', cursor: 'pointer' }}
+                        >
+                          + {label}
+                        </button>
+                      ))}
+                    </div>
                     <form onSubmit={handleSendReply} style={{ display: 'flex', gap: '0.45rem' }}>
                       <input
                         value={replyText}

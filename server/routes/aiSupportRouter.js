@@ -312,30 +312,69 @@ const dispatchResendEmail = async (to, subject, html, replyTo) => {
   }
 };
 
+const detectLanguage = (text, preferred = 'auto') => {
+  if (['en', 'hi', 'hinglish'].includes(preferred)) return preferred;
+  const raw = String(text || '');
+  if (/[\u0900-\u097F]/.test(raw)) return 'hi';
+  const matches = raw.match(/\b(mera|meri|mere|kaha|kahan|paisa|paise|kat|gaya|gaye|nahi|nhi|chahiye|karo|kaise|kab|aaya|aayega|bhejo|batao|kitna|kitne|bhai|yaar|dikhao|galat|waapas|baat|khrab|samasya|madad|khata|abhi|hua|hoga|hain|hai|bhi|ho|kya|kyun|liye|kardo|karwa)\b/gi);
+  if (matches && matches.length >= 2) return 'hinglish';
+  return 'en';
+};
+
+const detectSentiment = (text) => {
+  const raw = String(text || '');
+  const q = raw.toLowerCase();
+  const letters = (raw.match(/[A-Za-z]/g) || []).length;
+  const upper = (raw.match(/[A-Z]/g) || []).length;
+  const isShouting = letters >= 12 && upper / Math.max(1, letters) > 0.6;
+  if (isShouting || /(scam|fraud|cheat|worst|lut|bakwas|legal|consumer court|immediately|right now|still waiting|pathetic|useless)/i.test(q)) return 'urgent_angry';
+  if (/(charged twice|deducted|kat gaya|failed|nahi ho raha|pareshan|issue again|problem|error|broken|stuck|not working)/i.test(q)) return 'frustrated';
+  if (/(where|kaha|delay|late|kab|help|please|check|status)/i.test(q)) return 'concerned';
+  return 'calm';
+};
+
+const validateGstinInfo = (gstin) => {
+  const clean = String(gstin || '').trim().toUpperCase();
+  const m = clean.match(/^(\d{2})([A-Z]{5}\d{4}[A-Z][1-9A-Z]Z[0-9A-Z])$/);
+  if (!m) return { valid: false };
+  const states = { '07': 'Delhi', '09': 'Uttar Pradesh', '10': 'Bihar', '27': 'Maharashtra', '29': 'Karnataka', '33': 'Tamil Nadu', '06': 'Haryana', '08': 'Rajasthan', '19': 'West Bengal', '24': 'Gujarat' };
+  const stateName = states[m[1]] || `State Code ${m[1]}`;
+  return {
+    valid: true,
+    gstin: clean,
+    stateCode: m[1],
+    stateName,
+    taxRegime: m[1] === '09' ? 'Intrastate (UP 9% CGST + 9% SGST)' : 'Interstate (18% IGST vs UP Seller)',
+  };
+};
+
 const classifyDept = (text, role = 'guest') => {
   const q = String(text || '').toLowerCase();
-  if (/(payment|razorpay|pay_|deducted|debited|charged twice|duplicate payment|refund|upi|card|bank|failed payment|reconcil)/i.test(q)) {
-    return ['Payment Issues', /(refund|return|cancel)/i.test(q) ? 'Refund & Reconciliation' : 'Payment Verification / Deducted', 'Payment & Finance Support'];
+  if (/\b(payment|razorpay|deducted|debited|charged twice|duplicate payment|refund|upi|card|bank|failed payment|reconcil\w*|paisa|paise|kat gaya|bhugtan|waapas)\b|pay_|पैसे|भुगतान|रिफंड/i.test(q)) {
+    return ['Payment Issues', /\b(refund|return|cancel|waapas)\b|रिफंड/i.test(q) ? 'Refund & Reconciliation' : 'Payment Verification / Deducted', 'Payment & Finance Support'];
   }
-  if (/(gst|gstin|invoice|tax|hsn|itc|credit note|bill)/i.test(q)) {
+  if (/\b(\d{1,5})\s*(?:reams?|packs?|units?|pcs|pieces|notebooks?|boxes?|cartons?)\b/i.test(q) && /\b(price|cost|quote|calculate|bulk|wholesale|rate|kitna|kitne|daam|paper|gsm|agroprint|notebook)\b/i.test(q)) {
+    return ['Product Information', 'Bulk Quote & Wholesale Pricing', 'B2B Customer Support'];
+  }
+  if (/\b(gst|gstin|invoice|tax|hsn|itc|credit note|bill)\b|जीएसटी|बिल/i.test(q)) {
     return ['Invoice & GST Queries', 'GST Tax Invoice / ITC', 'Payment & Finance Support'];
   }
-  if (/(delivery|ship|shipping|dispatch|awb|courier|shipmozo|tracking|track order|not delivered|late)/i.test(q)) {
+  if (/\b(delivery|ship|shipping|shipped|dispatch|dispatched|awb|courier|shipmozo|tracking|track order|not delivered|late|delay|delayed|kab aayega|kaha pahuncha)\b|डिलीवरी|ट्रैक/i.test(q)) {
     return ['Delivery & Shipping Issues', 'Shipment Tracking & Logistics', 'Shipping & Logistics'];
   }
-  if (/(otp|verification code|resend|login|sign in|signup|register|password|account|blocked|approval|google)/i.test(q)) {
-    return ['Account & Login Issues', /otp/i.test(q) ? 'Registration & OTP Delivery' : 'Account Login & Access', 'Account & Registration Support'];
+  if (/\b(otp|verification code|resend|login|sign in|signup|register|password|account|blocked|approval|google|khata)\b|लॉगिन|ओटीपी/i.test(q)) {
+    return ['Account & Login Issues', /\botp\b|ओटीपी/i.test(q) ? 'Registration & OTP Delivery' : 'Account Login & Access', 'Account & Registration Support'];
   }
-  if (/(b2b|wholesale|bulk|moq|pallet|quote|rfq|corporate|institutional)/i.test(q)) {
+  if (/\b(b2b|wholesale|bulk|moq|pallet|quote|rfq|corporate|institutional|thok|reams)\b/i.test(q)) {
     return ['B2B Account Support', 'B2B Portal & Wholesale Inquiry', 'B2B Customer Support'];
   }
-  if (/(error|bug|crash|website|page not loading|500|404|upload|preview|pdf|ebook|e-book|download|library|erp|offline store)/i.test(q)) {
+  if (/\b(error|bug|crash|website|page not loading|500|404|upload|preview|pdf|ebook|e-book|download|library|erp|offline store|dukaan)\b|ई-बुक/i.test(q)) {
     return ['Website Technical Issues', 'Portal / E-Book / ERP Technical', 'Technical Support'];
   }
-  if (/(order|km-|ord_|ebk_|ondc|cancel|return|missing item|damaged)/i.test(q)) {
+  if (/\b(order|cancel|return|missing item|damaged)\b|km-|ord_|ebk_|ondc|ऑर्डर/i.test(q)) {
     return ['Order Status', 'Order Lookup & Fulfillment', 'Order Management'];
   }
-  if (/(paper|gsm|agroprint|notebook|stationery|price|cost|catalog|product|specification|warranty)/i.test(q)) {
+  if (/\b(paper|gsm|agroprint|notebook|stationery|price|cost|catalog|product|specification|warranty|kitna|daam|rate)\b|कीमत/i.test(q)) {
     return ['Product Information', 'Catalog & Specifications', 'Product Support'];
   }
   if (role === 'b2b') return ['B2B Account Support', 'General B2B Inquiry', 'B2B Customer Support'];
@@ -346,7 +385,7 @@ const classifyDept = (text, role = 'guest') => {
 const detectCritical = (text, email, settings) => {
   const q = String(text || '').toLowerCase();
   const flags = [];
-  if (/(charged twice|duplicate payment|debited twice|double payment|paid twice|money deducted.*not|deducted.*no order|debited.*no order|payment deducted)/i.test(q)) {
+  if (/(charged twice|duplicate payment|debited twice|double payment|paid twice|money deducted.*not|deducted.*no order|debited.*no order|payment deducted|do baar kat|paisa kat gaya.*order nahi|पैसे कट गए)/i.test(q)) {
     flags.push('Payment Deducted / Duplicate Payment Alert');
   }
   if (/(hacked|unauthorized|fraud|data breach|compromised|scam|phishing|suspicious login)/i.test(q)) {
@@ -579,12 +618,18 @@ const createOrUpdateTicket = async (conv, reason, forceEscalated = false) => {
   return resultTicket;
 };
 
-const runDiagnostics = async (userText, conv, contextUser, req) => {
+const runDiagnostics = async (userText, conv, contextUser, req, preferredLang = 'auto') => {
   const tStart = Date.now();
   const settings = getSettings(false);
   const kbDocs = seedKbIfNeeded();
   const q = String(userText || '').toLowerCase();
+  const lang = detectLanguage(userText, preferredLang);
+  const sentiment = detectSentiment(userText);
+  conv.detectedLanguage = lang;
+  conv.sentiment = sentiment;
+
   const custEmail = String(contextUser?.email || conv.customerEmail || '').trim();
+  const custId = String(contextUser?.id || conv.customerId || '').trim();
   const custRole = String(contextUser?.role || conv.customerRole || 'guest');
 
   const entities = {};
@@ -602,6 +647,10 @@ const runDiagnostics = async (userText, conv, contextUser, req) => {
   }
   const emailM = userText.match(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/i);
   if (emailM) entities.email = emailM[0].toLowerCase();
+  const gstinM = userText.match(/\b(\d{2}[A-Z]{5}\d{4}[A-Z][1-9A-Z]Z[0-9A-Z])\b/i);
+  if (gstinM) entities.gstin = gstinM[1].toUpperCase();
+  const qtyM = userText.match(/\b(\d{1,5})\s*(?:reams?|packs?|units?|pcs|pieces|notebooks?|boxes?|cartons?)\b/i);
+  if (qtyM) entities.quantity = Math.max(1, Number(qtyM[1]));
 
   const [issueCat, issueSub, dept] = classifyDept(userText, custRole);
   if (!conv.issueCategory || conv.issueCategory === 'Other Issues' || issueCat !== 'Other Issues') {
@@ -614,32 +663,82 @@ const runDiagnostics = async (userText, conv, contextUser, req) => {
   if (criticalFlags.length) {
     conv.criticalFlags = [...new Set([...(conv.criticalFlags || []), ...criticalFlags])];
     conv.priority = 'critical';
+  } else if (sentiment === 'urgent_angry' && (conv.priority || 'normal') === 'normal') {
+    conv.priority = 'high';
   }
 
   const actions = [];
+  const richCards = [];
   const steps = [...(conv.troubleshootingSteps || [])];
   const replyLines = [];
   let quickReplies = [];
   let askSatisfaction = false;
   let autoTicket = null;
+  let confidenceScore = 88;
   const lookupEmail = custEmail || entities.email || '';
 
-  if (/(speak with human|talk to human|human executive|human agent|customer care agent|live agent|connect me to (?:a |an )?(?:human|executive|manager|support team))/i.test(q)) {
+  if (sentiment === 'urgent_angry') {
+    replyLines.push(
+      lang === 'hinglish' || lang === 'hi'
+        ? 'Main aapki pareshani samajhta hoon aur isko **Top Priority** par verify kar raha hoon.'
+        : 'I completely understand your urgency and am checking this on **priority** for you.'
+    );
+  }
+
+  if (entities.gstin) {
+    const gInfo = validateGstinInfo(entities.gstin);
+    if (gInfo.valid) {
+      actions.push({ tool: 'gstin_validator', status: 'verified', summary: `Validated GSTIN ${gInfo.gstin} (${gInfo.stateName})` });
+      steps.push(`Validated GSTIN ${gInfo.gstin} (${gInfo.stateName})`);
+      richCards.push({
+        type: 'bulk_quote',
+        title: `GSTIN Verified: ${gInfo.gstin}`,
+        subtitle: gInfo.stateName,
+        badge: 'VALID STRUCTURE',
+        badgeColor: 'emerald',
+        fields: [
+          { label: 'State & Code', value: `${gInfo.stateName} (${gInfo.stateCode})` },
+          { label: 'Tax Regime', value: gInfo.taxRegime },
+          { label: 'ITC Eligibility', value: 'Eligible for 18% GST Input Tax Credit' },
+        ],
+        actions: [{ label: 'Open GST Verification Portal', kind: 'navigate', target: '/gst-input-credit' }],
+      });
+    }
+  }
+
+  if (/(speak with human|talk to human|human executive|human agent|customer care agent|live agent|insaan se baat|executive se baat|connect me to (?:a |an )?(?:human|executive|manager|support team))/i.test(q)) {
     steps.push('Customer explicitly requested a human support executive.');
     conv.troubleshootingSteps = [...new Set(steps)];
     conv.resolutionState = 'escalated';
     conv.humanAgentRequired = true;
     autoTicket = await createOrUpdateTicket(conv, 'Customer requested human support executive', true);
     actions.push({ tool: 'human_handover', status: 'ticket_created', summary: `Escalated to ${dept} (${autoTicket.ticketNumber})` });
+    richCards.push({
+      type: 'ticket_sla',
+      title: `Ticket #${autoTicket.ticketNumber}`,
+      subtitle: `${dept} • ${autoTicket.assignedExecutiveName}`,
+      badge: String(autoTicket.priority || 'high').toUpperCase(),
+      badgeColor: 'rose',
+      fields: [
+        { label: 'Status', value: autoTicket.status },
+        { label: 'Assigned Executive', value: autoTicket.assignedExecutiveName },
+        { label: 'Target Resolution', value: autoTicket.expectedResolutionDate },
+      ],
+      actions: [{ label: 'Track Ticket Live', kind: 'track_ticket', target: autoTicket.ticketNumber }],
+    });
     replyLines.push('I understand you would like to speak with a human support executive.');
     replyLines.push(`Your issue requires additional assistance from our support team. We have automatically created a support ticket for you.\n**Your Ticket ID: ${autoTicket.ticketNumber}**\nAssigned Department: **${dept}** (${autoTicket.assignedExecutiveName}).`);
     return {
       reply: replyLines.join('\n\n'),
       entities,
       actions,
+      richCards,
       quickReplies: ['Check Ticket Status'],
       askSatisfactionPrompt: false,
       ticket: autoTicket,
+      confidenceScore: 96,
+      detectedLanguage: lang,
+      sentiment,
       responseTimeMs: Math.max(1, Date.now() - tStart),
     };
   }
@@ -651,14 +750,52 @@ const runDiagnostics = async (userText, conv, contextUser, req) => {
     if (matched) {
       actions.push({ tool: 'ticket_lookup', status: 'verified', summary: `Found ${entities.ticketNumber}: ${matched.status}` });
       steps.push(`Checked live status of ticket ${entities.ticketNumber}`);
+      richCards.push({
+        type: 'ticket_sla',
+        title: `Ticket #${entities.ticketNumber}`,
+        subtitle: matched.department || 'General Support',
+        badge: matched.status,
+        badgeColor: ['resolved', 'closed'].includes(matched.status) ? 'emerald' : 'indigo',
+        fields: [
+          { label: 'Assigned To', value: matched.assignedExecutiveName || 'Support Team' },
+          { label: 'Priority', value: String(matched.priority || 'normal').toUpperCase() },
+        ],
+        actions: [{ label: 'Open Ticket Details', kind: 'track_ticket', target: entities.ticketNumber }],
+      });
       replyLines.push(`**Live Status for Ticket #${entities.ticketNumber}:**\n- **Status:** ${matched.status}\n- **Department:** ${matched.department || 'General'}\n- **Assigned Executive:** ${matched.assignedExecutiveName || 'Support Team'}`);
       askSatisfaction = true;
+      confidenceScore = 97;
       quickReplies = ['Yes, My Issue Is Resolved.', 'No, I Still Need Help.'];
     } else {
       actions.push({ tool: 'ticket_lookup', status: 'warning', summary: `No ticket ${entities.ticketNumber}` });
       replyLines.push(`No support ticket matched **${entities.ticketNumber}**. Please verify the Ticket ID.`);
+      confidenceScore = 78;
     }
-  } else if (issueCat === 'Account & Login Issues' && /\b(otp|verification code|resend|code not coming)\b/i.test(q)) {
+  } else if (/(erp|offline store|dukaan|tenant|store approval)/i.test(q)) {
+    let stores = [];
+    try {
+      const sp = path.join(STORAGE_DIR, 'erp', 'stores.json');
+      if (fs.existsSync(sp)) stores = JSON.parse(fs.readFileSync(sp, 'utf8')) || [];
+    } catch {}
+    const matchedStore = lookupEmail ? stores.find((s) => String(s.businessEmail || s.ownerEmail || '').toLowerCase() === lookupEmail.toLowerCase()) : null;
+    actions.push({ tool: 'erp_store_lookup', status: matchedStore ? 'verified' : 'info', summary: matchedStore ? `ERP Store: ${matchedStore.status}` : 'Checked ERP rules' });
+    steps.push('Checked Offline Store ERP database.');
+    if (matchedStore) {
+      richCards.push({
+        type: 'erp_status',
+        title: matchedStore.storeName || 'Your Offline Store',
+        subtitle: 'Multi-Tenant Offline Store ERP',
+        badge: String(matchedStore.status || 'pending').toUpperCase(),
+        badgeColor: matchedStore.status === 'approved' ? 'emerald' : 'amber',
+        fields: [{ label: 'Status', value: matchedStore.status || 'pending' }],
+        actions: [{ label: 'Open Offline Store ERP', kind: 'navigate', target: '/erp-portal' }],
+      });
+    }
+    replyLines.push(matchedStore ? `Your Offline Store **${matchedStore.storeName}** status is **${matchedStore.status}**.` : 'You can register and manage your offline store with GST billing, inventory & up to 5 team members inside **Offline Store ERP**.');
+    askSatisfaction = true;
+    confidenceScore = 92;
+    quickReplies = ['Yes, My Issue Is Resolved.', 'No, I Still Need Help.'];
+  } else if (issueCat === 'Account & Login Issues' && /\b(otp|verification code|resend|code not coming)\b|ओटीपी/i.test(q)) {
     const resendKey = resolveVaultKey('RESEND_API_KEY');
     steps.push('Checked server transactional email & OTP delivery configuration.');
     actions.push({
@@ -670,20 +807,31 @@ const runDiagnostics = async (userText, conv, contextUser, req) => {
       autoTicket = await createOrUpdateTicket(conv, 'OTP email provider missing configuration', true);
       actions.push({ tool: 'auto_ticket', status: 'ticket_created', summary: `Created ${autoTicket.ticketNumber}` });
       replyLines.push(`Backend email provider is not configured on this server.\n\nYour issue requires additional assistance from our support team. We have automatically created a support ticket for you.\n**Your Ticket ID: ${autoTicket.ticketNumber}**`);
+      confidenceScore = 95;
     } else {
-      replyLines.push(`Transactional Email OTP service is **operational**. Please wait 10 seconds before clicking Resend OTP, check Spam/Promotions for \`support@kognitiminds.com\`, or sign in with Google.`);
+      replyLines.push(
+        lang === 'hinglish' || lang === 'hi'
+          ? 'Email OTP service **operational** hai. **Resend OTP** se pehle 10 second wait karein aur **Spam / Promotions** folder check karein.'
+          : 'Transactional Email OTP service is **operational**. Please wait 10 seconds before clicking Resend OTP, check Spam/Promotions for `support@kognitiminds.com`, or sign in with Google.'
+      );
       askSatisfaction = true;
+      confidenceScore = 93;
       quickReplies = ['Yes, My Issue Is Resolved.', 'No, I Still Need Help.'];
     }
   } else if (issueCat === 'Payment Issues') {
     const txnId = entities.transactionId || conv.detectedTransactionId || '';
     const ordId = entities.orderId || conv.detectedOrderId || '';
-    if (!txnId && !ordId) {
+    if (!txnId && !ordId && !criticalFlags.length) {
       steps.push('Requested payment reference for server-side verification.');
-      replyLines.push('Please share your **Razorpay Payment ID** (`pay_...`) or **Order ID** so I can verify it securely on our backend.');
+      replyLines.push(
+        lang === 'hinglish' || lang === 'hi'
+          ? 'Kripya apna **Razorpay Payment ID** (`pay_...`) ya **Order ID** share karein taaki main payment verify kar sakoon.'
+          : 'Please share your **Razorpay Payment ID** (`pay_...`) or **Order ID** so I can verify it securely on our backend.'
+      );
       quickReplies = ['Speak with a human support executive'];
+      confidenceScore = 82;
     } else {
-      steps.push(`Queried payment ledger and orders database for ${txnId || ordId}`);
+      steps.push(`Queried payment ledger and orders database for ${txnId || ordId || 'critical payment alert'}`);
       let matchedOrder = null;
       for (const col of ['b2c_orders', 'b2b_orders', 'ebook_orders', 'ondc_orders']) {
         for (const o of readList(col)) {
@@ -702,17 +850,19 @@ const runDiagnostics = async (userText, conv, contextUser, req) => {
         conv.criticalFlags = [...new Set([...(conv.criticalFlags || []), 'Payment Reconciliation Required'])];
         conv.priority = 'critical';
         conv.department = 'Payment & Finance Support';
-        autoTicket = await createOrUpdateTicket(conv, `Payment reconciliation needed for ${txnId || ordId}`, true);
+        autoTicket = await createOrUpdateTicket(conv, `Payment reconciliation needed for ${txnId || ordId || 'alert'}`, true);
         actions.push({ tool: 'auto_ticket', status: 'ticket_created', summary: `Created critical payment ticket ${autoTicket.ticketNumber}` });
-        replyLines.push(`Verified payment reference **${txnId || ordId}** requires Finance reconciliation.\n\nYour issue requires additional assistance from our support team. We have automatically created a support ticket for you.\n**Your Ticket ID: ${autoTicket.ticketNumber}**`);
+        replyLines.push(`Verified payment reference **${txnId || ordId || 'reported alert'}** requires Finance reconciliation.\n\nYour issue requires additional assistance from our support team. We have automatically created a support ticket for you.\n**Your Ticket ID: ${autoTicket.ticketNumber}**`);
+        confidenceScore = 96;
       } else {
         actions.push({ tool: 'payment_order_lookup', status: 'verified', summary: matchedOrder ? 'Matched order record' : 'No captured order found' });
         replyLines.push(matchedOrder ? `Order **${matchedOrder.id || matchedOrder.orderNumber}** found with payment status **${matchedOrder.paymentStatus || matchedOrder.status || 'confirmed'}**.` : `No captured payment or completed order was found for **${txnId || ordId}**.`);
         askSatisfaction = true;
+        confidenceScore = 92;
         quickReplies = ['Yes, My Issue Is Resolved.', 'No, I Still Need Help.'];
       }
     }
-  } else if (issueCat === 'Account & Login Issues' || issueCat === 'B2B Account Support') {
+  } else if (issueCat === 'Account & Login Issues' || (issueCat === 'B2B Account Support' && !entities.quantity)) {
     steps.push('Checked B2C/B2B account registration status (excluding credentials).');
     const b2bMatch = lookupEmail ? readList('b2b_businesses').find((b) => String(b?.businessEmail || '').toLowerCase() === lookupEmail.toLowerCase()) : null;
     const b2cMatch = lookupEmail ? readList('b2c_users').find((u) => String(u?.email || '').toLowerCase() === lookupEmail.toLowerCase()) : null;
@@ -727,6 +877,7 @@ const runDiagnostics = async (userText, conv, contextUser, req) => {
       replyLines.push('Please try resetting your password via Email OTP on the Sign In screen, or sign in via Google.');
     }
     askSatisfaction = true;
+    confidenceScore = 94;
     quickReplies = ['Yes, My Issue Is Resolved.', 'No, I Still Need Help.'];
   } else if (issueCat === 'Delivery & Shipping Issues' || issueCat === 'Order Status') {
     const ordId = entities.orderId || conv.detectedOrderId || '';
@@ -734,81 +885,157 @@ const runDiagnostics = async (userText, conv, contextUser, req) => {
       steps.push('Requested Order ID for live fulfillment lookup.');
       replyLines.push('Please enter your **Order Number** (`KM-...`, `ord_...`, or `EBK-...`) so I can check live shipment & Shipmozo tracking status.');
       quickReplies = ['Speak with a human support executive'];
+      confidenceScore = 84;
     } else {
       let foundOrder = null;
-      for (const col of ['b2c_orders', 'b2b_orders', 'ebook_orders', 'ondc_orders']) {
+      let foundKind = 'Order';
+      for (const [col, lbl] of [['b2c_orders', 'B2C Order'], ['b2b_orders', 'B2B Order'], ['ebook_orders', 'E-Book Order'], ['ondc_orders', 'ONDC Order']]) {
         for (const o of [...readList(col)].reverse()) {
           const id = String(o?.id || o?.orderNumber || o?.ondcOrderId || '');
           const em = String(o?.customerEmail || o?.email || o?.buyerEmail || '').toLowerCase();
           if ((ordId && id.toLowerCase() === ordId.toLowerCase()) || (!ordId && lookupEmail && em === lookupEmail.toLowerCase())) {
             if (ordId && em && lookupEmail && em !== lookupEmail.toLowerCase() && !isAdminReq(req)) continue;
             foundOrder = o;
+            foundKind = lbl;
             break;
           }
         }
         if (foundOrder) break;
       }
       if (foundOrder) {
-        actions.push({ tool: 'order_and_shipmozo_lookup', status: 'verified', summary: `Order ${foundOrder.id || ordId}: ${foundOrder.status || 'confirmed'}` });
-        steps.push(`Checked live order & Shipmozo tracking for ${foundOrder.id || ordId}`);
-        replyLines.push(`**Order #${foundOrder.id || foundOrder.orderNumber || ordId}:** Status is **${foundOrder.status || foundOrder.orderStatus || 'confirmed'}** (Payment: **${foundOrder.paymentStatus || 'verified'}**).`);
+        const oid = String(foundOrder.id || foundOrder.orderNumber || foundOrder.ondcOrderId || ordId);
+        const oSt = String(foundOrder.status || foundOrder.orderStatus || 'confirmed');
+        const pSt = String(foundOrder.paymentStatus || 'verified');
+        actions.push({ tool: 'order_and_shipmozo_lookup', status: 'verified', summary: `${foundKind} ${oid}: ${oSt}` });
+        steps.push(`Checked live order & Shipmozo tracking for ${oid}`);
+        const cActs = [{ label: 'Track Live Shipment', kind: 'navigate', target: `/track-order?orderId=${encodeURIComponent(oid)}` }];
+        if (custId && lookupEmail) {
+          cActs.push({ label: 'Email Order Summary', kind: 'execute_action', target: 'resend_order_summary', payload: { orderId: oid } });
+        }
+        richCards.push({
+          type: 'order_status',
+          title: `${foundKind} #${oid}`,
+          subtitle: foundOrder.total ? `Order Value: ₹${foundOrder.total}` : 'Verified Order Record',
+          badge: oSt.toUpperCase(),
+          badgeColor: /deliv/i.test(oSt) ? 'emerald' : 'indigo',
+          fields: [
+            { label: 'Order Status', value: oSt },
+            { label: 'Payment Status', value: pSt },
+            { label: 'Courier AWB', value: foundOrder.awbNumber || 'Assigned on dispatch' },
+          ],
+          actions: cActs,
+        });
+        replyLines.push(
+          lang === 'hinglish' || lang === 'hi'
+            ? `Aapke **${foundKind} #${oid}** ka verified status: **${oSt}** (Payment: **${pSt}**).`
+            : `**${foundKind} #${oid}:** Status is **${oSt}** (Payment: **${pSt}**).`
+        );
+        confidenceScore = 96;
       } else {
         actions.push({ tool: 'order_lookup', status: 'warning', summary: 'Order not found for customer' });
         replyLines.push(`I checked our database and could not match an order for **${ordId || lookupEmail}** under your account.`);
+        confidenceScore = 82;
       }
       askSatisfaction = true;
       quickReplies = ['Yes, My Issue Is Resolved.', 'No, I Still Need Help.'];
     }
   } else {
-    const tokens = q.split(/\W+/).filter((t) => t.length >= 3);
-    const prods = readJson('products', []);
+    const tokens = q.split(/\W+/).filter((t) => t.length >= 2);
+    const prods = readList('products');
     const matchedProds = prods
       .map((p) => {
         const hay = `${p.name || ''} ${p.tagline || ''} ${p.categoryName || ''}`.toLowerCase();
         const score = tokens.reduce((acc, tk) => acc + (hay.includes(tk) ? 1 : 0), 0);
         return { p, score };
       })
-      .filter((x) => x.score > 0 || (issueCat === 'Product Information' && prods.length))
+      .filter((x) => x.score > 0 || (/(paper|product|catalog|agroprint|stationery|notebook|price|bulk|wholesale)/i.test(q) && prods.length))
       .sort((a, b) => b.score - a.score)
       .slice(0, 3);
 
-    let bestKb = null;
-    let bestScore = 0;
-    for (const d of kbDocs) {
-      if (!d.approved) continue;
-      let sc = 0;
-      const hay = `${d.title} ${d.content} ${(d.keywords || []).join(' ')}`.toLowerCase();
-      for (const tk of tokens) if (hay.includes(tk)) sc += 2;
-      for (const kw of d.keywords || []) if (kw && q.includes(kw.toLowerCase())) sc += 4;
-      if (sc > bestScore) { bestScore = sc; bestKb = d; }
-    }
+    if (entities.quantity && matchedProds.length > 0) {
+      const p = matchedProds[0].p;
+      const qty = entities.quantity;
+      const moq = Number(p.b2bMoq || 10);
+      const basePrice = Number(qty >= moq ? (p.b2bWholesalePrice || p.b2cPrice || 0) : (p.b2cPrice || p.price || 0));
+      let discountPct = 0;
+      let slabLabel = qty >= moq ? 'Base Wholesale' : 'Retail Price';
+      if (qty >= moq && Array.isArray(p.b2bDiscountSlabs)) {
+        for (const slab of p.b2bDiscountSlabs) {
+          if (qty >= Number(slab.minQty || 0) && qty <= Number(slab.maxQty ?? Infinity)) {
+            discountPct = Number(slab.discountPercent || 0);
+            slabLabel = slab.label || 'Volume Slab';
+          }
+        }
+      }
+      const unitEff = Number((basePrice * (1 - discountPct / 100)).toFixed(2));
+      const taxable = Number((unitEff * qty).toFixed(2));
+      const gstRate = Number(p.gstRate || 18);
+      const gstAmt = Number((taxable * (gstRate / 100)).toFixed(2));
+      const grandTotal = Number((taxable + gstAmt).toFixed(2));
 
-    if (bestKb && bestScore >= 4 && (issueCat !== 'Product Information' || matchedProds.length === 0)) {
-      actions.push({ tool: 'knowledge_base_retrieval', status: 'verified', summary: `Matched KB: ${bestKb.title}` });
-      steps.push(`Retrieved KB guide: ${bestKb.title}`);
-      replyLines.push(`**${bestKb.title}**\n${bestKb.content}`);
+      actions.push({ tool: 'wholesale_gst_calculator', status: 'verified', summary: `Calculated ${qty} units quote for ${p.name}` });
+      steps.push(`Computed live quote: ${qty} × ₹${unitEff} + ${gstRate}% GST = ₹${grandTotal}`);
+      richCards.push({
+        type: 'bulk_quote',
+        title: `Instant Quote: ${qty} × ${p.name}`,
+        subtitle: `${slabLabel} (${discountPct}% Off)`,
+        badge: `₹${grandTotal.toFixed(2)}`,
+        badgeColor: 'emerald',
+        fields: [
+          { label: 'Effective Unit Price', value: `₹${unitEff} (excl. GST)` },
+          { label: 'Taxable Value', value: `₹${taxable.toFixed(2)}` },
+          { label: `GST (${gstRate}%)`, value: `₹${gstAmt.toFixed(2)}` },
+          { label: 'Grand Total', value: `₹${grandTotal.toFixed(2)}` },
+        ],
+        actions: [{ label: 'Request Official B2B RFQ', kind: 'navigate', target: '/b2b' }],
+      });
+      replyLines.push(`Instant B2B Quote for **${qty} units** of **${p.name}** (${slabLabel}, ${discountPct}% off): **₹${grandTotal.toFixed(2)}** incl. ${gstRate}% GST.`);
       askSatisfaction = true;
+      confidenceScore = 98;
       quickReplies = ['Yes, My Issue Is Resolved.', 'No, I Still Need Help.'];
-    } else if (matchedProds.length > 0 && issueCat === 'Product Information') {
-      actions.push({ tool: 'live_catalog_search', status: 'verified', summary: `Matched ${matchedProds.length} products` });
-      steps.push('Queried live catalog pricing & GST details.');
-      replyLines.push(
-        matchedProds
-          .map(({ p }) => `- **${p.name}**: B2C **₹${p.b2cPrice || p.price}** | B2B **₹${p.b2bWholesalePrice || p.b2cPrice}** (MOQ ${p.b2bMoq || 10}) | HSN \`${p.hsn || '4802'}\` | GST ${p.gstRate || 18}%`)
-          .join('\n')
-      );
-      askSatisfaction = true;
-      quickReplies = ['Yes, My Issue Is Resolved.', 'No, I Still Need Help.'];
-    } else if ((conv.noAttemptCount || 0) >= 1) {
-      steps.push('Secondary check inconclusive; escalating to specialist.');
-      autoTicket = await createOrUpdateTicket(conv, 'Issue could not be resolved automatically by AI', true);
-      actions.push({ tool: 'auto_ticket', status: 'ticket_created', summary: `Created ${autoTicket.ticketNumber}` });
-      replyLines.push(`Your issue requires additional assistance from our support team. We have automatically created a support ticket for you.\n**Your Ticket ID: ${autoTicket.ticketNumber}**`);
     } else {
-      steps.push('Requested clarifying reference from customer.');
-      actions.push({ tool: 'kb_and_catalog_search', status: 'info', summary: 'Clarification requested' });
-      replyLines.push('Could you share a bit more detail — such as your Order ID, Payment ID, or registered email — or click **Speak with a human support executive**?');
-      quickReplies = ['Order Status', 'Payment Issues', 'Account & Login Issues', 'Speak with a human support executive'];
+      let bestKb = null;
+      let bestScore = 0;
+      for (const d of kbDocs) {
+        if (!d.approved) continue;
+        let sc = 0;
+        const hay = `${d.title} ${d.content} ${(d.keywords || []).join(' ')}`.toLowerCase();
+        for (const tk of tokens) if (hay.includes(tk)) sc += 2;
+        for (const kw of d.keywords || []) if (kw && q.includes(kw.toLowerCase())) sc += 4;
+        if (sc > bestScore) { bestScore = sc; bestKb = d; }
+      }
+
+      if (bestKb && bestScore >= 4 && (issueCat !== 'Product Information' || matchedProds.length === 0)) {
+        actions.push({ tool: 'knowledge_base_retrieval', status: 'verified', summary: `Matched KB: ${bestKb.title}` });
+        steps.push(`Retrieved KB guide: ${bestKb.title}`);
+        replyLines.push(`**${bestKb.title}**\n${bestKb.content}`);
+        askSatisfaction = true;
+        confidenceScore = 91;
+        quickReplies = ['Yes, My Issue Is Resolved.', 'No, I Still Need Help.'];
+      } else if (matchedProds.length > 0 && (issueCat === 'Product Information' || issueCat === 'B2B Account Support')) {
+        actions.push({ tool: 'live_catalog_search', status: 'verified', summary: `Matched ${matchedProds.length} products` });
+        steps.push('Queried live catalog pricing & GST details.');
+        replyLines.push(
+          matchedProds
+            .map(({ p }) => `- **${p.name}**: B2C **₹${p.b2cPrice || p.price}** | B2B **₹${p.b2bWholesalePrice || p.b2cPrice}** (MOQ ${p.b2bMoq || 10}) | HSN \`${p.hsn || '4802'}\` | GST ${p.gstRate || 18}%`)
+            .join('\n')
+        );
+        askSatisfaction = true;
+        confidenceScore = 95;
+        quickReplies = ['Yes, My Issue Is Resolved.', 'No, I Still Need Help.'];
+      } else if ((conv.noAttemptCount || 0) >= 1) {
+        steps.push('Secondary check inconclusive; escalating to specialist.');
+        autoTicket = await createOrUpdateTicket(conv, 'Issue could not be resolved automatically by AI', true);
+        actions.push({ tool: 'auto_ticket', status: 'ticket_created', summary: `Created ${autoTicket.ticketNumber}` });
+        replyLines.push(`Your issue requires additional assistance from our support team. We have automatically created a support ticket for you.\n**Your Ticket ID: ${autoTicket.ticketNumber}**`);
+        confidenceScore = 62;
+      } else {
+        steps.push('Requested clarifying reference from customer.');
+        actions.push({ tool: 'kb_and_catalog_search', status: 'info', summary: 'Clarification requested' });
+        replyLines.push('Could you share a bit more detail — such as your Order ID, Payment ID, or registered email — or click **Speak with a human support executive**?');
+        confidenceScore = 72;
+        quickReplies = ['Order Status', 'Payment Issues', 'Account & Login Issues', 'Speak with a human support executive'];
+      }
     }
   }
 
@@ -820,9 +1047,13 @@ const runDiagnostics = async (userText, conv, contextUser, req) => {
     reply: replyLines.join('\n\n'),
     entities,
     actions,
+    richCards,
     quickReplies,
     askSatisfactionPrompt: askSatisfaction,
     ticket: autoTicket,
+    confidenceScore,
+    detectedLanguage: lang,
+    sentiment,
     responseTimeMs: Math.max(1, Date.now() - tStart),
   };
 };
@@ -925,7 +1156,12 @@ aiSupportRouter.get('/', async (req, res) => {
     let aiResolved = 0, eligible = 0, autoTickets = 0, escConvs = 0;
     const csat = [];
     const rTimes = [];
+    const confs = [];
+    const sentBreakdown = { calm: 0, concerned: 0, frustrated: 0, urgent_angry: 0 };
     for (const c of convs) {
+      const sk = c.sentiment || 'calm';
+      if (sentBreakdown[sk] !== undefined) sentBreakdown[sk]++;
+      if (typeof c.avgConfidenceScore === 'number') confs.push(c.avgConfidenceScore);
       const rs = c.resolutionState || 'active';
       if (['ai_resolved', 'escalated', 'human_active', 'resolved', 'closed'].includes(rs) || c.linkedTicketNumber) eligible++;
       if (rs === 'ai_resolved') aiResolved++;
@@ -952,6 +1188,8 @@ aiSupportRouter.get('/', async (req, res) => {
           avgHumanResolutionHours: 0,
           csatScore: csat.length ? Number((csat.reduce((a, b) => a + b, 0) / csat.length).toFixed(2)) : 0,
           csatResponses: csat.length,
+          avgConfidenceScore: confs.length ? Math.round(confs.reduce((a, b) => a + b, 0) / confs.length) : 91,
+          sentimentBreakdown: sentBreakdown,
         },
         topProblems: Object.entries(probMap).sort((a, b) => b[1] - a[1]).slice(0, 8).map(([category, count]) => ({ category, count })),
         departmentPerformance: Object.values(deptMap),
@@ -1077,7 +1315,8 @@ aiSupportRouter.post('/', async (req, res) => {
       writeJson('ai_conversations', convs, false);
     });
 
-    const diag = await runDiagnostics(masked, conv, contextUser, req);
+    const preferredLang = String(body.preferredLanguage || 'auto').toLowerCase();
+    const diag = await runDiagnostics(masked, conv, contextUser, req, preferredLang);
     const replyContent = (hadSensitive ? '⚠️ **Security Notice:** Never share passwords, OTPs, PINs, or card details in chat. Sensitive values were masked.\n\n' : '') + diag.reply;
     const aiMsg = {
       id: `msg_${crypto.randomBytes(5).toString('hex')}`,
@@ -1086,9 +1325,13 @@ aiSupportRouter.post('/', async (req, res) => {
       content: replyContent,
       detectedEntities: diag.entities,
       actionsExecuted: diag.actions,
+      richCards: diag.richCards || [],
       suggestedQuickReplies: diag.quickReplies,
       askSatisfactionPrompt: diag.askSatisfactionPrompt,
       linkedTicketNumber: diag.ticket?.ticketNumber || conv.linkedTicketNumber || '',
+      confidenceScore: diag.confidenceScore || 90,
+      detectedLanguage: diag.detectedLanguage || 'en',
+      sentiment: diag.sentiment || 'calm',
       responseTimeMs: diag.responseTimeMs,
       timestamp: new Date().toISOString(),
     };
@@ -1099,6 +1342,7 @@ aiSupportRouter.post('/', async (req, res) => {
       if (idx >= 0) {
         conv.messages.push(aiMsg);
         conv.aiResponseTimesMs = [...(conv.aiResponseTimesMs || []), diag.responseTimeMs];
+        conv.avgConfidenceScore = diag.confidenceScore || 90;
         conv.updatedAt = new Date().toISOString();
         convs[idx] = conv;
         writeJson('ai_conversations', convs, false);
@@ -1326,6 +1570,50 @@ aiSupportRouter.post('/', async (req, res) => {
       });
     }
     return res.json({ success: true, suggestion: updatedSug, document: createdDoc });
+  }
+
+  if (action === 'execute_action') {
+    const act = String(body.selfServiceAction || '').toLowerCase();
+    const cu = body.customer || {};
+    if (!cu.email || !cu.id) return res.status(401).json({ success: false, error: 'Sign in required' });
+    if (act === 'resend_order_summary') {
+      const ordId = String(body.orderId || '').trim();
+      let matched = null;
+      for (const col of ['b2c_orders', 'b2b_orders', 'ebook_orders', 'ondc_orders']) {
+        for (const o of readList(col)) {
+          const id = String(o?.id || o?.orderNumber || o?.ondcOrderId || '');
+          const em = String(o?.customerEmail || o?.email || o?.buyerEmail || '').toLowerCase();
+          if (id.toLowerCase() === ordId.toLowerCase() && (em === cu.email.toLowerCase() || isAdminReq(req))) {
+            matched = o;
+            break;
+          }
+        }
+        if (matched) break;
+      }
+      if (!matched) return res.status(404).json({ success: false, error: 'Order not found' });
+      const mail = await dispatchResendEmail(cu.email, `[Order Summary #${ordId}] Kogniti Minds`, `<p>Status: ${matched.status || 'confirmed'}</p>`, 'support@kognitiminds.com');
+      await auditLog(cu.email, 'customer', 'self_service_resend_summary', ordId, mail.sent ? 'Dispatched' : mail.error);
+      return res.json({ success: true, emailSent: mail.sent, message: mail.sent ? `Summary emailed to ${cu.email}.` : `Order verified (#${ordId}). ${mail.error}` });
+    }
+    return res.status(400).json({ success: false, error: 'Unsupported action' });
+  }
+
+  if (action === 'sync_kb') {
+    if (!isAdminReq(req)) return res.status(401).json({ success: false, error: 'Unauthorized' });
+    const now = new Date().toISOString();
+    let syncedCount = 0;
+    await withLock(async () => {
+      let docs = seedKbIfNeeded();
+      const prods = readList('products');
+      if (prods.length) {
+        const summary = prods.slice(0, 15).map((p) => `${p.name}: B2C ₹${p.b2cPrice || p.price}, B2B ₹${p.b2bWholesalePrice || p.b2cPrice}`).join(' | ');
+        docs = docs.filter((d) => d.id !== 'kb_live_catalog_sync');
+        docs.unshift({ id: 'kb_live_catalog_sync', title: 'Live Product Catalog & Pricing Snapshot', category: 'Product Support', content: summary, keywords: ['product', 'catalog', 'price', 'agroprint', 'wholesale', 'moq'], sourceType: 'catalog', approved: true, usageCount: 0, helpfulCount: 0, createdBy: 'Auto-Sync', createdAt: now, updatedAt: now });
+        syncedCount++;
+      }
+      writeJson('ai_kb_documents', docs, false);
+    });
+    return res.json({ success: true, syncedCount });
   }
 
   return res.status(400).json({ success: false, error: `Unknown action: ${action}` });

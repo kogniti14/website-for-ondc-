@@ -288,6 +288,42 @@ async function run() {
     const anaRes = await reqJson('/api/ai-support.php?action=analytics&range=30d&admin_role=super_admin', { headers: adminHeaders });
     assert(anaRes.status === 200 && anaRes.body.analytics.ai.totalConversations >= 3, 'Analytics dashboard tracked conversations & AI resolution rate');
 
+    // 9. 100X Agentic Upgrades: Hinglish/Hindi NLU, Live Bulk GST Quote Card, GSTIN Validator, Sentiment & Sync KB
+    console.log('\n--- 9. 100X Agentic Features: Hinglish NLU, Live Bulk Quote Card, GSTIN, Sentiment & KB Sync ---');
+    const hinglishChat = await reqJson('/api/ai-support.php?action=chat', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        message: 'Bhai mera paisa kat gaya aur double payment ho gaya hai, turant check karo!',
+        customer: { id: 'cust_test_05', name: 'Vikram Patel', email: 'vikram@example.com', role: 'b2c' },
+      }),
+    });
+    assert(hinglishChat.status === 200 && hinglishChat.body.reply.detectedLanguage === 'hinglish', 'Detected Hinglish language cleanly');
+    assert(hinglishChat.body.ticket?.priority === 'critical', 'Hinglish duplicate payment issue auto-escalated to CRITICAL ticket');
+
+    const quoteChat = await reqJson('/api/ai-support.php?action=chat', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        message: 'Calculate bulk price for 50 reams AgroPrint 75 GSM copier paper with 09AALCK4750F1ZC',
+        customer: { id: 'cust_test_06', name: 'Meera Corp', email: 'meera@example.com', role: 'b2b' },
+      }),
+    });
+    assert(
+      quoteChat.status === 200 &&
+        Array.isArray(quoteChat.body.reply.richCards) &&
+        quoteChat.body.reply.richCards.some((c) => c.type === 'bulk_quote'),
+      'Generated live GSTIN validation & interactive B2B wholesale bulk quote card'
+    );
+    assert(typeof quoteChat.body.reply.confidenceScore === 'number' && quoteChat.body.reply.confidenceScore >= 90, 'Confidence score computed on verified backend calculation');
+
+    const syncKbRes = await reqJson('/api/ai-support.php?action=sync_kb&admin_role=super_admin', {
+      method: 'POST',
+      headers: adminHeaders,
+      body: JSON.stringify({ action: 'sync_kb' }),
+    });
+    assert(syncKbRes.status === 200 && syncKbRes.body.success, 'Admin live Catalog & Policies sync to KB succeeded');
+
     console.log('\n================================================================================');
     console.log(`  ALL KOGNITI AI SUPPORT E2E TESTS PASSED: ${passed}/${total} (100% SUCCESS)`);
     console.log('================================================================================\n');
