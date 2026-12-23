@@ -348,6 +348,125 @@ async function run() {
       '10-minute inactivity auto-close sends closing message & marks chat closed for New Chat'
     );
 
+    // 11. Autonomous Engine: Zero-Click Self-Service + Auto-Assign + SLA Escalation + Server-Side Chat Auto-Close
+    console.log('\n--- 11. Full Autonomous Support Engine ---');
+    const storageDir = path.join(process.cwd(), 'data', 'storage');
+    const readSt = (name, fb = []) => {
+      const fp = path.join(storageDir, `${name}.json`);
+      return fs.existsSync(fp) ? JSON.parse(fs.readFileSync(fp, 'utf8')) : fb;
+    };
+    const writeSt = (name, data) => {
+      fs.writeFileSync(path.join(storageDir, `${name}.json`), JSON.stringify(data, null, 2), 'utf8');
+    };
+
+    const origOrders = readSt('b2c_orders', []);
+    const testOrdId = `KM-AUTO-${Date.now()}`;
+    writeSt('b2c_orders', [
+      ...origOrders,
+      {
+        id: testOrdId,
+        orderNumber: testOrdId,
+        customerId: 'cust_test_02',
+        customerEmail: 'neha@example.com',
+        status: 'confirmed',
+        paymentStatus: 'paid',
+        total: 1499,
+        invoiceNumber: 'INV-AUTO-001',
+      },
+    ]);
+
+    const autoSelfChat = await reqJson('/api/ai-support.php?action=chat', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        message: 'Please resend my GST invoice email',
+        customer: { id: 'cust_test_02', name: 'Neha Singh', email: 'neha@example.com', role: 'b2c' },
+      }),
+    });
+    assert(
+      autoSelfChat.status === 200 &&
+        autoSelfChat.body.reply.actionsExecuted?.some((a) => a.tool === 'auto_self_service_resend_gst_invoice' && a.status === 'verified'),
+      'Zero-click autonomous GST invoice self-service executed inside chat turn'
+    );
+    writeSt('b2c_orders', origOrders);
+
+    // Seed an unassigned recent ticket, an SLA-overdue (>30h) ticket, and an inactive >15m conversation
+    const stale30h = new Date(Date.now() - 30 * 3600 * 1000).toISOString();
+    const stale15m = new Date(Date.now() - 15 * 60 * 1000).toISOString();
+    const origTickets = readSt('support_tickets', []);
+    const unassNum = `KM-SUP-2026-990001`;
+    const slaNum = `KM-SUP-2026-990002`;
+    writeSt('support_tickets', [
+      ...origTickets.filter((t) => t.ticketNumber !== unassNum && t.ticketNumber !== slaNum),
+      {
+        ticketNumber: unassNum,
+        customerName: 'Auto Test',
+        customerEmail: 'auto@example.com',
+        department: 'General Customer Support',
+        priority: 'normal',
+        status: 'open',
+        assignedExecutiveName: '',
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+        history: [],
+      },
+      {
+        ticketNumber: slaNum,
+        customerName: 'SLA Test',
+        customerEmail: 'sla@example.com',
+        department: 'Shipping & Logistics',
+        priority: 'normal',
+        status: 'open',
+        assignedExecutiveName: 'Aarav Sharma',
+        createdAt: stale30h,
+        updatedAt: stale30h,
+        history: [],
+      },
+    ]);
+
+    const origConvs = readSt('ai_conversations', []);
+    const staleConvId = `conv_auto_stale_${Date.now()}`;
+    writeSt('ai_conversations', [
+      ...origConvs,
+      {
+        conversationId: staleConvId,
+        sessionToken: 'tok_stale',
+        customerEmail: 'stale@example.com',
+        detectedLanguage: 'en',
+        resolutionState: 'awaiting_confirmation',
+        messages: [
+          { id: 'm1', role: 'user', content: 'Hello', timestamp: stale15m },
+          { id: 'm2', role: 'assistant', content: 'Hi! How can I help?', timestamp: stale15m },
+        ],
+        createdAt: stale15m,
+        updatedAt: stale15m,
+      },
+    ]);
+
+    const autoRunRes = await reqJson('/api/ai-support.php?action=run_autonomous&admin_role=super_admin', {
+      method: 'POST',
+      headers: adminHeaders,
+      body: JSON.stringify({ action: 'run_autonomous', force: true }),
+    });
+    assert(
+      autoRunRes.status === 200 &&
+        autoRunRes.body.success &&
+        autoRunRes.body.summary.ticketsAutoAssigned >= 1 &&
+        autoRunRes.body.summary.slaEscalated >= 1 &&
+        autoRunRes.body.summary.chatsAutoClosed >= 1,
+      'Autonomous Engine cycle auto-assigned tickets, escalated overdue SLA, and auto-closed inactive chats'
+    );
+
+    const updatedTickets = readSt('support_tickets', []);
+    const unassAfter = updatedTickets.find((t) => t.ticketNumber === unassNum);
+    const slaAfter = updatedTickets.find((t) => t.ticketNumber === slaNum);
+    assert(Boolean(unassAfter?.assignedExecutiveName), 'Unassigned ticket automatically assigned to support executive');
+    assert(slaAfter?.status === 'escalated' && slaAfter?.slaBreachedEscalated === true, 'SLA-overdue ticket auto-escalated cleanly');
+
+    const updatedConvs = readSt('ai_conversations', []);
+    const staleAfter = updatedConvs.find((c) => c.conversationId === staleConvId);
+    assert(staleAfter?.resolutionState === 'closed', 'Inactive >10m conversation auto-closed server-side');
+
     console.log('\n================================================================================');
     console.log(`  ALL KOGNITI AI SUPPORT E2E TESTS PASSED: ${passed}/${total} (100% SUCCESS)`);
     console.log('================================================================================\n');

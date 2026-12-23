@@ -1407,8 +1407,27 @@ export interface AiSupportSettings {
     notifySupportEmail: string;
     preserveFullHistory: boolean;
   };
+  automation?: {
+    autonomousEnabled: boolean;
+    autoSyncCatalogAndPolicies: boolean;
+    autoAssignUnassignedTickets: boolean;
+    autoEscalateSlaOverdue: boolean;
+    autoCloseInactiveChats: boolean;
+    autoExecuteSelfService: boolean;
+    autoApproveLearnedKb: boolean;
+    slaThresholdHours: number;
+  };
   updatedAt?: string;
   updatedBy?: string;
+}
+
+export interface AiAutonomousRunSummary {
+  kbSynced: number;
+  ticketsAutoAssigned: number;
+  slaEscalated: number;
+  chatsAutoClosed: number;
+  kbAutoApproved: number;
+  ranAt: string;
 }
 
 export interface AiAnalyticsSummary {
@@ -1457,6 +1476,10 @@ export interface AiAnalyticsSummary {
     shipmozoConfigured: boolean;
     externalLlmConfigured: boolean;
     externalLlmProvider: string;
+  };
+  automationState?: {
+    lastRunAt?: string;
+    lastSummary?: AiAutonomousRunSummary;
   };
 }
 

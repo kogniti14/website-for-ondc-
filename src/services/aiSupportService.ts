@@ -200,7 +200,10 @@ class AiSupportService {
             sessionToken: state.sessionToken,
             message: input.message,
             attachments: input.attachments || [],
-            customer: input.customer || {},
+            customer: {
+              ...(input.customer || {}),
+              currentPath: typeof window !== 'undefined' ? window.location.pathname : '',
+            },
             preferredLanguage: input.preferredLanguage || 'auto',
           }),
         }
@@ -341,6 +344,36 @@ class AiSupportService {
       });
       const data = await res.json();
       return res.ok && data?.success ? data : { success: false, error: data?.error || 'Sync failed' };
+    } catch (err: any) {
+      return { success: false, error: err?.message || 'Network error' };
+    }
+  }
+
+  async runAutonomousCycle(force = true): Promise<{
+    success: boolean;
+    summary?: {
+      kbSynced: number;
+      ticketsAutoAssigned: number;
+      slaEscalated: number;
+      chatsAutoClosed: number;
+      kbAutoApproved: number;
+      ranAt: string;
+    };
+    error?: string;
+  }> {
+    try {
+      const res = await fetch(
+        `${getProductionApiUrl('/api/ai-support.php')}?action=run_autonomous&admin_role=super_admin`,
+        {
+          method: 'POST',
+          headers: getAdminAuthHeaders(),
+          body: JSON.stringify({ action: 'run_autonomous', force }),
+        }
+      );
+      const data = await res.json();
+      return res.ok && data?.success
+        ? { success: true, summary: data.summary }
+        : { success: false, error: data?.error || 'Autonomous cycle failed' };
     } catch (err: any) {
       return { success: false, error: err?.message || 'Network error' };
     }

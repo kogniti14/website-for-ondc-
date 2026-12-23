@@ -892,7 +892,7 @@ export const KognitiAiSupportWidget: React.FC<KognitiAiSupportWidgetProps> = ({
                 <div style={{ fontWeight: 800, fontSize: '0.92rem', display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
                   <span>{config?.assistantName || 'KOGNITI AI Support'}</span>
                   <span style={{ fontSize: '0.6rem', background: 'rgba(52, 211, 153, 0.22)', color: '#A7F3D0', padding: '0.1rem 0.38rem', borderRadius: '999px' }}>
-                    AGENTIC AI
+                    AUTONOMOUS AI
                   </span>
                 </div>
                 <div style={{ fontSize: '0.68rem', color: '#E2E8F0', display: 'flex', alignItems: 'center', gap: '0.32rem' }}>
@@ -1515,6 +1515,38 @@ export const KognitiAiSupportWidget: React.FC<KognitiAiSupportWidgetProps> = ({
             {/* Quick Actions */}
             {(!conversation || displayedMessages.length <= 1) && !sending && (
               <div style={{ marginTop: '0.2rem' }}>
+                {customerCtx.email && (
+                  <div style={{ marginBottom: '0.55rem' }}>
+                    <div style={{ fontSize: '0.68rem', fontWeight: 800, color: '#047857', marginBottom: '0.32rem' }}>
+                      INSTANT AUTONOMOUS ACTIONS
+                    </div>
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.32rem' }}>
+                      {[
+                        'Send my latest order summary email',
+                        'Resend my GST invoice email',
+                        'Send my E-Book library & download link',
+                      ].map((cmdText) => (
+                        <button
+                          key={cmdText}
+                          type="button"
+                          onClick={() => handleSendMessage(cmdText)}
+                          style={{
+                            background: '#ECFDF5',
+                            border: '1px solid #A7F3D0',
+                            borderRadius: '999px',
+                            padding: '0.26rem 0.58rem',
+                            fontSize: '0.7rem',
+                            fontWeight: 700,
+                            color: '#065F46',
+                            cursor: 'pointer',
+                          }}
+                        >
+                          ⚡ {cmdText}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
                 <div style={{ fontSize: '0.7rem', fontWeight: 700, color: '#64748B', marginBottom: '0.4rem' }}>
                   QUICK SUPPORT TOPICS (ENGLISH • हिंदी • HINGLISH)
                 </div>

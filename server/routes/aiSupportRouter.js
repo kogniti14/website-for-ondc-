@@ -159,6 +159,16 @@ const defaultSettings = () => ({
     notifySupportEmail: 'support@kognitiminds.com',
     preserveFullHistory: true,
   },
+  automation: {
+    autonomousEnabled: true,
+    autoSyncCatalogAndPolicies: true,
+    autoAssignUnassignedTickets: true,
+    autoEscalateSlaOverdue: true,
+    autoCloseInactiveChats: true,
+    autoExecuteSelfService: true,
+    autoApproveLearnedKb: false,
+    slaThresholdHours: 24,
+  },
   updatedAt: new Date().toISOString(),
   updatedBy: 'System',
 });
@@ -173,6 +183,7 @@ const getSettings = (includeSecretMeta = false) => {
     priorityRules: { ...def.priorityRules, ...(saved?.priorityRules || {}) },
     workingHours: { ...def.workingHours, ...(saved?.workingHours || {}) },
     humanHandoverSettings: { ...def.humanHandoverSettings, ...(saved?.humanHandoverSettings || {}) },
+    automation: { ...def.automation, ...(saved?.automation || {}) },
   };
   if (includeSecretMeta) {
     const gem = resolveVaultKey('GEMINI_API_KEY');
@@ -624,6 +635,290 @@ const createOrUpdateTicket = async (conv, reason, forceEscalated = false) => {
   return resultTicket;
 };
 
+const syncCatalogAndPoliciesInternal = async (actor = 'Auto-Sync') => {
+  const now = new Date().toISOString();
+  let syncedCount = 0;
+  await withLock(async () => {
+    let docs = seedKbIfNeeded();
+    const prods = readList('products');
+    if (prods.length) {
+      const summary = prods
+        .slice(0, 15)
+        .map(
+          (p) =>
+            `${p.name}: B2C ₹${p.b2cPrice || p.price}, B2B ₹${p.b2bWholesalePrice || p.b2cPrice} (MOQ ${p.b2bMoq || 10}), GST ${p.gstRate || 18}%`
+        )
+        .join(' | ');
+      docs = docs.filter((d) => d.id !== 'kb_live_catalog_sync');
+      docs.unshift({
+        id: 'kb_live_catalog_sync',
+        title: 'Live Product Catalog & Pricing Snapshot',
+        category: 'Product Support',
+        content: summary,
+        keywords: ['product', 'catalog', 'price', 'agroprint', 'wholesale', 'moq', 'gst'],
+        sourceType: 'catalog',
+        approved: true,
+        usageCount: 0,
+        helpfulCount: 0,
+        createdBy: actor,
+        createdAt: now,
+        updatedAt: now,
+      });
+      syncedCount++;
+    }
+    writeJson('ai_kb_documents', docs, false);
+  });
+  return syncedCount;
+};
+
+const executeSelfServiceInternal = async (actRaw, custEmailRaw, custIdRaw, orderIdRaw = '', isAdmin = false) => {
+  const act = String(actRaw || '').trim().toLowerCase();
+  const custEmail = String(custEmailRaw || '').trim();
+  const custId = String(custIdRaw || '').trim();
+  const orderId = String(orderIdRaw || '').trim();
+
+  if (!custEmail || !custId) {
+    return { success: false, statusCode: 401, error: 'Please sign in to execute verified account actions.' };
+  }
+  if (!['resend_order_summary', 'resend_gst_invoice', 'resend_ebook_access'].includes(act)) {
+    return { success: false, statusCode: 400, error: 'Unsupported action' };
+  }
+
+  const collections = act === 'resend_ebook_access' ? ['ebook_orders'] : ['b2c_orders', 'b2b_orders', 'ebook_orders', 'ondc_orders'];
+  let matched = null;
+  let matchedKind = 'Order';
+  for (const col of collections) {
+    const rows = [...readList(col)].reverse();
+    for (const o of rows) {
+      const id = String(o?.id || o?.orderNumber || o?.ondcOrderId || '');
+      const em = String(o?.customerEmail || o?.email || o?.buyerEmail || '').toLowerCase();
+      const cid = String(o?.customerId || o?.userId || '');
+      const belongs = (em && em === custEmail.toLowerCase()) || (cid && cid === custId) || isAdmin;
+      if (orderId) {
+        if (id.toLowerCase() === orderId.toLowerCase() && belongs) {
+          matched = o;
+          matchedKind = col === 'ebook_orders' ? 'E-Book Order' : 'Order';
+          break;
+        }
+      } else if (belongs) {
+        matched = o;
+        matchedKind = col === 'ebook_orders' ? 'E-Book Order' : 'Order';
+        break;
+      }
+    }
+    if (matched) break;
+  }
+
+  if (!matched) {
+    return {
+      success: false,
+      statusCode: 404,
+      error: act === 'resend_ebook_access' ? 'No purchased E-Book order found under your account.' : 'Order not found',
+    };
+  }
+
+  const ordId = String(matched.id || matched.orderNumber || matched.ondcOrderId || orderId);
+  const st = String(matched.status || matched.paymentStatus || matched.orderStatus || 'confirmed');
+  const tot = String(matched.total || matched.grandTotal || matched.totalAmount || '');
+  const invNum = String(matched.invoiceNumber || '');
+
+  let subj = `[Order Summary #${ordId}] Kogniti Minds`;
+  let html = `<p>Dear Customer, here is your verified Order Summary for <strong>#${ordId}</strong>:</p><p>Status: <strong>${st}</strong>${tot ? `<br/>Total: ₹${tot}` : ''}</p>`;
+  if (act === 'resend_ebook_access') {
+    subj = `[E-Book Library & GST Invoice #${ordId}] Kogniti Minds`;
+    html = `<p>Your E-Book purchase <strong>#${ordId}</strong> is verified (${st}).${invNum ? ` Invoice: ${invNum}.` : ''} Access My Library anytime to read online or download PDF.</p>`;
+  } else if (act === 'resend_gst_invoice') {
+    subj = `[GST Tax Invoice Summary #${ordId}] Kogniti Minds`;
+    html = `<p>GST Invoice & Order summary for <strong>#${ordId}</strong>: Status ${st}${invNum ? `, Invoice ${invNum}` : ''}${tot ? `, Total ₹${tot}` : ''}.</p>`;
+  }
+
+  const mail = await dispatchResendEmail(custEmail, subj, html, 'support@kognitiminds.com');
+  await auditLog(custEmail, 'customer', `self_service_${act}`, ordId, mail.sent ? 'Dispatched' : mail.error);
+  return {
+    success: true,
+    orderId: ordId,
+    emailSent: Boolean(mail.sent),
+    message: mail.sent
+      ? `${matchedKind} #${ordId} summary & invoice link emailed to ${custEmail}.`
+      : `${matchedKind} #${ordId} verified (${st}). ${mail.error}`,
+  };
+};
+
+const runAutonomousCycle = async (force = false) => {
+  const settings = getSettings(false);
+  const autoCfg = settings.automation || {};
+  if (autoCfg.autonomousEnabled === false && !force) {
+    return { skipped: true, reason: 'autonomous_disabled' };
+  }
+
+  const state = readJson('ai_automation_state', {});
+  const lastTs = state?.lastRunAt ? Date.parse(state.lastRunAt) : 0;
+  if (!force && lastTs > 0 && Date.now() - lastTs < 300000) {
+    return { skipped: true, reason: 'throttled', state };
+  }
+
+  const now = new Date().toISOString();
+  const nowTs = Date.now();
+  const summary = {
+    kbSynced: 0,
+    ticketsAutoAssigned: 0,
+    slaEscalated: 0,
+    chatsAutoClosed: 0,
+    kbAutoApproved: 0,
+    ranAt: now,
+  };
+
+  if (autoCfg.autoSyncCatalogAndPolicies !== false) {
+    const docs = readJson('ai_kb_documents', []);
+    const catDoc = docs.find((d) => d.id === 'kb_live_catalog_sync');
+    const ageMs = catDoc?.updatedAt ? nowTs - Date.parse(catDoc.updatedAt) : 999999999;
+    if (force || !catDoc || ageMs >= 6 * 3600 * 1000) {
+      summary.kbSynced = await syncCatalogAndPoliciesInternal('Autonomous Engine');
+    }
+  }
+
+  const doAssign = autoCfg.autoAssignUnassignedTickets !== false;
+  const doSla = autoCfg.autoEscalateSlaOverdue !== false;
+  const slaHours = Math.max(1, Number(autoCfg.slaThresholdHours || 24));
+  if (doAssign || doSla) {
+    await withLock(async () => {
+      const tickets = readJson('support_tickets', []);
+      let changed = false;
+      for (const t of tickets) {
+        const st = String(t.status || 'open').toLowerCase();
+        if (st === 'resolved' || st === 'closed') continue;
+
+        if (doAssign && !t.assignedExecutiveName && ['new', 'open', 'escalated'].includes(st)) {
+          const exec = pickExec(t.department || 'General Customer Support');
+          t.assignedExecutiveName = exec.name;
+          t.assignedExecutiveEmail = exec.email;
+          t.updatedAt = now;
+          t.history = t.history || [];
+          t.history.push({
+            timestamp: now,
+            status: t.status || 'open',
+            note: `Auto-assigned to ${exec.name} by Autonomous Support Engine.`,
+            updatedBy: 'Autonomous Support Engine',
+          });
+          summary.ticketsAutoAssigned++;
+          changed = true;
+        }
+
+        if (doSla && !t.slaBreachedEscalated) {
+          const refIso = t.updatedAt || t.createdAt;
+          const refMs = refIso ? Date.parse(refIso) : NaN;
+          if (!Number.isNaN(refMs) && nowTs - refMs >= slaHours * 3600 * 1000) {
+            const currPrio = String(t.priority || 'normal').toLowerCase();
+            const nextPrio = currPrio === 'high' || currPrio === 'critical' ? 'urgent' : 'high';
+            t.priority = nextPrio;
+            t.status = 'escalated';
+            t.slaBreachedEscalated = true;
+            t.updatedAt = now;
+            t.history = t.history || [];
+            t.history.push({
+              timestamp: now,
+              status: 'escalated',
+              note: `SLA threshold (${slaHours}h) exceeded without update — auto-escalated to ${nextPrio}.`,
+              updatedBy: 'Autonomous SLA Monitor',
+            });
+            summary.slaEscalated++;
+            changed = true;
+          }
+        }
+      }
+      if (changed) writeJson('support_tickets', tickets, false);
+    });
+  }
+
+  if (autoCfg.autoCloseInactiveChats !== false) {
+    await withLock(async () => {
+      const convs = readJson('ai_conversations', []);
+      let changed = false;
+      for (const c of convs) {
+        const rs = c.resolutionState || 'active';
+        if (['closed', 'ai_resolved', 'escalated', 'human_active', 'assigned'].includes(rs)) continue;
+        const msgs = c.messages || [];
+        if (msgs.length <= 1) continue;
+        const lastIso = msgs[msgs.length - 1]?.timestamp || c.updatedAt;
+        const lastMs = lastIso ? Date.parse(lastIso) : NaN;
+        if (!Number.isNaN(lastMs) && nowTs - lastMs >= 600 * 1000) {
+          const lang = c.detectedLanguage || 'en';
+          const closingText =
+            lang === 'hinglish' || lang === 'hi'
+              ? 'Pichle 10 minute se aapke side se koi response nahi mila hai, isliye main is chat ko abhi close kar raha hoon. Aap kabhi bhi niche **New Chat** button par click karke nayi baat shuru kar sakte hain!'
+              : "Since we haven't received a response from you for 10 minutes, I am closing this chat session for now. You are welcome to click **Start New Chat** anytime whenever you need assistance again!";
+          c.messages.push({
+            id: `msg_autoclose_${crypto.randomBytes(4).toString('hex')}`,
+            role: 'assistant',
+            senderName: settings.assistantName || 'KOGNITI AI Support',
+            content: closingText,
+            askSatisfactionPrompt: false,
+            suggestedQuickReplies: [],
+            timestamp: now,
+          });
+          c.resolutionState = 'closed';
+          c.resolvedAt = c.resolvedAt || now;
+          c.updatedAt = now;
+          summary.chatsAutoClosed++;
+          changed = true;
+        }
+      }
+      if (changed) writeJson('ai_conversations', convs, false);
+    });
+  }
+
+  if (autoCfg.autoApproveLearnedKb) {
+    const promoted = [];
+    await withLock(async () => {
+      const list = readJson('ai_kb_suggestions', []);
+      let changed = false;
+      for (const s of list) {
+        if (s.status === 'pending_review' && (s.occurrenceCount || 1) >= 2 && s.proposedContent) {
+          s.status = 'approved';
+          s.reviewedBy = 'Autonomous KB Engine';
+          s.reviewedAt = now;
+          s.updatedAt = now;
+          promoted.push(s);
+          summary.kbAutoApproved++;
+          changed = true;
+        }
+      }
+      if (changed) writeJson('ai_kb_suggestions', list, false);
+    });
+    if (promoted.length) {
+      await withLock(async () => {
+        const docs = seedKbIfNeeded();
+        for (const s of promoted) {
+          docs.unshift({
+            id: `kb_auto_${crypto.randomBytes(4).toString('hex')}`,
+            title: s.proposedTitle || 'Auto-Learned Solution',
+            category: s.department || s.issueCategory || 'General Customer Support',
+            content: s.proposedContent,
+            keywords: s.proposedKeywords || [],
+            sourceType: 'learned_solution',
+            approved: true,
+            usageCount: 0,
+            helpfulCount: 0,
+            createdBy: 'Autonomous KB Engine',
+            createdAt: now,
+            updatedAt: now,
+          });
+        }
+        writeJson('ai_kb_documents', docs, false);
+      });
+    }
+  }
+
+  const newState = { lastRunAt: now, lastSummary: summary };
+  writeJson('ai_automation_state', newState, true);
+  const totalChanges =
+    summary.kbSynced + summary.ticketsAutoAssigned + summary.slaEscalated + summary.chatsAutoClosed + summary.kbAutoApproved;
+  if (force || totalChanges > 0) {
+    await auditLog('Autonomous Engine', 'system', 'autonomous_cycle_completed', 'platform', JSON.stringify(summary));
+  }
+  return { skipped: false, summary, state: newState };
+};
+
 const runDiagnostics = async (userText, conv, contextUser, req, preferredLang = 'auto') => {
   const tStart = Date.now();
   const settings = getSettings(false);
@@ -747,6 +1042,65 @@ const runDiagnostics = async (userText, conv, contextUser, req, preferredLang = 
       sentiment,
       responseTimeMs: Math.max(1, Date.now() - tStart),
     };
+  }
+
+  // Zero-Click Autonomous Self-Service Execution for Authenticated Customers
+  const autoExecEnabled = settings.automation?.autonomousEnabled !== false && settings.automation?.autoExecuteSelfService !== false;
+  if (
+    autoExecEnabled &&
+    custEmail &&
+    custId &&
+    /\b(resend|re-send|send|email|mail|bhej|bhejo|download link)\b/i.test(q) &&
+    /\b(order summary|summary|invoice|gst|bill|ebook|e-book|pdf|library|receipt)\b/i.test(q)
+  ) {
+    const reqAction = /\b(ebook|e-book|pdf|library|book)\b/i.test(q)
+      ? 'resend_ebook_access'
+      : /\b(invoice|gst|bill|receipt)\b/i.test(q)
+      ? 'resend_gst_invoice'
+      : 'resend_order_summary';
+    const execRes = await executeSelfServiceInternal(reqAction, custEmail, custId, entities.orderId || conv.detectedOrderId || '', isAdminReq(req));
+    if (execRes.success) {
+      const ordRef = execRes.orderId || 'Latest Verified Order';
+      actions.push({ tool: `auto_self_service_${reqAction}`, status: 'verified', summary: execRes.message });
+      steps.push(`Autonomously executed ${reqAction} for ${ordRef}.`);
+      richCards.push({
+        type: reqAction === 'resend_ebook_access' ? 'ebook_library' : 'order_status',
+        title: reqAction === 'resend_ebook_access' ? 'Autonomous E-Book Access & Invoice' : `Autonomous Action: #${ordRef}`,
+        subtitle: execRes.emailSent ? `Sent to ${custEmail}` : 'Account Verified',
+        badge: execRes.emailSent ? 'EMAILED' : 'VERIFIED',
+        badgeColor: 'emerald',
+        fields: [
+          { label: 'Order Reference', value: `#${ordRef}` },
+          { label: 'Account Email', value: custEmail },
+          { label: 'Delivery Status', value: execRes.emailSent ? 'Email Dispatched' : 'Ready in Dashboard' },
+        ],
+        actions: [
+          reqAction === 'resend_ebook_access'
+            ? { label: 'Open My Library', kind: 'navigate', target: '/library' }
+            : { label: 'View My Orders', kind: 'navigate', target: '/orders' },
+        ],
+      });
+      replyLines.push(
+        lang === 'hinglish' || lang === 'hi'
+          ? `Maine bina wait kiye aapke verified account par yeh action **automatically complete** kar diya hai:\n- **${execRes.message}**`
+          : `I have **automatically completed** this action for your verified account:\n- **${execRes.message}**`
+      );
+      conv.troubleshootingSteps = [...new Set(steps)];
+      conv.resolutionState = 'awaiting_confirmation';
+      return {
+        reply: replyLines.join('\n\n'),
+        entities,
+        actions,
+        richCards,
+        quickReplies: ['Yes, My Issue Is Resolved.', 'No, I Still Need Help.'],
+        askSatisfactionPrompt: true,
+        ticket: null,
+        confidenceScore: 97,
+        detectedLanguage: lang,
+        sentiment,
+        responseTimeMs: Math.max(1, Date.now() - tStart),
+      };
+    }
   }
 
   if (entities.ticketNumber) {
@@ -1134,12 +1488,23 @@ aiSupportRouter.get('/', async (req, res) => {
 
   if (action === 'conversations') {
     if (!isAdminReq(req)) return res.status(401).json({ success: false, error: 'Unauthorized' });
+    await runAutonomousCycle(false);
     const list = readJson('ai_conversations', []).sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt))).slice(0, 200);
     return res.json({ success: true, conversations: list });
   }
 
+  if (action === 'automation_status') {
+    if (!isAdminReq(req)) return res.status(401).json({ success: false, error: 'Unauthorized' });
+    return res.json({
+      success: true,
+      automation: getSettings(false).automation || {},
+      state: readJson('ai_automation_state', {}),
+    });
+  }
+
   if (action === 'analytics') {
     if (!isAdminReq(req)) return res.status(401).json({ success: false, error: 'Unauthorized' });
+    await runAutonomousCycle(false);
     const tickets = readJson('support_tickets', []);
     const convs = readJson('ai_conversations', []);
     const suggestions = readJson('ai_kb_suggestions', []);
@@ -1207,6 +1572,7 @@ aiSupportRouter.get('/', async (req, res) => {
           externalLlmConfigured: Boolean(settings.llmKeyConfigured),
           externalLlmProvider: settings.llmProvider,
         },
+        automationState: readJson('ai_automation_state', {}),
       },
     });
   }
@@ -1284,6 +1650,7 @@ aiSupportRouter.post('/', async (req, res) => {
     if (!rawMsg && !attachments.length) return res.status(400).json({ success: false, error: 'Message cannot be empty' });
 
     const { masked, hadSensitive } = maskSensitiveInput(rawMsg);
+    await runAutonomousCycle(false);
     const convId = String(body.conversationId || '').trim();
     const sessionToken = String(body.sessionToken || '').trim() || crypto.randomBytes(16).toString('hex');
     const contextUser = body.customer || {};
@@ -1585,46 +1952,35 @@ aiSupportRouter.post('/', async (req, res) => {
   }
 
   if (action === 'execute_action') {
-    const act = String(body.selfServiceAction || '').toLowerCase();
     const cu = body.customer || {};
-    if (!cu.email || !cu.id) return res.status(401).json({ success: false, error: 'Sign in required' });
-    if (act === 'resend_order_summary') {
-      const ordId = String(body.orderId || '').trim();
-      let matched = null;
-      for (const col of ['b2c_orders', 'b2b_orders', 'ebook_orders', 'ondc_orders']) {
-        for (const o of readList(col)) {
-          const id = String(o?.id || o?.orderNumber || o?.ondcOrderId || '');
-          const em = String(o?.customerEmail || o?.email || o?.buyerEmail || '').toLowerCase();
-          if (id.toLowerCase() === ordId.toLowerCase() && (em === cu.email.toLowerCase() || isAdminReq(req))) {
-            matched = o;
-            break;
-          }
-        }
-        if (matched) break;
-      }
-      if (!matched) return res.status(404).json({ success: false, error: 'Order not found' });
-      const mail = await dispatchResendEmail(cu.email, `[Order Summary #${ordId}] Kogniti Minds`, `<p>Status: ${matched.status || 'confirmed'}</p>`, 'support@kognitiminds.com');
-      await auditLog(cu.email, 'customer', 'self_service_resend_summary', ordId, mail.sent ? 'Dispatched' : mail.error);
-      return res.json({ success: true, emailSent: mail.sent, message: mail.sent ? `Summary emailed to ${cu.email}.` : `Order verified (#${ordId}). ${mail.error}` });
+    const execRes = await executeSelfServiceInternal(
+      body.selfServiceAction,
+      cu.email,
+      cu.id,
+      body.orderId || '',
+      isAdminReq(req)
+    );
+    if (!execRes.success) {
+      return res.status(execRes.statusCode || 400).json({ success: false, error: execRes.error });
     }
-    return res.status(400).json({ success: false, error: 'Unsupported action' });
+    return res.json(execRes);
+  }
+
+  if (action === 'run_autonomous') {
+    if (!isAdminReq(req)) return res.status(401).json({ success: false, error: 'Unauthorized' });
+    const force = body.force !== false;
+    const cycle = await runAutonomousCycle(force);
+    return res.json({
+      success: true,
+      skipped: Boolean(cycle.skipped),
+      summary: cycle.summary || cycle.state?.lastSummary || {},
+      state: cycle.state || {},
+    });
   }
 
   if (action === 'sync_kb') {
     if (!isAdminReq(req)) return res.status(401).json({ success: false, error: 'Unauthorized' });
-    const now = new Date().toISOString();
-    let syncedCount = 0;
-    await withLock(async () => {
-      let docs = seedKbIfNeeded();
-      const prods = readList('products');
-      if (prods.length) {
-        const summary = prods.slice(0, 15).map((p) => `${p.name}: B2C ₹${p.b2cPrice || p.price}, B2B ₹${p.b2bWholesalePrice || p.b2cPrice}`).join(' | ');
-        docs = docs.filter((d) => d.id !== 'kb_live_catalog_sync');
-        docs.unshift({ id: 'kb_live_catalog_sync', title: 'Live Product Catalog & Pricing Snapshot', category: 'Product Support', content: summary, keywords: ['product', 'catalog', 'price', 'agroprint', 'wholesale', 'moq'], sourceType: 'catalog', approved: true, usageCount: 0, helpfulCount: 0, createdBy: 'Auto-Sync', createdAt: now, updatedAt: now });
-        syncedCount++;
-      }
-      writeJson('ai_kb_documents', docs, false);
-    });
+    const syncedCount = await syncCatalogAndPoliciesInternal('Admin');
     return res.json({ success: true, syncedCount });
   }
 

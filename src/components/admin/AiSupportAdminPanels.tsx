@@ -48,12 +48,29 @@ export const AiAnalyticsPanel: React.FC = () => {
   const [customTo, setCustomTo] = useState('');
   const [analytics, setAnalytics] = useState<AiAnalyticsSummary | null>(null);
   const [loading, setLoading] = useState(true);
+  const [runningAuto, setRunningAuto] = useState(false);
+  const [autoMsg, setAutoMsg] = useState('');
 
   const loadAnalytics = async () => {
     setLoading(true);
     const data = await aiSupportService.getAdminAnalytics(range, customFrom, customTo);
     setAnalytics(data);
     setLoading(false);
+  };
+
+  const handleRunAutonomous = async () => {
+    setRunningAuto(true);
+    setAutoMsg('');
+    const res = await aiSupportService.runAutonomousCycle(true);
+    setRunningAuto(false);
+    if (res.success && res.summary) {
+      setAutoMsg(
+        `Autonomous cycle done: KB synced (${res.summary.kbSynced}), Tickets auto-assigned (${res.summary.ticketsAutoAssigned}), SLA escalated (${res.summary.slaEscalated}), Chats auto-closed (${res.summary.chatsAutoClosed}).`
+      );
+      loadAnalytics();
+    } else {
+      setAutoMsg(res.error || 'Could not execute autonomous cycle.');
+    }
   };
 
   useEffect(() => {
@@ -233,6 +250,32 @@ export const AiAnalyticsPanel: React.FC = () => {
                 </div>
               ))}
             </div>
+          </div>
+
+          {/* Autonomous Engine Live Monitor */}
+          <div className="card" style={{ background: '#F0FDF4', padding: '1rem 1.25rem', borderRadius: '14px', border: '1px solid #BBF7D0' }}>
+            <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: '0.75rem' }}>
+              <div>
+                <h4 style={{ margin: 0, fontSize: '0.92rem', fontWeight: 800, color: '#065F46', display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
+                  <Bot size={16} /> Autonomous Operations Engine (Auto-Sync • Auto-Assign • SLA • Auto-Close)
+                </h4>
+                <div style={{ fontSize: '0.76rem', color: '#047857', marginTop: '0.2rem' }}>
+                  {analytics.automationState?.lastRunAt
+                    ? `Last Autonomous Run: ${new Date(analytics.automationState.lastRunAt).toLocaleString('en-IN')} — Synced KB: ${analytics.automationState.lastSummary?.kbSynced ?? 0} | Auto-Assigned: ${analytics.automationState.lastSummary?.ticketsAutoAssigned ?? 0} | SLA Escalated: ${analytics.automationState.lastSummary?.slaEscalated ?? 0} | Chats Closed: ${analytics.automationState.lastSummary?.chatsAutoClosed ?? 0}`
+                    : 'Engine initializes automatically on support traffic or via manual run.'}
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={handleRunAutonomous}
+                disabled={runningAuto}
+                className="btn btn-primary btn-sm"
+                style={{ background: '#059669', borderColor: '#059669' }}
+              >
+                <Sparkles size={14} /> {runningAuto ? 'Running Autonomous Cycle...' : 'Run Autonomous Cycle Now'}
+              </button>
+            </div>
+            {autoMsg && <div style={{ marginTop: '0.5rem', fontSize: '0.78rem', fontWeight: 700, color: '#065F46' }}>{autoMsg}</div>}
           </div>
         </>
       ) : null}
@@ -665,6 +708,79 @@ export const AiConfigAndAuditPanel: React.FC<{ currentAdminName: string }> = ({ 
           <div>
             <label style={{ display: 'block', fontSize: '0.74rem', fontWeight: 700, marginBottom: '0.25rem' }}>Auto-Reopen Threshold (CSAT ≤)</label>
             <input type="number" min={1} max={4} value={settings.escalationRules.autoReopenOnLowCsatThreshold} onChange={(e) => setSettings({ ...settings, escalationRules: { ...settings.escalationRules, autoReopenOnLowCsatThreshold: Number(e.target.value) } })} style={{ width: '100%', padding: '0.42rem', borderRadius: '6px', border: '1px solid #CBD5E1' }} />
+          </div>
+        </div>
+
+        {/* Full Autonomous Automation Controls */}
+        <div style={{ padding: '0.85rem', borderRadius: '10px', background: '#F0FDF4', border: '1px solid #BBF7D0' }}>
+          <div style={{ fontWeight: 800, fontSize: '0.84rem', color: '#065F46', display: 'flex', alignItems: 'center', gap: '0.4rem', marginBottom: '0.55rem' }}>
+            <Sparkles size={15} /> Autonomous AI Support Automation Controls
+          </div>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: '0.48rem', fontSize: '0.78rem' }}>
+            {(
+              [
+                ['autonomousEnabled', 'Master Autonomous Engine Enabled'],
+                ['autoExecuteSelfService', 'Zero-Click Self-Service (Orders, GST Invoices, E-Books)'],
+                ['autoSyncCatalogAndPolicies', 'Auto-Sync Live Catalog & Policies into AI KB'],
+                ['autoAssignUnassignedTickets', 'Auto-Assign Unassigned Open Tickets by Department'],
+                ['autoEscalateSlaOverdue', 'Auto-Escalate SLA Overdue Tickets'],
+                ['autoCloseInactiveChats', 'Server-Side Auto-Close Inactive Chats (10m)'],
+                ['autoApproveLearnedKb', 'Auto-Approve Repeat Self-Learning KB Suggestions'],
+              ] as const
+            ).map(([key, label]) => {
+              const auto = settings.automation || {
+                autonomousEnabled: true,
+                autoSyncCatalogAndPolicies: true,
+                autoAssignUnassignedTickets: true,
+                autoEscalateSlaOverdue: true,
+                autoCloseInactiveChats: true,
+                autoExecuteSelfService: true,
+                autoApproveLearnedKb: false,
+                slaThresholdHours: 24,
+              };
+              return (
+                <label key={key} style={{ display: 'flex', alignItems: 'center', gap: '0.42rem', cursor: 'pointer', color: '#064E3B', fontWeight: 600 }}>
+                  <input
+                    type="checkbox"
+                    checked={Boolean(auto[key])}
+                    onChange={(e) =>
+                      setSettings({
+                        ...settings,
+                        automation: { ...auto, [key]: e.target.checked },
+                      })
+                    }
+                  />
+                  <span>{label}</span>
+                </label>
+              );
+            })}
+            <div>
+              <label style={{ display: 'block', fontSize: '0.73rem', fontWeight: 700, color: '#065F46', marginBottom: '0.2rem' }}>
+                SLA Auto-Escalation Threshold (Hours)
+              </label>
+              <input
+                type="number"
+                min={1}
+                max={168}
+                value={settings.automation?.slaThresholdHours ?? 24}
+                onChange={(e) =>
+                  setSettings({
+                    ...settings,
+                    automation: {
+                      autonomousEnabled: settings.automation?.autonomousEnabled ?? true,
+                      autoSyncCatalogAndPolicies: settings.automation?.autoSyncCatalogAndPolicies ?? true,
+                      autoAssignUnassignedTickets: settings.automation?.autoAssignUnassignedTickets ?? true,
+                      autoEscalateSlaOverdue: settings.automation?.autoEscalateSlaOverdue ?? true,
+                      autoCloseInactiveChats: settings.automation?.autoCloseInactiveChats ?? true,
+                      autoExecuteSelfService: settings.automation?.autoExecuteSelfService ?? true,
+                      autoApproveLearnedKb: settings.automation?.autoApproveLearnedKb ?? false,
+                      slaThresholdHours: Math.max(1, Number(e.target.value) || 24),
+                    },
+                  })
+                }
+                style={{ width: '100%', padding: '0.38rem', borderRadius: '6px', border: '1px solid #86EFAC' }}
+              />
+            </div>
           </div>
         </div>
 

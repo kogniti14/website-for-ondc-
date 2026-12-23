@@ -288,6 +288,16 @@ function aiDefaultSettings() {
             'notifySupportEmail' => 'support@kognitiminds.com',
             'preserveFullHistory' => true,
         ],
+        'automation' => [
+            'autonomousEnabled' => true,
+            'autoSyncCatalogAndPolicies' => true,
+            'autoAssignUnassignedTickets' => true,
+            'autoEscalateSlaOverdue' => true,
+            'autoCloseInactiveChats' => true,
+            'autoExecuteSelfService' => true,
+            'autoApproveLearnedKb' => false,
+            'slaThresholdHours' => 24,
+        ],
         'updatedAt' => gmdate('c'),
         'updatedBy' => 'System',
     ];
@@ -1106,6 +1116,55 @@ function aiRunBackendDiagnosticsAndBuildReply($userText, &$conv, $contextUser, $
         ];
     }
 
+    // Zero-Click Autonomous Self-Service Execution for Authenticated Customers
+    $autoExecEnabled = ($settings['automation']['autonomousEnabled'] ?? true) && ($settings['automation']['autoExecuteSelfService'] ?? true);
+    if ($autoExecEnabled && $custEmail !== '' && $custId !== '' && preg_match('/\b(resend|re-send|send|email|mail|bhej|bhejo|download link)\b/iu', $q) && preg_match('/\b(order summary|summary|invoice|gst|bill|ebook|e-book|pdf|library|receipt)\b/iu', $q)) {
+        $reqAction = preg_match('/\b(ebook|e-book|pdf|library|book)\b/iu', $q)
+            ? 'resend_ebook_access'
+            : (preg_match('/\b(invoice|gst|bill|receipt)\b/iu', $q) ? 'resend_gst_invoice' : 'resend_order_summary');
+        $execRes = aiExecuteSelfServiceInternal($reqAction, $custEmail, $custId, (string)($entities['orderId'] ?? ($conv['detectedOrderId'] ?? '')));
+        if (!empty($execRes['success'])) {
+            $ordRef = $execRes['orderId'] ?? 'Latest Verified Order';
+            $actions[] = ['tool' => 'auto_self_service_' . $reqAction, 'status' => 'verified', 'summary' => $execRes['message']];
+            $stepsAttempted[] = "Autonomously executed {$reqAction} for {$ordRef}.";
+            $richCards[] = [
+                'type' => $reqAction === 'resend_ebook_access' ? 'ebook_library' : 'order_status',
+                'title' => $reqAction === 'resend_ebook_access' ? 'Autonomous E-Book Access & Invoice' : "Autonomous Action: #{$ordRef}",
+                'subtitle' => $execRes['emailSent'] ? "Sent to {$custEmail}" : 'Account Verified',
+                'badge' => $execRes['emailSent'] ? 'EMAILED' : 'VERIFIED',
+                'badgeColor' => 'emerald',
+                'fields' => [
+                    ['label' => 'Order Reference', 'value' => "#{$ordRef}"],
+                    ['label' => 'Account Email', 'value' => $custEmail],
+                    ['label' => 'Delivery Status', 'value' => $execRes['emailSent'] ? 'Email Dispatched' : 'Ready in Dashboard'],
+                ],
+                'actions' => [
+                    $reqAction === 'resend_ebook_access'
+                        ? ['label' => 'Open My Library', 'kind' => 'navigate', 'target' => '/library']
+                        : ['label' => 'View My Orders', 'kind' => 'navigate', 'target' => '/orders'],
+                ],
+            ];
+            $replyLines[] = ($lang === 'hinglish' || $lang === 'hi')
+                ? "Maine bina wait kiye aapke verified account par yeh action **automatically complete** kar diya hai:\n- **{$execRes['message']}**"
+                : "I have **automatically completed** this action for your verified account:\n- **{$execRes['message']}**";
+            $conv['troubleshootingSteps'] = array_values(array_unique($stepsAttempted));
+            $conv['resolutionState'] = 'awaiting_confirmation';
+            return [
+                'reply' => implode("\n\n", $replyLines),
+                'entities' => $entities,
+                'actions' => $actions,
+                'richCards' => $richCards,
+                'quickReplies' => ['Yes, My Issue Is Resolved.', 'No, I Still Need Help.'],
+                'askSatisfactionPrompt' => true,
+                'ticket' => null,
+                'confidenceScore' => 97,
+                'detectedLanguage' => $lang,
+                'sentiment' => $sentiment,
+                'responseTimeMs' => max(1, (int)round((microtime(true) - $tStart) * 1000)),
+            ];
+        }
+    }
+
     // Track Existing Ticket Lookup
     if (!empty($entities['ticketNumber'])) {
         $tNum = $entities['ticketNumber'];
@@ -1890,5 +1949,342 @@ function aiComputeAnalytics($range = '30d', $from = '', $to = '') {
             'externalLlmConfigured' => !empty($settings['llmKeyConfigured']),
             'externalLlmProvider' => $settings['llmProvider'] ?? 'built_in',
         ],
+        'automationState' => aiReadCollection('ai_automation_state', []),
     ];
+}
+
+function aiSyncCatalogAndPoliciesInternal($actor = 'Auto-Sync') {
+    $now = gmdate('c');
+    $syncedCount = 0;
+    aiWithLock('ai_kb_documents', function () use ($now, $actor, &$syncedCount) {
+        $docs = aiSeedKnowledgeBaseIfNeeded();
+        $products = aiReadList('products');
+        if (count($products) > 0) {
+            $lines = [];
+            foreach (array_slice($products, 0, 15) as $p) {
+                $lines[] = ($p['name'] ?? 'Product') . ': B2C ₹' . ($p['b2cPrice'] ?? $p['price'] ?? 'N/A') . ', B2B ₹' . ($p['b2bWholesalePrice'] ?? $p['b2cPrice'] ?? 'N/A') . ' (MOQ ' . ($p['b2bMoq'] ?? 10) . '), GST ' . ($p['gstRate'] ?? 18) . '%';
+            }
+            $catDoc = [
+                'id' => 'kb_live_catalog_sync',
+                'title' => 'Live Product Catalog & Pricing Snapshot',
+                'category' => 'Product Support',
+                'content' => implode(' | ', $lines),
+                'keywords' => ['product', 'catalog', 'price', 'agroprint', 'wholesale', 'moq', 'gst'],
+                'sourceType' => 'catalog',
+                'approved' => true,
+                'usageCount' => 0,
+                'helpfulCount' => 0,
+                'createdBy' => $actor,
+                'createdAt' => $now,
+                'updatedAt' => $now,
+            ];
+            $docs = array_values(array_filter($docs, function ($d) { return ($d['id'] ?? '') !== 'kb_live_catalog_sync'; }));
+            array_unshift($docs, $catDoc);
+            $syncedCount++;
+        }
+        $policies = aiReadCollection('policies', []);
+        if (is_array($policies) && count($policies) > 0) {
+            foreach ($policies as $k => $pv) {
+                $title = is_array($pv) ? ($pv['title'] ?? ucfirst((string)$k)) : ucfirst((string)$k);
+                $bodyTxt = is_array($pv) ? substr(strip_tags(json_encode($pv)), 0, 500) : substr(strip_tags((string)$pv), 0, 500);
+                if ($bodyTxt === '') continue;
+                $pid = 'kb_policy_' . preg_replace('/[^a-z0-9_]/i', '', (string)$k);
+                $docs = array_values(array_filter($docs, function ($d) use ($pid) { return ($d['id'] ?? '') !== $pid; }));
+                array_unshift($docs, [
+                    'id' => $pid,
+                    'title' => "Live Website Policy: {$title}",
+                    'category' => 'General Customer Support',
+                    'content' => $bodyTxt,
+                    'keywords' => [strtolower((string)$k), 'policy', 'terms', 'refund', 'shipping', 'privacy'],
+                    'sourceType' => 'policy',
+                    'approved' => true,
+                    'usageCount' => 0,
+                    'helpfulCount' => 0,
+                    'createdBy' => $actor,
+                    'createdAt' => $now,
+                    'updatedAt' => $now,
+                ]);
+                $syncedCount++;
+            }
+        }
+        aiWriteCollection('ai_kb_documents', $docs, false);
+    });
+    return $syncedCount;
+}
+
+function aiExecuteSelfServiceInternal($act, $custEmail, $custId, $orderId = '') {
+    $act = strtolower(trim((string)$act));
+    $custEmail = trim((string)$custEmail);
+    $custId = trim((string)$custId);
+    $orderId = trim((string)$orderId);
+
+    if ($custEmail === '' || $custId === '') {
+        return ['success' => false, 'statusCode' => 401, 'error' => 'Please sign in to execute verified account actions.'];
+    }
+
+    if (!in_array($act, ['resend_order_summary', 'resend_gst_invoice', 'resend_ebook_access'], true)) {
+        return ['success' => false, 'statusCode' => 400, 'error' => 'Unsupported self-service action'];
+    }
+
+    $collections = $act === 'resend_ebook_access'
+        ? ['ebook_orders']
+        : ['b2c_orders', 'b2b_orders', 'ebook_orders', 'ondc_orders'];
+
+    $matched = null;
+    $matchedKind = 'Order';
+    foreach ($collections as $col) {
+        $rows = array_reverse(aiReadList($col));
+        foreach ($rows as $o) {
+            $id = (string)($o['id'] ?? $o['orderNumber'] ?? $o['ondcOrderId'] ?? '');
+            $em = strtolower((string)($o['customerEmail'] ?? $o['email'] ?? $o['buyerEmail'] ?? ''));
+            $cid = (string)($o['customerId'] ?? $o['userId'] ?? '');
+            $belongs = ($em !== '' && $em === strtolower($custEmail)) || ($cid !== '' && $cid === $custId) || aiIsAdminAuthorized();
+            if ($orderId !== '') {
+                if (strcasecmp($id, $orderId) === 0 && $belongs) {
+                    $matched = $o;
+                    $matchedKind = $col === 'ebook_orders' ? 'E-Book Order' : 'Order';
+                    break 2;
+                }
+            } elseif ($belongs) {
+                $matched = $o;
+                $matchedKind = $col === 'ebook_orders' ? 'E-Book Order' : 'Order';
+                break 2;
+            }
+        }
+    }
+
+    if (!$matched) {
+        return [
+            'success' => false,
+            'statusCode' => 404,
+            'error' => $act === 'resend_ebook_access'
+                ? 'No purchased E-Book order found under your account.'
+                : 'No matching order found under your account.',
+        ];
+    }
+
+    $ordId = (string)($matched['id'] ?? $matched['orderNumber'] ?? $matched['ondcOrderId'] ?? $orderId);
+    $st = (string)($matched['status'] ?? $matched['paymentStatus'] ?? $matched['orderStatus'] ?? 'confirmed');
+    $tot = (string)($matched['total'] ?? $matched['grandTotal'] ?? $matched['totalAmount'] ?? '');
+    $invNum = (string)($matched['invoiceNumber'] ?? '');
+
+    if ($act === 'resend_ebook_access') {
+        $subj = "[E-Book Library & GST Invoice #{$ordId}] Kogniti Minds";
+        $bodyHtml = "<p>Dear Customer, your E-Book purchase <strong>#{$ordId}</strong> is verified (Status: <strong>{$st}</strong>).</p>"
+            . ($invNum !== '' ? "<p>GST Invoice Number: <strong>{$invNum}</strong></p>" : '')
+            . "<p>Open <strong>My Account → My Library</strong> (<a href=\"https://www.kognitiminds.com/my-library\">www.kognitiminds.com/my-library</a>) to read online or generate a fresh PDF download link and GST Tax Invoice.</p>";
+    } elseif ($act === 'resend_gst_invoice') {
+        $subj = "[GST Tax Invoice Summary #{$ordId}] Kogniti Minds";
+        $bodyHtml = "<p>Dear Customer, here is your verified GST Invoice & Order summary for <strong>#{$ordId}</strong>:</p>"
+            . "<p>Status: <strong>{$st}</strong>" . ($invNum !== '' ? "<br/>Invoice No: <strong>{$invNum}</strong>" : '') . ($tot ? "<br/>Total: ₹{$tot}" : '') . "</p>"
+            . "<p>Download your official PDF GST Tax Invoice anytime inside your account dashboard.</p>";
+    } else {
+        $subj = "[Order Summary #{$ordId}] Kogniti Minds";
+        $bodyHtml = "<p>Dear Customer, here is your verified Order Summary for <strong>#{$ordId}</strong>:</p>"
+            . "<p>Status: <strong>{$st}</strong>" . ($tot ? "<br/>Total: ₹{$tot}" : '') . "</p>"
+            . "<p>Download your GST Tax Invoice from My Orders / My Library anytime.</p>";
+    }
+
+    $mail = aiDispatchResendEmail($custEmail, $subj, $bodyHtml, 'support@kognitiminds.com');
+    aiAuditLog($custEmail, 'customer', 'self_service_' . $act, $ordId, !empty($mail['sent']) ? 'Email dispatched' : ('Verified (' . ($mail['error'] ?? 'no email key') . ')'));
+
+    $msg = !empty($mail['sent'])
+        ? "{$matchedKind} #{$ordId} summary & invoice link emailed to {$custEmail}."
+        : "{$matchedKind} #{$ordId} verified (Status: {$st}). Note: " . ($mail['error'] ?? 'Email provider key missing.');
+
+    return [
+        'success' => true,
+        'orderId' => $ordId,
+        'emailSent' => !empty($mail['sent']),
+        'message' => $msg,
+    ];
+}
+
+function aiRunAutonomousCycle($force = false) {
+    $settings = aiGetSettings(false);
+    $autoCfg = $settings['automation'] ?? [];
+    if (isset($autoCfg['autonomousEnabled']) && $autoCfg['autonomousEnabled'] === false && !$force) {
+        return ['skipped' => true, 'reason' => 'autonomous_disabled'];
+    }
+
+    $state = aiReadCollection('ai_automation_state', []);
+    $lastTs = !empty($state['lastRunAt']) ? strtotime((string)$state['lastRunAt']) : 0;
+    if (!$force && $lastTs > 0 && (time() - $lastTs) < 300) {
+        return ['skipped' => true, 'reason' => 'throttled', 'state' => $state];
+    }
+
+    $now = gmdate('c');
+    $nowTs = time();
+    $summary = [
+        'kbSynced' => 0,
+        'ticketsAutoAssigned' => 0,
+        'slaEscalated' => 0,
+        'chatsAutoClosed' => 0,
+        'kbAutoApproved' => 0,
+        'ranAt' => $now,
+    ];
+
+    // 1. Auto-sync live catalog & policies if missing or > 6 hours old (or forced)
+    if (!isset($autoCfg['autoSyncCatalogAndPolicies']) || $autoCfg['autoSyncCatalogAndPolicies']) {
+        $docs = aiReadCollection('ai_kb_documents', []);
+        $catDoc = null;
+        foreach ($docs as $d) {
+            if (($d['id'] ?? '') === 'kb_live_catalog_sync') { $catDoc = $d; break; }
+        }
+        $catAge = $catDoc && !empty($catDoc['updatedAt']) ? ($nowTs - (int)strtotime((string)$catDoc['updatedAt'])) : 999999;
+        if ($force || !$catDoc || $catAge >= 21600) {
+            $summary['kbSynced'] = aiSyncCatalogAndPoliciesInternal('Autonomous Engine');
+        }
+    }
+
+    // 2 & 3. Auto-assign unassigned tickets & Auto-escalate overdue SLA tickets
+    $doAssign = !isset($autoCfg['autoAssignUnassignedTickets']) || !empty($autoCfg['autoAssignUnassignedTickets']);
+    $doSla = !isset($autoCfg['autoEscalateSlaOverdue']) || !empty($autoCfg['autoEscalateSlaOverdue']);
+    $slaHours = max(1, (int)($autoCfg['slaThresholdHours'] ?? 24));
+    if ($doAssign || $doSla) {
+        aiWithLock('support_tickets', function () use ($doAssign, $doSla, $slaHours, $now, $nowTs, &$summary) {
+            $tickets = aiReadCollection('support_tickets', []);
+            $changed = false;
+            foreach ($tickets as $i => $t) {
+                $st = strtolower((string)($t['status'] ?? 'open'));
+                if (in_array($st, ['resolved', 'closed'], true)) continue;
+
+                if ($doAssign && empty($t['assignedExecutiveName']) && in_array($st, ['new', 'open', 'escalated'], true)) {
+                    $exec = aiPickExecutiveForDepartment((string)($t['department'] ?? 'General Customer Support'));
+                    $tickets[$i]['assignedExecutiveName'] = $exec['name'];
+                    $tickets[$i]['assignedExecutiveEmail'] = $exec['email'];
+                    $tickets[$i]['updatedAt'] = $now;
+                    $tickets[$i]['history'] = $tickets[$i]['history'] ?? [];
+                    $tickets[$i]['history'][] = [
+                        'timestamp' => $now,
+                        'status' => $tickets[$i]['status'] ?? 'open',
+                        'note' => "Auto-assigned to {$exec['name']} by Autonomous Support Engine.",
+                        'updatedBy' => 'Autonomous Support Engine',
+                    ];
+                    $summary['ticketsAutoAssigned']++;
+                    $changed = true;
+                }
+
+                if ($doSla && empty($tickets[$i]['slaBreachedEscalated'])) {
+                    $refIso = $tickets[$i]['updatedAt'] ?? ($tickets[$i]['createdAt'] ?? '');
+                    $refTs = $refIso !== '' ? strtotime((string)$refIso) : false;
+                    if ($refTs !== false && ($nowTs - $refTs) >= ($slaHours * 3600)) {
+                        $currPrio = strtolower((string)($tickets[$i]['priority'] ?? 'normal'));
+                        $nextPrio = ($currPrio === 'high' || $currPrio === 'critical') ? 'urgent' : 'high';
+                        $tickets[$i]['priority'] = $nextPrio;
+                        $tickets[$i]['status'] = 'escalated';
+                        $tickets[$i]['slaBreachedEscalated'] = true;
+                        $tickets[$i]['updatedAt'] = $now;
+                        $tickets[$i]['history'] = $tickets[$i]['history'] ?? [];
+                        $tickets[$i]['history'][] = [
+                            'timestamp' => $now,
+                            'status' => 'escalated',
+                            'note' => "SLA threshold ({$slaHours}h) exceeded without update — auto-escalated to {$nextPrio}.",
+                            'updatedBy' => 'Autonomous SLA Monitor',
+                        ];
+                        $summary['slaEscalated']++;
+                        $changed = true;
+                    }
+                }
+            }
+            if ($changed) {
+                aiWriteCollection('support_tickets', $tickets, false);
+            }
+        });
+    }
+
+    // 4. Server-side auto-close for AI chats inactive >= 10 minutes
+    if (!isset($autoCfg['autoCloseInactiveChats']) || !empty($autoCfg['autoCloseInactiveChats'])) {
+        aiWithLock('ai_conversations', function () use ($now, $nowTs, $settings, &$summary) {
+            $convs = aiReadCollection('ai_conversations', []);
+            $changed = false;
+            foreach ($convs as $i => $c) {
+                $rs = $c['resolutionState'] ?? 'active';
+                if (in_array($rs, ['closed', 'ai_resolved', 'escalated', 'human_active', 'assigned'], true)) continue;
+                $msgs = $c['messages'] ?? [];
+                if (count($msgs) <= 1) continue;
+                $lastMsg = $msgs[count($msgs) - 1];
+                $lastIso = $lastMsg['timestamp'] ?? ($c['updatedAt'] ?? '');
+                $lastTsMsg = $lastIso !== '' ? strtotime((string)$lastIso) : false;
+                if ($lastTsMsg !== false && ($nowTs - $lastTsMsg) >= 600) {
+                    $lang = $c['detectedLanguage'] ?? 'en';
+                    $closingText = ($lang === 'hinglish' || $lang === 'hi')
+                        ? "Pichle 10 minute se aapke side se koi response nahi mila hai, isliye main is chat ko abhi close kar raha hoon. Aap kabhi bhi niche **New Chat** button par click karke nayi baat shuru kar sakte hain!"
+                        : "Since we haven't received a response from you for 10 minutes, I am closing this chat session for now. You are welcome to click **Start New Chat** anytime whenever you need assistance again!";
+                    $convs[$i]['messages'][] = [
+                        'id' => 'msg_autoclose_' . bin2hex(random_bytes(4)),
+                        'role' => 'assistant',
+                        'senderName' => $settings['assistantName'] ?? 'KOGNITI AI Support',
+                        'content' => $closingText,
+                        'askSatisfactionPrompt' => false,
+                        'suggestedQuickReplies' => [],
+                        'timestamp' => $now,
+                    ];
+                    $convs[$i]['resolutionState'] = 'closed';
+                    $convs[$i]['resolvedAt'] = $convs[$i]['resolvedAt'] ?? $now;
+                    $convs[$i]['updatedAt'] = $now;
+                    $summary['chatsAutoClosed']++;
+                    $changed = true;
+                }
+            }
+            if ($changed) {
+                aiWriteCollection('ai_conversations', $convs, false);
+            }
+        });
+    }
+
+    // 5. Optional auto-approve repeated self-learning KB suggestions when enabled by Admin
+    if (!empty($autoCfg['autoApproveLearnedKb'])) {
+        $promoted = [];
+        aiWithLock('ai_kb_suggestions', function () use ($now, &$promoted, &$summary) {
+            $list = aiReadCollection('ai_kb_suggestions', []);
+            $changed = false;
+            foreach ($list as $i => $s) {
+                if (($s['status'] ?? '') === 'pending_review' && (int)($s['occurrenceCount'] ?? 1) >= 2 && !empty($s['proposedContent'])) {
+                    $list[$i]['status'] = 'approved';
+                    $list[$i]['reviewedBy'] = 'Autonomous KB Engine';
+                    $list[$i]['reviewedAt'] = $now;
+                    $list[$i]['updatedAt'] = $now;
+                    $promoted[] = $list[$i];
+                    $summary['kbAutoApproved']++;
+                    $changed = true;
+                }
+            }
+            if ($changed) {
+                aiWriteCollection('ai_kb_suggestions', $list, false);
+            }
+        });
+        if (count($promoted) > 0) {
+            aiWithLock('ai_kb_documents', function () use ($promoted, $now) {
+                $docs = aiSeedKnowledgeBaseIfNeeded();
+                foreach ($promoted as $s) {
+                    $docs[] = [
+                        'id' => 'kb_auto_' . bin2hex(random_bytes(4)),
+                        'title' => $s['proposedTitle'] ?? 'Auto-Learned Solution',
+                        'category' => $s['department'] ?? ($s['issueCategory'] ?? 'General Customer Support'),
+                        'content' => $s['proposedContent'],
+                        'keywords' => $s['proposedKeywords'] ?? [],
+                        'sourceType' => 'learned_solution',
+                        'approved' => true,
+                        'usageCount' => 0,
+                        'helpfulCount' => 0,
+                        'createdBy' => 'Autonomous KB Engine',
+                        'createdAt' => $now,
+                        'updatedAt' => $now,
+                    ];
+                }
+                aiWriteCollection('ai_kb_documents', $docs, false);
+            });
+        }
+    }
+
+    $newState = ['lastRunAt' => $now, 'lastSummary' => $summary];
+    aiWriteCollection('ai_automation_state', $newState, true);
+
+    $totalChanges = $summary['kbSynced'] + $summary['ticketsAutoAssigned'] + $summary['slaEscalated'] + $summary['chatsAutoClosed'] + $summary['kbAutoApproved'];
+    if ($force || $totalChanges > 0) {
+        aiAuditLog('Autonomous Engine', 'system', 'autonomous_cycle_completed', 'platform', json_encode($summary));
+    }
+
+    return ['skipped' => false, 'summary' => $summary, 'state' => $newState];
 }
