@@ -26,8 +26,11 @@ import {
   ErpAuditLog,
   ErpModuleKey,
   ErpPermissionAction,
+  ErpAuthSession,
 } from '../types';
 import { getAdminAuthHeaders, isLocalhost } from './apiConfig';
+
+export const KM_ERP_AUTH_STORAGE_KEY = 'km_erp_auth_session';
 
 export interface ErpActorIdentity {
   email: string;
@@ -38,6 +41,98 @@ export interface ErpActorIdentity {
 class ErpService {
   private currentActor: ErpActorIdentity | null = null;
   private currentStoreId: string = '';
+
+  constructor() {
+    const saved = this.getErpAuthSession();
+    if (saved) {
+      this.currentActor = {
+        email: saved.email,
+        userId: saved.userId,
+        name: saved.full_name,
+      };
+    }
+  }
+
+  getErpAuthSession(): ErpAuthSession | null {
+    if (typeof window === 'undefined') return null;
+    try {
+      const raw = window.localStorage.getItem(KM_ERP_AUTH_STORAGE_KEY);
+      if (!raw) return null;
+      const parsed = JSON.parse(raw) as ErpAuthSession;
+      return parsed && parsed.email && parsed.userId ? parsed : null;
+    } catch {
+      return null;
+    }
+  }
+
+  saveErpAuthSession(session: ErpAuthSession) {
+    if (typeof window !== 'undefined') {
+      window.localStorage.setItem(KM_ERP_AUTH_STORAGE_KEY, JSON.stringify(session));
+      window.dispatchEvent(new CustomEvent('km:erp-auth-changed', { detail: session }));
+    }
+    this.setActor({
+      email: session.email,
+      userId: session.userId,
+      name: session.full_name,
+    });
+    if (session.storeId) {
+      this.setActiveStoreId(session.storeId);
+    }
+  }
+
+  clearErpAuthSession() {
+    if (typeof window !== 'undefined') {
+      window.localStorage.removeItem(KM_ERP_AUTH_STORAGE_KEY);
+      window.dispatchEvent(new CustomEvent('km:erp-auth-changed', { detail: null }));
+    }
+    this.currentActor = null;
+    this.currentStoreId = '';
+  }
+
+  async ownerRegister(payload: { full_name: string; email: string; mobile?: string; password: string }) {
+    const res = await this.requestJson<{ success: boolean; erpSession: ErpAuthSession }>('auth/owner-register', {
+      method: 'POST',
+      body: payload,
+    });
+    if (res.erpSession) this.saveErpAuthSession(res.erpSession);
+    return res;
+  }
+
+  async ownerLogin(payload: { email: string; password: string }) {
+    const res = await this.requestJson<{ success: boolean; erpSession: ErpAuthSession }>('auth/owner-login', {
+      method: 'POST',
+      body: payload,
+    });
+    if (res.erpSession) this.saveErpAuthSession(res.erpSession);
+    return res;
+  }
+
+  async googleErpLogin(payload: { email: string; full_name?: string; firebaseUid?: string }) {
+    const res = await this.requestJson<{ success: boolean; erpSession: ErpAuthSession }>('auth/google-login', {
+      method: 'POST',
+      body: payload,
+    });
+    if (res.erpSession) this.saveErpAuthSession(res.erpSession);
+    return res;
+  }
+
+  async staffLogin(payload: { store_code?: string; identifier: string; password: string }) {
+    const res = await this.requestJson<{ success: boolean; erpSession: ErpAuthSession }>('auth/staff-login', {
+      method: 'POST',
+      body: payload,
+    });
+    if (res.erpSession) this.saveErpAuthSession(res.erpSession);
+    return res;
+  }
+
+  async staffActivatePassword(payload: { store_code: string; identifier: string; new_password: string }) {
+    const res = await this.requestJson<{ success: boolean; erpSession: ErpAuthSession }>('auth/staff-activate', {
+      method: 'POST',
+      body: payload,
+    });
+    if (res.erpSession) this.saveErpAuthSession(res.erpSession);
+    return res;
+  }
 
   setActor(actor: ErpActorIdentity | null) {
     this.currentActor = actor;

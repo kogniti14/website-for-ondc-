@@ -381,6 +381,70 @@ async function runSuite() {
     const admAnalytics = await reqJson(baseUrl, `/admin/store-analytics?storeId=${storeA.store_id}`, { headers: adminHeaders });
     assert(admAnalytics.status === 200 && admAnalytics.json?.analytics?.invoiceCount === 4, 'Super Admin retrieved audited read-only analytics (4 invoices verified)');
 
+    // 8. Isolated Store Owner & Staff Authentication
+    console.log('\n--- 8. Isolated Store Admin / Owner & Staff Authentication ---');
+    const regOwnerRes = await reqJson(baseUrl, '/auth/owner-register', {
+      method: 'POST',
+      body: {
+        full_name: 'Isolated Owner',
+        email: 'isolated.owner@teststore.in',
+        mobile: '9876543210',
+        password: 'StorePass@123',
+      },
+    });
+    assert(regOwnerRes.status === 201 && regOwnerRes.json?.erpSession?.accountType === 'owner', 'Store Owner registered into isolated ERP registry');
+
+    const badOwnerLogin = await reqJson(baseUrl, '/auth/owner-login', {
+      method: 'POST',
+      body: { email: 'isolated.owner@teststore.in', password: 'WrongPassword' },
+    });
+    assert(badOwnerLogin.status === 401, 'Invalid Store Owner password rejected (HTTP 401)');
+
+    const okOwnerLogin = await reqJson(baseUrl, '/auth/owner-login', {
+      method: 'POST',
+      body: { email: 'isolated.owner@teststore.in', password: 'StorePass@123' },
+    });
+    assert(okOwnerLogin.status === 200 && okOwnerLogin.json?.erpSession?.token?.startsWith('erp_tok_'), 'Store Owner login succeeded with isolated session token');
+
+    // Set Staff Password for staff1@teststore.in and test Staff Login
+    const teamList = await reqJson(baseUrl, `/team?storeId=${storeA.store_id}`, { headers: ownerAHeaders });
+    const staff1Rec = (teamList.json?.members || []).find((m) => m.email === firstSalesEmail);
+    assert(staff1Rec && staff1Rec.password_hash === undefined, 'password_hash stripped from GET /team responses');
+
+    const setStaffPwd = await reqJson(baseUrl, `/team?storeId=${storeA.store_id}`, {
+      method: 'PUT',
+      headers: ownerAHeaders,
+      body: { id: staff1Rec.id, staff_password: 'StaffLogin@99' },
+    });
+    assert(setStaffPwd.status === 200 && setStaffPwd.json?.member?.hasPassword === true, 'Store Owner assigned dedicated Staff Login password');
+
+    const badStaffLogin = await reqJson(baseUrl, '/auth/staff-login', {
+      method: 'POST',
+      body: { store_code: storeA.store_code, identifier: firstSalesEmail, password: 'WrongStaffPassword' },
+    });
+    assert(badStaffLogin.status === 401, 'Wrong Staff Login password rejected (HTTP 401)');
+
+    const okStaffLogin = await reqJson(baseUrl, '/auth/staff-login', {
+      method: 'POST',
+      body: { store_code: storeA.store_code, identifier: firstSalesEmail, password: 'StaffLogin@99' },
+    });
+    assert(
+      okStaffLogin.status === 200 &&
+        okStaffLogin.json?.erpSession?.accountType === 'staff' &&
+        okStaffLogin.json?.erpSession?.storeId === storeA.store_id,
+      'Dedicated Staff Login verified against Store Code & isolated staff session returned'
+    );
+
+    // First-time Staff Activate for replacementMem (invited without password)
+    const staffActRes = await reqJson(baseUrl, '/auth/staff-activate', {
+      method: 'POST',
+      body: { store_code: storeA.store_code, identifier: 'staff6@teststore.in', new_password: 'NewStaffPass@88' },
+    });
+    assert(
+      staffActRes.status === 200 && staffActRes.json?.erpSession?.accountType === 'staff',
+      'First-time Staff password activation succeeded and issued isolated staff session'
+    );
+
     console.log('\n================================================================================');
     console.log(`  ALL ERP & MULTI-TENANT SECURITY TESTS PASSED: ${passed}/${total} (100% SUCCESS)`);
     console.log('================================================================================');

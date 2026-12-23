@@ -143,11 +143,28 @@ export interface StoreMembership {
   role_label: string;
   permissions: ErpPermissionsMap;
   status: 'invited' | 'active' | 'deactivated';
+  hasPassword?: boolean;
+  needs_password_setup?: boolean;
   invited_by: string;
   invited_at: string;
   accepted_at?: string;
   last_active_at?: string;
   access_reset_at?: string;
+}
+
+export interface ErpAuthSession {
+  userId: string;
+  email: string;
+  full_name: string;
+  mobile?: string;
+  accountType: 'owner' | 'staff';
+  storeId?: string;
+  storeCode?: string;
+  storeName?: string;
+  roleKey?: ErpRoleKey;
+  roleLabel?: string;
+  token: string;
+  loggedInAt: string;
 }
 
 export interface ErpStoreSettings {

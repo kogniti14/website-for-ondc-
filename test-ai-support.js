@@ -311,8 +311,8 @@ async function run() {
     });
     assert(
       quoteChat.status === 200 &&
-        Array.isArray(quoteChat.body.reply.richCards) &&
-        quoteChat.body.reply.richCards.some((c) => c.type === 'bulk_quote'),
+      Array.isArray(quoteChat.body.reply.richCards) &&
+      quoteChat.body.reply.richCards.some((c) => c.type === 'bulk_quote'),
       'Generated live GSTIN validation & interactive B2B wholesale bulk quote card'
     );
     assert(typeof quoteChat.body.reply.confidenceScore === 'number' && quoteChat.body.reply.confidenceScore >= 90, 'Confidence score computed on verified backend calculation');
@@ -343,8 +343,8 @@ async function run() {
     });
     assert(
       closeRes.status === 200 &&
-        closeRes.body.conversation.resolutionState === 'closed' &&
-        closeRes.body.conversation.messages.some((m) => m.id.startsWith('msg_autoclose_')),
+      closeRes.body.conversation.resolutionState === 'closed' &&
+      closeRes.body.conversation.messages.some((m) => m.id.startsWith('msg_autoclose_')),
       '10-minute inactivity auto-close sends closing message & marks chat closed for New Chat'
     );
 

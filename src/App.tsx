@@ -1073,12 +1073,6 @@ const MainApp: React.FC = () => {
               }
               setActiveTab('store-dashboard');
             }}
-            onRequireLogin={(mode, notice) =>
-              handleOpenAuth(
-                mode || 'login',
-                notice || 'Sign in or create an account to register & manage your Offline Store ERP.'
-              )
-            }
           />
         )}
 

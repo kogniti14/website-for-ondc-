@@ -21,10 +21,11 @@ import {
   Menu,
   X,
   RefreshCw,
+  LogOut,
+  ShieldCheck,
 } from 'lucide-react';
-import { useAuth } from '../../context/AuthContext';
 import { erpService } from '../../services/erpService';
-import { OfflineStore, ErpModuleKey, ErpInvoice, ErpNotification } from '../../types';
+import { OfflineStore, ErpModuleKey, ErpInvoice, ErpNotification, ErpAuthSession } from '../../types';
 import { ErpHomeTab, ErpCustomersTab, ErpInventoryTab } from '../../components/erp/ErpHomeAndCatalogTabs';
 import {
   ErpQuotesTab,
@@ -71,10 +72,21 @@ export const StoreOwnerDashboardPage: React.FC<StoreOwnerDashboardPageProps> = (
   initialStoreId,
   onBackToPortal,
 }) => {
-  const { role, b2cUser, b2bBusiness, currentAdminUser, firebaseUser } = useAuth();
-  const userEmail = b2cUser?.email || b2bBusiness?.businessEmail || currentAdminUser?.email || firebaseUser?.email || '';
-  const userId = b2cUser?.id || b2bBusiness?.id || currentAdminUser?.id || firebaseUser?.uid || userEmail;
-  const userName = b2cUser?.name || b2bBusiness?.contactPerson || currentAdminUser?.name || firebaseUser?.displayName || '';
+  // Completely isolated ERP Auth Session — separate from Website Customer & Website Admin Panel
+  const [erpSession, setErpSession] = useState<ErpAuthSession | null>(() => erpService.getErpAuthSession());
+  const userEmail = erpSession?.email || '';
+  const userId = erpSession?.userId || '';
+  const userName = erpSession?.full_name || '';
+
+  useEffect(() => {
+    const syncSession = () => setErpSession(erpService.getErpAuthSession());
+    window.addEventListener('km:erp-auth-changed', syncSession);
+    window.addEventListener('storage', syncSession);
+    return () => {
+      window.removeEventListener('km:erp-auth-changed', syncSession);
+      window.removeEventListener('storage', syncSession);
+    };
+  }, []);
 
   const [stores, setStores] = useState<any[]>([]);
   const [selectedStoreId, setSelectedStoreId] = useState<string>(initialStoreId || '');
@@ -112,17 +124,22 @@ export const StoreOwnerDashboardPage: React.FC<StoreOwnerDashboardPageProps> = (
   };
 
   useEffect(() => {
-    if (role !== 'guest' && userEmail) {
+    if (erpSession && userEmail) {
       erpService.setActor({ email: userEmail, userId, name: userName });
+    } else {
+      erpService.setActor(null);
     }
-  }, [role, userEmail, userId, userName]);
+  }, [erpSession, userEmail, userId, userName]);
 
   const loadSessionAndStoreData = useCallback(async (overrideSid?: string, silent = false) => {
+    if (!erpSession || !userEmail) {
+      setStores([]);
+      setLoading(false);
+      return;
+    }
     if (!silent) setLoading(true);
     try {
-      if (role !== 'guest' && userEmail) {
-        erpService.setActor({ email: userEmail, userId, name: userName });
-      }
+      erpService.setActor({ email: userEmail, userId, name: userName });
       const sess = await erpService.getSession();
       const approved = (sess.stores || []).filter((s) => s.status === 'approved');
       setStores(approved);
@@ -163,7 +180,7 @@ export const StoreOwnerDashboardPage: React.FC<StoreOwnerDashboardPageProps> = (
     } finally {
       if (!silent) setLoading(false);
     }
-  }, [selectedStoreId, dashPeriod]);
+  }, [erpSession, userEmail, userId, userName, selectedStoreId, dashPeriod]);
 
   useEffect(() => {
     loadSessionAndStoreData();
@@ -193,17 +210,21 @@ export const StoreOwnerDashboardPage: React.FC<StoreOwnerDashboardPageProps> = (
     return enabledByPlan && hasPerm;
   });
 
-  if (!loading && (!activeStore || stores.length === 0)) {
+  if (!loading && (!erpSession || !activeStore || stores.length === 0)) {
     return (
       <div className="container" style={{ padding: '4rem 1.25rem', textAlign: 'center', maxWidth: '620px' }}>
         <div className="card" style={{ padding: '2.5rem' }}>
-          <Store size={44} color="#5B2C48" style={{ margin: '0 auto 1rem' }} />
-          <h2 style={{ fontWeight: 800, color: '#0B2348' }}>No Approved Offline Store Active</h2>
+          {!erpSession ? <ShieldCheck size={44} color="#5B2C48" style={{ margin: '0 auto 1rem' }} /> : <Store size={44} color="#5B2C48" style={{ margin: '0 auto 1rem' }} />}
+          <h2 style={{ fontWeight: 800, color: '#0B2348' }}>
+            {!erpSession ? 'Offline Store Admin / Staff Sign In Required' : 'No Approved Offline Store Active'}
+          </h2>
           <p style={{ color: '#64748B', fontSize: '0.92rem', margin: '0.5rem 0 1.5rem' }}>
-            Store ERP Dashboard access unlocks only after your Offline Store Registration is approved by Kogniti Minds Admin, or after you are invited to an approved store team.
+            {!erpSession
+              ? 'Offline Store ERP uses a dedicated Store Owner & Staff login, completely separate from Website Customer & Website Admin Panel accounts.'
+              : 'Store ERP Dashboard access unlocks only after your Offline Store Registration is approved by Admin, or after you sign in via Store Staff Login.'}
           </p>
           <button type="button" onClick={onBackToPortal} className="btn btn-primary">
-            <ArrowLeft size={16} /> Go to Offline Store Registration Portal
+            <ArrowLeft size={16} /> {!erpSession ? 'Open Store Admin & Staff Login' : 'Go to Offline Store Portal'}
           </button>
         </div>
       </div>
@@ -260,6 +281,17 @@ export const StoreOwnerDashboardPage: React.FC<StoreOwnerDashboardPageProps> = (
             </span>
             <button type="button" onClick={() => loadSessionAndStoreData()} className="btn btn-outline-darkbg btn-xs" disabled={loading}>
               <RefreshCw size={13} className={loading ? 'animate-spin' : ''} /> Refresh
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                erpService.clearErpAuthSession();
+                onBackToPortal();
+              }}
+              className="btn btn-outline-darkbg btn-xs"
+              style={{ borderColor: 'rgba(254,205,211,0.5)', color: '#FECDD3' }}
+            >
+              <LogOut size={13} /> Sign Out (ERP)
             </button>
           </div>
         </div>

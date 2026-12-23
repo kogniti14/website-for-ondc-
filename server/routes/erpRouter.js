@@ -76,20 +76,22 @@ const resolveActor = (req) => {
   const b2cUsers = persistentStore.getAll('b2c_users') || [];
   const b2bBiz = persistentStore.getAll('b2b_businesses') || [];
   const adminUsers = persistentStore.getAll('admin_users') || [];
+  const erpUsers = erpStore.getErpUsers();
   const memberships = erpStore.getMemberships();
 
+  const erpU = erpUsers.find((u) => String(u.email || '').toLowerCase() === email);
   const b2c = b2cUsers.find((u) => String(u.email || '').toLowerCase() === email);
   const b2b = b2bBiz.find((b) => String(b.businessEmail || b.email || '').toLowerCase() === email);
   const adm = adminUsers.find((a) => String(a.email || '').toLowerCase() === email);
   const member = memberships.find((m) => String(m.email || '').toLowerCase() === email);
 
-  const verifiedExists = Boolean(b2c || b2b || adm || member || isAdmin);
+  const verifiedExists = Boolean(erpU || b2c || b2b || adm || member || isAdmin);
   if (!verifiedExists && !userId) return null;
 
   return {
-    userId: userId || b2c?.id || b2b?.id || adm?.id || member?.user_id || email,
+    userId: userId || erpU?.id || b2c?.id || b2b?.id || adm?.id || member?.user_id || email,
     email: email || adm?.email || 'admin@kognitiminds.com',
-    name: b2c?.name || b2b?.contactPerson || b2b?.ownerName || b2b?.companyName || adm?.name || member?.full_name || email,
+    name: erpU?.full_name || b2c?.name || b2b?.contactPerson || b2b?.ownerName || b2b?.companyName || adm?.name || member?.full_name || email,
     isAdmin,
   };
 };
@@ -279,6 +281,28 @@ const toExcelHtml = (title, headers, rows) => {
     .join('')}</tbody></table></body></html>`;
 };
 
+const hashPassword = (pw) => {
+  const salt = crypto.randomBytes(16).toString('hex');
+  const hash = crypto.scryptSync(String(pw), salt, 64).toString('hex');
+  return `scrypt:${salt}:${hash}`;
+};
+
+const verifyPassword = (pw, stored) => {
+  if (!stored || typeof stored !== 'string') return false;
+  if (stored.startsWith('scrypt:')) {
+    const [, salt, hash] = stored.split(':');
+    if (!salt || !hash) return false;
+    const derived = crypto.scryptSync(String(pw), salt, 64).toString('hex');
+    return crypto.timingSafeEqual(Buffer.from(derived, 'hex'), Buffer.from(hash, 'hex'));
+  }
+  return false;
+};
+
+const sanitizeMember = (m) => {
+  const { password_hash, ...rest } = m;
+  return { ...rest, hasPassword: Boolean(password_hash) };
+};
+
 // --- 1. Session & Public Reference Endpoints ---
 erpRouter.get('/roles', (_req, res) => {
   res.json({ success: true, roles: ROLE_PERMISSION_PRESETS, modules: ALL_ERP_MODULES });
@@ -286,6 +310,306 @@ erpRouter.get('/roles', (_req, res) => {
 
 erpRouter.get('/plans', (_req, res) => {
   res.json({ success: true, plans: erpStore.getSubscriptions().filter((p) => p.isActive) });
+});
+
+// Isolated Offline Store ERP Authentication (Owner & Staff — Separate from Website Customer & Website Admin)
+erpRouter.post('/auth/owner-register', async (req, res) => {
+  const b = req.body || {};
+  const fullName = String(b.full_name || '').trim();
+  const email = String(b.email || '').trim().toLowerCase();
+  const mobile = String(b.mobile || '').trim();
+  const password = String(b.password || '');
+  if (!fullName || !email || !email.includes('@')) {
+    return res.status(400).json({ success: false, error: 'Valid full name and business email are required.' });
+  }
+  if (password.length < 6) {
+    return res.status(400).json({ success: false, error: 'Password must be at least 6 characters.' });
+  }
+  try {
+    const userRec = await erpStore.withLock('platform_erp_users', async () => {
+      const users = erpStore.getErpUsers();
+      if (users.some((u) => String(u.email || '').toLowerCase() === email)) {
+        throw new Error('An Offline Store Owner account with this email already exists. Please Sign In.');
+      }
+      const rec = {
+        id: newId('erp_usr'),
+        full_name: fullName,
+        email,
+        mobile,
+        password_hash: hashPassword(password),
+        auth_provider: 'password',
+        account_type: 'owner',
+        created_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
+      };
+      users.push(rec);
+      erpStore.saveErpUsers(users);
+      return rec;
+    });
+    const token = `erp_tok_${crypto.randomBytes(16).toString('hex')}`;
+    erpStore.appendAuditLog({
+      store_id: 'platform',
+      actor_id: userRec.id,
+      actor_email: email,
+      actor_role: 'store_owner',
+      action: 'erp_auth.owner_register',
+      entity_type: 'erp_user',
+      summary: `Store Owner ERP account registered (${email})`,
+    });
+    return res.status(201).json({
+      success: true,
+      erpSession: {
+        userId: userRec.id,
+        email: userRec.email,
+        full_name: userRec.full_name,
+        mobile: userRec.mobile,
+        accountType: 'owner',
+        token,
+        loggedInAt: new Date().toISOString(),
+      },
+    });
+  } catch (err) {
+    return res.status(409).json({ success: false, error: err.message });
+  }
+});
+
+erpRouter.post('/auth/owner-login', (req, res) => {
+  const b = req.body || {};
+  const email = String(b.email || '').trim().toLowerCase();
+  const password = String(b.password || '');
+  if (!email || !password) return res.status(400).json({ success: false, error: 'Email and password are required.' });
+  const users = erpStore.getErpUsers();
+  const found = users.find((u) => String(u.email || '').toLowerCase() === email);
+  if (!found) {
+    return res.status(401).json({
+      success: false,
+      error: 'No Store Admin / Owner ERP account found for this email. Please Register Store Account or use Staff Login.',
+    });
+  }
+  if (!verifyPassword(password, found.password_hash)) {
+    return res.status(401).json({ success: false, error: 'Incorrect password for Store Owner ERP account.' });
+  }
+  const token = `erp_tok_${crypto.randomBytes(16).toString('hex')}`;
+  return res.json({
+    success: true,
+    erpSession: {
+      userId: found.id,
+      email: found.email,
+      full_name: found.full_name || email,
+      mobile: found.mobile || '',
+      accountType: 'owner',
+      token,
+      loggedInAt: new Date().toISOString(),
+    },
+  });
+});
+
+erpRouter.post('/auth/google-login', async (req, res) => {
+  const b = req.body || {};
+  const email = String(b.email || '').trim().toLowerCase();
+  const fullName = String(b.full_name || email.split('@')[0] || 'Store Owner').trim();
+  const fbUid = String(b.firebaseUid || '').trim();
+  if (!email || !email.includes('@')) {
+    return res.status(400).json({ success: false, error: 'Valid Google email is required.' });
+  }
+  const userRec = await erpStore.withLock('platform_erp_users', async () => {
+    const users = erpStore.getErpUsers();
+    const existing = users.find((u) => String(u.email || '').toLowerCase() === email);
+    if (existing) {
+      if (fbUid) existing.firebase_uid = fbUid;
+      existing.updated_at = new Date().toISOString();
+      erpStore.saveErpUsers(users);
+      return existing;
+    }
+    const rec = {
+      id: newId('erp_usr'),
+      full_name: fullName,
+      email,
+      mobile: '',
+      firebase_uid: fbUid,
+      auth_provider: 'google',
+      account_type: 'owner',
+      created_at: new Date().toISOString(),
+      updated_at: new Date().toISOString(),
+    };
+    users.push(rec);
+    erpStore.saveErpUsers(users);
+    return rec;
+  });
+  const token = `erp_tok_${crypto.randomBytes(16).toString('hex')}`;
+  return res.json({
+    success: true,
+    erpSession: {
+      userId: userRec.id,
+      email: userRec.email,
+      full_name: userRec.full_name,
+      mobile: userRec.mobile || '',
+      accountType: 'owner',
+      token,
+      loggedInAt: new Date().toISOString(),
+    },
+  });
+});
+
+erpRouter.post('/auth/staff-login', async (req, res) => {
+  const b = req.body || {};
+  const identifier = String(b.identifier || b.email || '').trim();
+  const password = String(b.password || '');
+  const storeCode = String(b.store_code || '').trim().toUpperCase();
+  if (!identifier || !password) {
+    return res.status(400).json({ success: false, error: 'Staff Email/Mobile and Password are required.' });
+  }
+  const idLower = identifier.toLowerCase();
+  const idDigits = identifier.replace(/\D/g, '');
+  const stores = erpStore.getStores();
+  const storeById = new Map(stores.map((s) => [s.store_id, s]));
+  const memberships = erpStore.getMemberships();
+
+  let matched = null;
+  let matchedStore = null;
+  for (const m of memberships) {
+    if (m.role_key === 'owner' || m.status === 'deactivated') continue;
+    const st = storeById.get(m.store_id);
+    if (!st) continue;
+    if (storeCode && String(st.store_code || '').toUpperCase() !== storeCode) continue;
+    const mEmail = String(m.email || '').trim().toLowerCase();
+    const mMobile = String(m.mobile || '').replace(/\D/g, '');
+    const isMatch =
+      (mEmail && mEmail === idLower) ||
+      (idDigits.length >= 8 && mMobile && mMobile.slice(-10) === idDigits.slice(-10));
+    if (isMatch) {
+      matched = m;
+      matchedStore = st;
+      break;
+    }
+  }
+
+  if (!matched || !matchedStore) {
+    return res.status(401).json({
+      success: false,
+      error: `No active Store Staff account found${storeCode ? ` for Store Code ${storeCode}` : ''}.`,
+    });
+  }
+  if (matchedStore.status !== 'approved') {
+    return res.status(403).json({
+      success: false,
+      error: `Store "${matchedStore.business_name}" is currently "${matchedStore.status}". Staff login activates once Store is approved.`,
+    });
+  }
+  if (!matched.password_hash) {
+    return res.status(403).json({
+      success: false,
+      needsPasswordSetup: true,
+      error: 'First-time Staff Login: Please set your Staff Password using your Store Code & Email under "First-Time Staff Password Setup".',
+    });
+  }
+  if (!verifyPassword(password, matched.password_hash)) {
+    return res.status(401).json({
+      success: false,
+      error: 'Incorrect Staff Password. Ask your Store Owner to reset your password in Team Management.',
+    });
+  }
+
+  let staffUid = matched.user_id && !matched.user_id.startsWith('pending_') ? matched.user_id : '';
+  await erpStore.withLock('platform_memberships', async () => {
+    const all = erpStore.getMemberships();
+    const row = all.find((x) => x.id === matched.id);
+    if (row) {
+      if (row.status === 'invited') {
+        row.status = 'active';
+        row.accepted_at = new Date().toISOString();
+      }
+      if (!row.user_id || row.user_id.startsWith('pending_')) {
+        row.user_id = `staff_${crypto.randomBytes(4).toString('hex')}`;
+      }
+      staffUid = row.user_id;
+      row.last_login_at = new Date().toISOString();
+      erpStore.saveMemberships(all);
+    }
+  });
+
+  const token = `erp_staff_${crypto.randomBytes(16).toString('hex')}`;
+  return res.json({
+    success: true,
+    erpSession: {
+      userId: staffUid || matched.id,
+      email: matched.email,
+      full_name: matched.full_name,
+      mobile: matched.mobile || '',
+      accountType: 'staff',
+      storeId: matchedStore.store_id,
+      storeCode: matchedStore.store_code,
+      storeName: matchedStore.business_name,
+      roleKey: matched.role_key,
+      roleLabel: matched.role_label,
+      token,
+      loggedInAt: new Date().toISOString(),
+    },
+  });
+});
+
+erpRouter.post('/auth/staff-activate', async (req, res) => {
+  const b = req.body || {};
+  const storeCode = String(b.store_code || '').trim().toUpperCase();
+  const identifier = String(b.identifier || b.email || '').trim();
+  const newPassword = String(b.new_password || '');
+  if (!storeCode || !identifier) {
+    return res.status(400).json({ success: false, error: 'Store Code and Staff Email/Mobile are required.' });
+  }
+  if (newPassword.length < 6) {
+    return res.status(400).json({ success: false, error: 'New Staff Password must be at least 6 characters.' });
+  }
+  const targetStore = erpStore.getStores().find((s) => String(s.store_code || '').toUpperCase() === storeCode);
+  if (!targetStore) return res.status(404).json({ success: false, error: `Store Code ${storeCode} not found.` });
+  if (targetStore.status !== 'approved') return res.status(403).json({ success: false, error: 'Store is not approved yet.' });
+
+  const idLower = identifier.toLowerCase();
+  const idDigits = identifier.replace(/\D/g, '');
+  try {
+    const activated = await erpStore.withLock('platform_memberships', async () => {
+      const all = erpStore.getMemberships();
+      const row = all.find((m) => {
+        if (m.store_id !== targetStore.store_id || m.role_key === 'owner' || m.status === 'deactivated') return false;
+        const mEmail = String(m.email || '').trim().toLowerCase();
+        const mMobile = String(m.mobile || '').replace(/\D/g, '');
+        return (mEmail && mEmail === idLower) || (idDigits.length >= 8 && mMobile && mMobile.slice(-10) === idDigits.slice(-10));
+      });
+      if (!row) return null;
+      if (row.password_hash && !row.needs_password_setup) {
+        throw new Error('Password already configured for this Staff account. Please sign in or ask Store Owner to reset password.');
+      }
+      row.password_hash = hashPassword(newPassword);
+      row.needs_password_setup = false;
+      row.status = 'active';
+      row.accepted_at = row.accepted_at || new Date().toISOString();
+      if (!row.user_id || row.user_id.startsWith('pending_')) {
+        row.user_id = `staff_${crypto.randomBytes(4).toString('hex')}`;
+      }
+      erpStore.saveMemberships(all);
+      return row;
+    });
+    if (!activated) return res.status(404).json({ success: false, error: 'No invited Staff Member found with that email/mobile in this store.' });
+    const token = `erp_staff_${crypto.randomBytes(16).toString('hex')}`;
+    return res.json({
+      success: true,
+      erpSession: {
+        userId: activated.user_id,
+        email: activated.email,
+        full_name: activated.full_name,
+        mobile: activated.mobile || '',
+        accountType: 'staff',
+        storeId: targetStore.store_id,
+        storeCode: targetStore.store_code,
+        storeName: targetStore.business_name,
+        roleKey: activated.role_key,
+        roleLabel: activated.role_label,
+        token,
+        loggedInAt: new Date().toISOString(),
+      },
+    });
+  } catch (err) {
+    return res.status(409).json({ success: false, error: err.message });
+  }
 });
 
 erpRouter.get('/session', (req, res) => {
@@ -1989,7 +2313,7 @@ erpRouter.get('/team', (req, res) => {
   const ctx = authorizeStoreAccess(req, res, 'team', 'view');
   if (!ctx) return;
   const sid = ctx.store.store_id;
-  const members = erpStore.getMemberships().filter((m) => m.store_id === sid);
+  const members = erpStore.getMemberships().filter((m) => m.store_id === sid).map(sanitizeMember);
   const additionalUsed = members.filter((m) => m.role_key !== 'owner' && m.status !== 'deactivated').length;
   const activity = erpStore.getAuditLogs().filter((l) => l.store_id === sid).slice(0, 40);
   res.json({
@@ -2013,7 +2337,9 @@ erpRouter.post('/team', async (req, res) => {
       const memberships = erpStore.getMemberships();
       const email = String(b.email || '').trim().toLowerCase();
       const mobile = String(b.mobile || '').trim();
+      const staffPassword = String(b.staff_password || '');
       if (!email && !mobile) throw new Error('Email or mobile number is required to invite a team member.');
+      if (staffPassword && staffPassword.length < 6) throw new Error('Staff password must be at least 6 characters.');
 
       // STRICT BACKEND ENFORCEMENT OF THE 5-USER LIMIT (Owner excluded!)
       const activeAdditionalCount = memberships.filter(
@@ -2046,6 +2372,8 @@ erpRouter.post('/team', async (req, res) => {
         role_label: String(b.role_label || ROLE_PERMISSION_PRESETS[roleKey].label),
         permissions: perms,
         status: 'invited',
+        needs_password_setup: !staffPassword,
+        ...(staffPassword ? { password_hash: hashPassword(staffPassword) } : {}),
         invited_by: ctx.actor.email,
         invited_at: nowIso,
       };
@@ -2058,7 +2386,7 @@ erpRouter.post('/team', async (req, res) => {
         recipient_scope: 'user',
         event_type: 'team_invitation',
         title: `Invited to ${ctx.store.business_name} ERP`,
-        message: `${ctx.actor.name} invited you as ${rec.role_label}. Sign in with ${email} to access the store dashboard.`,
+        message: `${ctx.actor.name} invited you as ${rec.role_label}. Sign in via Offline Store Staff Login (${ctx.store.store_code}) with ${email}.`,
       });
       erpStore.appendAuditLog({
         store_id: sid,
@@ -2070,7 +2398,7 @@ erpRouter.post('/team', async (req, res) => {
         entity_id: rec.id,
         summary: `Invited ${rec.full_name} (${email || mobile}) as ${rec.role_label}`,
       });
-      return rec;
+      return sanitizeMember(rec);
     });
 
     if (member.email) {
@@ -2115,7 +2443,14 @@ erpRouter.put('/team', async (req, res) => {
       }
       if (b.permissions) target.permissions = b.permissions;
       if (b.status && ['invited', 'active', 'deactivated'].includes(b.status)) target.status = b.status;
-      if (b.action === 'reset_access') target.access_reset_at = new Date().toISOString();
+      if (b.staff_password) {
+        if (String(b.staff_password).length < 6) throw new Error('Staff password must be at least 6 characters.');
+        target.password_hash = hashPassword(String(b.staff_password));
+        target.needs_password_setup = false;
+      } else if (b.action === 'reset_access') {
+        target.access_reset_at = new Date().toISOString();
+        target.needs_password_setup = true;
+      }
 
       erpStore.saveMemberships(memberships);
       erpStore.appendAuditLog({
@@ -2128,7 +2463,7 @@ erpRouter.put('/team', async (req, res) => {
         entity_id: target.id,
         summary: `Updated team member ${target.full_name} (${target.role_label}, status: ${target.status})`,
       });
-      return target;
+      return sanitizeMember(target);
     });
     res.json({ success: true, member });
   } catch (err) {

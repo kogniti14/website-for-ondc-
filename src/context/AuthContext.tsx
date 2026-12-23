@@ -249,8 +249,18 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     // Handle returning Google OAuth redirect results
     firebaseAuthService.handleRedirectResult().then((res) => {
       if (res && res.success && res.user) {
-        const portal = (localStorage.getItem('km_pending_google_portal') as 'b2c' | 'b2b') || 'b2c';
+        const portal = (localStorage.getItem('km_pending_google_portal') as 'b2c' | 'b2b' | 'erp') || 'b2c';
         localStorage.removeItem('km_pending_google_portal');
+        if (portal === 'erp') {
+          const email = res.user.email || '';
+          const fullName = res.user.displayName || (email ? email.split('@')[0] : 'Store Owner');
+          if (email) {
+            import('../services/erpService').then(({ erpService }) => {
+              erpService.googleErpLogin({ email, full_name: fullName, firebaseUid: res.user!.uid }).catch(() => {});
+            });
+          }
+          return;
+        }
         const email = res.user.email || 'user@kognitiminds.com';
         const name = res.user.displayName || email.split('@')[0];
         const photoURL = res.user.photoURL || undefined;

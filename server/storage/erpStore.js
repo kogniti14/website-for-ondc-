@@ -293,6 +293,8 @@ class ErpStore {
       applied.push({ id: 'v1_0_1_roles_registry', appliedAt: new Date().toISOString() });
     }
 
+    ensurePlatform('erp_users', []);
+
     this.writeJsonAtomic(migPath, applied);
   }
 
@@ -386,6 +388,9 @@ class ErpStore {
   }
 
   // --- Platform Readers / Writers ---
+  getErpUsers() { return this.readJson(this.platformFile('erp_users'), []); }
+  saveErpUsers(users) { this.writeJsonAtomic(this.platformFile('erp_users'), users); }
+
   getStores() { return this.readJson(this.platformFile('stores'), []); }
   saveStores(stores) { this.writeJsonAtomic(this.platformFile('stores'), stores); }
 

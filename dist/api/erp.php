@@ -384,10 +384,12 @@ function erpResolveActor($body = []) {
     $b2c = erpReadJson($STORAGE_DIR . '/b2c_users.json', []);
     $b2b = erpReadJson($STORAGE_DIR . '/b2b_businesses.json', []);
     $adm = erpReadJson($STORAGE_DIR . '/admin_users.json', []);
+    $erpUsers = erpReadJson(erpPFile('erp_users'), []);
     $mem = erpReadJson(erpPFile('store_memberships'), []);
 
     $name = $email;
     $verified = $isAdmin || !empty($userId);
+    foreach ($erpUsers as $u) { if (strtolower($u['email'] ?? '') === $email) { $name = $u['full_name'] ?? $email; $verified = true; break; } }
     foreach ($b2c as $u) { if (strtolower($u['email'] ?? '') === $email) { $name = $u['name'] ?? $email; $verified = true; break; } }
     foreach ($b2b as $u) { if (strtolower($u['businessEmail'] ?? ($u['email'] ?? '')) === $email) { $name = $u['contactPerson'] ?? ($u['ownerName'] ?? ($u['companyName'] ?? $email)); $verified = true; break; } }
     foreach ($adm as $u) { if (strtolower($u['email'] ?? '') === $email) { $name = $u['name'] ?? $email; $verified = true; break; } }
@@ -746,6 +748,284 @@ try {
     if ($rawAction === 'plans' && $method === 'GET') {
         $plans = array_values(array_filter(erpReadJson(erpPFile('subscriptions'), erpDefaultPlans()), fn($p) => !empty($p['isActive'])));
         erpJson(['success' => true, 'plans' => $plans]);
+    }
+
+    // Isolated Offline Store ERP Authentication (Owner & Staff — Separate from Website Customer & Website Admin)
+    if ($rawAction === 'auth/owner-register' && $method === 'POST') {
+        $fullName = trim((string)($body['full_name'] ?? ''));
+        $email = strtolower(trim((string)($body['email'] ?? '')));
+        $mobile = trim((string)($body['mobile'] ?? ''));
+        $password = (string)($body['password'] ?? '');
+        if (!$fullName || !$email || !filter_var($email, FILTER_VALIDATE_EMAIL)) {
+            erpJson(['success' => false, 'error' => 'Valid full name and business email are required.'], 400);
+        }
+        if (strlen($password) < 6) {
+            erpJson(['success' => false, 'error' => 'Password must be at least 6 characters.'], 400);
+        }
+        $userRec = erpWithLock('platform_erp_users', function () use ($fullName, $email, $mobile, $password) {
+            $users = erpReadJson(erpPFile('erp_users'), []);
+            foreach ($users as $u) {
+                if (strtolower($u['email'] ?? '') === $email) {
+                    throw new Exception('An Offline Store Owner account with this email already exists. Please Sign In.');
+                }
+            }
+            $rec = [
+                'id' => erpNewId('erp_usr'),
+                'full_name' => $fullName,
+                'email' => $email,
+                'mobile' => $mobile,
+                'password_hash' => password_hash($password, PASSWORD_DEFAULT),
+                'auth_provider' => 'password',
+                'account_type' => 'owner',
+                'created_at' => gmdate('c'),
+                'updated_at' => gmdate('c'),
+            ];
+            $users[] = $rec;
+            erpWriteJson(erpPFile('erp_users'), $users);
+            return $rec;
+        });
+        $token = 'erp_tok_' . bin2hex(random_bytes(16));
+        erpAudit(['store_id' => 'platform', 'actor_id' => $userRec['id'], 'actor_email' => $email, 'actor_role' => 'store_owner', 'action' => 'erp_auth.owner_register', 'entity_type' => 'erp_user', 'summary' => "Store Owner ERP account registered ($email)"]);
+        erpJson([
+            'success' => true,
+            'erpSession' => [
+                'userId' => $userRec['id'],
+                'email' => $userRec['email'],
+                'full_name' => $userRec['full_name'],
+                'mobile' => $userRec['mobile'],
+                'accountType' => 'owner',
+                'token' => $token,
+                'loggedInAt' => gmdate('c'),
+            ],
+        ], 201);
+    }
+
+    if ($rawAction === 'auth/owner-login' && $method === 'POST') {
+        $email = strtolower(trim((string)($body['email'] ?? '')));
+        $password = (string)($body['password'] ?? '');
+        if (!$email || !$password) erpJson(['success' => false, 'error' => 'Email and password are required.'], 400);
+        $users = erpReadJson(erpPFile('erp_users'), []);
+        $found = null;
+        foreach ($users as $u) {
+            if (strtolower($u['email'] ?? '') === $email) { $found = $u; break; }
+        }
+        if (!$found) {
+            erpJson(['success' => false, 'error' => 'No Store Admin / Owner ERP account found for this email. Please Register Store Account or use Staff Login.'], 401);
+        }
+        if (empty($found['password_hash']) || !password_verify($password, (string)$found['password_hash'])) {
+            erpJson(['success' => false, 'error' => 'Incorrect password for Store Owner ERP account.'], 401);
+        }
+        $token = 'erp_tok_' . bin2hex(random_bytes(16));
+        erpAudit(['store_id' => 'platform', 'actor_id' => $found['id'], 'actor_email' => $email, 'actor_role' => 'store_owner', 'action' => 'erp_auth.owner_login', 'entity_type' => 'erp_user', 'summary' => "Store Owner signed in ($email)"]);
+        erpJson([
+            'success' => true,
+            'erpSession' => [
+                'userId' => $found['id'],
+                'email' => $found['email'],
+                'full_name' => $found['full_name'] ?? $email,
+                'mobile' => $found['mobile'] ?? '',
+                'accountType' => 'owner',
+                'token' => $token,
+                'loggedInAt' => gmdate('c'),
+            ],
+        ]);
+    }
+
+    if ($rawAction === 'auth/google-login' && $method === 'POST') {
+        $email = strtolower(trim((string)($body['email'] ?? '')));
+        $fullName = trim((string)($body['full_name'] ?? ($email ? explode('@', $email)[0] : 'Store Owner')));
+        $fbUid = trim((string)($body['firebaseUid'] ?? ''));
+        if (!$email || !filter_var($email, FILTER_VALIDATE_EMAIL)) {
+            erpJson(['success' => false, 'error' => 'Valid Google email is required.'], 400);
+        }
+        $userRec = erpWithLock('platform_erp_users', function () use ($email, $fullName, $fbUid) {
+            $users = erpReadJson(erpPFile('erp_users'), []);
+            foreach ($users as &$u) {
+                if (strtolower($u['email'] ?? '') === $email) {
+                    if ($fbUid) $u['firebase_uid'] = $fbUid;
+                    $u['updated_at'] = gmdate('c');
+                    erpWriteJson(erpPFile('erp_users'), $users);
+                    return $u;
+                }
+            }
+            unset($u);
+            $rec = [
+                'id' => erpNewId('erp_usr'),
+                'full_name' => $fullName,
+                'email' => $email,
+                'mobile' => '',
+                'firebase_uid' => $fbUid,
+                'auth_provider' => 'google',
+                'account_type' => 'owner',
+                'created_at' => gmdate('c'),
+                'updated_at' => gmdate('c'),
+            ];
+            $users[] = $rec;
+            erpWriteJson(erpPFile('erp_users'), $users);
+            return $rec;
+        });
+        $token = 'erp_tok_' . bin2hex(random_bytes(16));
+        erpAudit(['store_id' => 'platform', 'actor_id' => $userRec['id'], 'actor_email' => $email, 'actor_role' => 'store_owner', 'action' => 'erp_auth.google_login', 'entity_type' => 'erp_user', 'summary' => "Store Owner Google sign-in ($email)"]);
+        erpJson([
+            'success' => true,
+            'erpSession' => [
+                'userId' => $userRec['id'],
+                'email' => $userRec['email'],
+                'full_name' => $userRec['full_name'],
+                'mobile' => $userRec['mobile'] ?? '',
+                'accountType' => 'owner',
+                'token' => $token,
+                'loggedInAt' => gmdate('c'),
+            ],
+        ]);
+    }
+
+    if ($rawAction === 'auth/staff-login' && $method === 'POST') {
+        $identifier = trim((string)($body['identifier'] ?? $body['email'] ?? ''));
+        $password = (string)($body['password'] ?? '');
+        $storeCode = strtoupper(trim((string)($body['store_code'] ?? '')));
+        if (!$identifier || !$password) erpJson(['success' => false, 'error' => 'Staff Email/Mobile and Password are required.'], 400);
+
+        $idLower = strtolower($identifier);
+        $idDigits = preg_replace('/\D/', '', $identifier);
+        $stores = erpReadJson(erpPFile('stores'), []);
+        $storeById = [];
+        foreach ($stores as $s) $storeById[$s['store_id']] = $s;
+
+        $memberships = erpReadJson(erpPFile('store_memberships'), []);
+        $matched = null;
+        $matchedStore = null;
+        foreach ($memberships as &$m) {
+            if (($m['role_key'] ?? '') === 'owner' || ($m['status'] ?? '') === 'deactivated') continue;
+            $st = $storeById[$m['store_id']] ?? null;
+            if (!$st) continue;
+            if ($storeCode && strtoupper((string)($st['store_code'] ?? '')) !== $storeCode) continue;
+            $mEmail = strtolower(trim((string)($m['email'] ?? '')));
+            $mMobile = preg_replace('/\D/', '', (string)($m['mobile'] ?? ''));
+            $isMatch = ($mEmail !== '' && $mEmail === $idLower) || ($idDigits !== '' && strlen($idDigits) >= 8 && $mMobile !== '' && substr($mMobile, -10) === substr($idDigits, -10));
+            if ($isMatch) {
+                $matched = &$m;
+                $matchedStore = $st;
+                break;
+            }
+        }
+        unset($m);
+
+        if (!$matched || !$matchedStore) {
+            erpJson(['success' => false, 'error' => 'No active Store Staff account found matching those details' . ($storeCode ? " for Store Code {$storeCode}." : '.')], 401);
+        }
+        if (($matchedStore['status'] ?? '') !== 'approved') {
+            erpJson(['success' => false, 'error' => "Store \"{$matchedStore['business_name']}\" is currently \"{$matchedStore['status']}\". Staff login activates once Store is approved."], 403);
+        }
+        if (empty($matched['password_hash'])) {
+            erpJson(['success' => false, 'needsPasswordSetup' => true, 'error' => 'First-time Staff Login: Please set your Staff Password using your Store Code & Email under "First-Time Staff Password Setup".'], 403);
+        }
+        if (!password_verify($password, (string)$matched['password_hash'])) {
+            erpJson(['success' => false, 'error' => 'Incorrect Staff Password. Ask your Store Owner to reset your password in Team Management.'], 401);
+        }
+
+        erpWithLock('platform_memberships', function () use ($matched) {
+            $all = erpReadJson(erpPFile('store_memberships'), []);
+            foreach ($all as &$row) {
+                if (($row['id'] ?? '') === ($matched['id'] ?? '')) {
+                    if (($row['status'] ?? '') === 'invited') {
+                        $row['status'] = 'active';
+                        $row['accepted_at'] = gmdate('c');
+                    }
+                    if (empty($row['user_id']) || strpos($row['user_id'], 'pending_') === 0) {
+                        $row['user_id'] = 'staff_' . bin2hex(random_bytes(4));
+                    }
+                    $row['last_login_at'] = gmdate('c');
+                    break;
+                }
+            }
+            erpWriteJson(erpPFile('store_memberships'), $all);
+        });
+
+        $token = 'erp_staff_' . bin2hex(random_bytes(16));
+        $staffUid = (!empty($matched['user_id']) && strpos($matched['user_id'], 'pending_') !== 0) ? $matched['user_id'] : $matched['id'];
+        erpAudit(['store_id' => $matchedStore['store_id'], 'actor_id' => $staffUid, 'actor_email' => $matched['email'], 'actor_role' => $matched['role_key'], 'action' => 'erp_auth.staff_login', 'entity_type' => 'store_membership', 'summary' => "Staff signed in: {$matched['full_name']} ({$matched['role_label']})"]);
+        erpJson([
+            'success' => true,
+            'erpSession' => [
+                'userId' => $staffUid,
+                'email' => $matched['email'],
+                'full_name' => $matched['full_name'],
+                'mobile' => $matched['mobile'] ?? '',
+                'accountType' => 'staff',
+                'storeId' => $matchedStore['store_id'],
+                'storeCode' => $matchedStore['store_code'],
+                'storeName' => $matchedStore['business_name'],
+                'roleKey' => $matched['role_key'],
+                'roleLabel' => $matched['role_label'],
+                'token' => $token,
+                'loggedInAt' => gmdate('c'),
+            ],
+        ]);
+    }
+
+    if ($rawAction === 'auth/staff-activate' && $method === 'POST') {
+        $storeCode = strtoupper(trim((string)($body['store_code'] ?? '')));
+        $identifier = trim((string)($body['identifier'] ?? $body['email'] ?? ''));
+        $newPassword = (string)($body['new_password'] ?? '');
+        if (!$storeCode || !$identifier) erpJson(['success' => false, 'error' => 'Store Code and Staff Email/Mobile are required.'], 400);
+        if (strlen($newPassword) < 6) erpJson(['success' => false, 'error' => 'New Staff Password must be at least 6 characters.'], 400);
+
+        $idLower = strtolower($identifier);
+        $idDigits = preg_replace('/\D/', '', $identifier);
+        $stores = erpReadJson(erpPFile('stores'), []);
+        $targetStore = null;
+        foreach ($stores as $s) {
+            if (strtoupper((string)($s['store_code'] ?? '')) === $storeCode) { $targetStore = $s; break; }
+        }
+        if (!$targetStore) erpJson(['success' => false, 'error' => "Store Code {$storeCode} not found."], 404);
+        if (($targetStore['status'] ?? '') !== 'approved') erpJson(['success' => false, 'error' => 'Store is not approved yet.'], 403);
+
+        $activated = erpWithLock('platform_memberships', function () use ($targetStore, $idLower, $idDigits, $newPassword) {
+            $all = erpReadJson(erpPFile('store_memberships'), []);
+            foreach ($all as &$m) {
+                if ($m['store_id'] !== $targetStore['store_id'] || ($m['role_key'] ?? '') === 'owner' || ($m['status'] ?? '') === 'deactivated') continue;
+                $mEmail = strtolower(trim((string)($m['email'] ?? '')));
+                $mMobile = preg_replace('/\D/', '', (string)($m['mobile'] ?? ''));
+                $isMatch = ($mEmail !== '' && $mEmail === $idLower) || ($idDigits !== '' && strlen($idDigits) >= 8 && $mMobile !== '' && substr($mMobile, -10) === substr($idDigits, -10));
+                if ($isMatch) {
+                    if (!empty($m['password_hash']) && empty($m['needs_password_setup'])) {
+                        throw new Exception('Password already configured for this Staff account. Please sign in or ask Store Owner to reset password.');
+                    }
+                    $m['password_hash'] = password_hash($newPassword, PASSWORD_DEFAULT);
+                    $m['needs_password_setup'] = false;
+                    $m['status'] = 'active';
+                    $m['accepted_at'] = $m['accepted_at'] ?? gmdate('c');
+                    if (empty($m['user_id']) || strpos($m['user_id'], 'pending_') === 0) {
+                        $m['user_id'] = 'staff_' . bin2hex(random_bytes(4));
+                    }
+                    erpWriteJson(erpPFile('store_memberships'), $all);
+                    return $m;
+                }
+            }
+            return null;
+        });
+
+        if (!$activated) erpJson(['success' => false, 'error' => 'No invited Staff Member found with that email/mobile in this store.'], 404);
+        $token = 'erp_staff_' . bin2hex(random_bytes(16));
+        erpAudit(['store_id' => $targetStore['store_id'], 'actor_id' => $activated['user_id'], 'actor_email' => $activated['email'], 'actor_role' => $activated['role_key'], 'action' => 'erp_auth.staff_activate', 'entity_type' => 'store_membership', 'summary' => "Staff set initial password: {$activated['full_name']}"]);
+        erpJson([
+            'success' => true,
+            'erpSession' => [
+                'userId' => $activated['user_id'],
+                'email' => $activated['email'],
+                'full_name' => $activated['full_name'],
+                'mobile' => $activated['mobile'] ?? '',
+                'accountType' => 'staff',
+                'storeId' => $targetStore['store_id'],
+                'storeCode' => $targetStore['store_code'],
+                'storeName' => $targetStore['business_name'],
+                'roleKey' => $activated['role_key'],
+                'roleLabel' => $activated['role_label'],
+                'token' => $token,
+                'loggedInAt' => gmdate('c'),
+            ],
+        ]);
     }
 
     // Session hydration
@@ -1790,16 +2070,24 @@ try {
         $presets = erpRolePresets();
         if ($method === 'GET') {
             $mems = array_values(array_filter(erpReadJson(erpPFile('store_memberships'), []), fn($m) => $m['store_id'] === $sid));
+            $safeMems = array_map(function ($m) {
+                $hasPwd = !empty($m['password_hash']);
+                unset($m['password_hash']);
+                $m['hasPassword'] = $hasPwd;
+                return $m;
+            }, $mems);
             $used = count(array_filter($mems, fn($m) => $m['role_key'] !== 'owner' && $m['status'] !== 'deactivated'));
             $act = array_values(array_filter(erpReadJson(erpPFile('audit_logs'), []), fn($l) => ($l['store_id'] ?? '') === $sid));
-            erpJson(['success' => true, 'members' => $mems, 'maxAdditionalMembers' => 5, 'additionalUsed' => $used, 'roles' => $presets, 'activity' => array_slice($act, 0, 40)]);
+            erpJson(['success' => true, 'members' => $safeMems, 'maxAdditionalMembers' => 5, 'additionalUsed' => $used, 'roles' => $presets, 'activity' => array_slice($act, 0, 40)]);
         }
         if ($method === 'POST') {
             $mem = erpWithLock('platform_memberships', function () use ($sid, $body, $ctx, $presets) {
                 $all = erpReadJson(erpPFile('store_memberships'), []);
                 $email = strtolower(trim($body['email'] ?? ''));
                 $mobile = trim($body['mobile'] ?? '');
+                $staffPwd = (string)($body['staff_password'] ?? '');
                 if (!$email && !$mobile) throw new Exception('Email or mobile required.');
+                if ($staffPwd !== '' && strlen($staffPwd) < 6) throw new Exception('Staff password must be at least 6 characters.');
                 $used = count(array_filter($all, fn($m) => $m['store_id'] === $sid && $m['role_key'] !== 'owner' && $m['status'] !== 'deactivated'));
                 $plans = erpReadJson(erpPFile('subscriptions'), erpDefaultPlans());
                 $plan = $plans[0];
@@ -1809,14 +2097,17 @@ try {
                 foreach ($all as $m) { if ($m['store_id'] === $sid && $email && strtolower($m['email']) === $email && $m['status'] !== 'deactivated') throw new Exception('Already a store member.'); }
                 $rk = isset($presets[$body['role_key'] ?? '']) && $body['role_key'] !== 'owner' ? $body['role_key'] : 'sales_executive';
                 $perms = ($body['role_key'] ?? '') === 'custom' && !empty($body['permissions']) ? $body['permissions'] : $presets[$rk]['permissions'];
-                $rec = ['id' => erpNewId('mem'), 'store_id' => $sid, 'user_id' => 'pending_' . bin2hex(random_bytes(3)), 'full_name' => trim($body['full_name'] ?? ($email ? explode('@', $email)[0] : 'Team Member')), 'email' => $email, 'mobile' => $mobile, 'role_key' => $rk, 'role_label' => $body['role_label'] ?? $presets[$rk]['label'], 'permissions' => $perms, 'status' => 'invited', 'invited_by' => $ctx['actor']['email'], 'invited_at' => gmdate('c')];
+                $rec = ['id' => erpNewId('mem'), 'store_id' => $sid, 'user_id' => 'pending_' . bin2hex(random_bytes(3)), 'full_name' => trim($body['full_name'] ?? ($email ? explode('@', $email)[0] : 'Team Member')), 'email' => $email, 'mobile' => $mobile, 'role_key' => $rk, 'role_label' => $body['role_label'] ?? $presets[$rk]['label'], 'permissions' => $perms, 'status' => 'invited', 'needs_password_setup' => $staffPwd === '', 'invited_by' => $ctx['actor']['email'], 'invited_at' => gmdate('c')];
+                if ($staffPwd !== '') $rec['password_hash'] = password_hash($staffPwd, PASSWORD_DEFAULT);
                 $all[] = $rec;
                 erpWriteJson(erpPFile('store_memberships'), $all);
-                erpNotify(['store_id' => $sid, 'recipient_email' => $email ?: $ctx['store']['owner_email'], 'recipient_scope' => 'user', 'event_type' => 'team_invitation', 'title' => "Invited to {$ctx['store']['business_name']} ERP", 'message' => "Sign in with $email as {$rec['role_label']}."]);
+                erpNotify(['store_id' => $sid, 'recipient_email' => $email ?: $ctx['store']['owner_email'], 'recipient_scope' => 'user', 'event_type' => 'team_invitation', 'title' => "Invited to {$ctx['store']['business_name']} ERP", 'message' => "Sign in at /offline-stores -> Staff Login with Store Code {$ctx['store']['store_code']} and $email as {$rec['role_label']}."]);
                 erpAudit(['store_id' => $sid, 'actor_id' => $ctx['actor']['userId'], 'actor_email' => $ctx['actor']['email'], 'actor_role' => $ctx['actor']['membershipRole'], 'action' => 'team.invite', 'entity_type' => 'store_membership', 'entity_id' => $rec['id'], 'summary' => "Invited {$rec['full_name']} ($rk)"]);
+                unset($rec['password_hash']);
+                $rec['hasPassword'] = $staffPwd !== '';
                 return $rec;
             });
-            if ($mem['email']) erpSendEmail($mem['email'], "Invitation: Join {$ctx['store']['business_name']} Store ERP", "<p>Hello {$mem['full_name']}, you have been invited as <strong>{$mem['role_label']}</strong>.</p>");
+            if ($mem['email']) erpSendEmail($mem['email'], "Staff Login Access: {$ctx['store']['business_name']} Store ERP", "<p>Hello {$mem['full_name']}, you have been added as <strong>{$mem['role_label']}</strong>.</p><p><strong>Staff Login Portal:</strong> https://www.kognitiminds.com/offline-stores (Staff Login Tab)<br/><strong>Store Code:</strong> {$ctx['store']['store_code']}<br/><strong>Email:</strong> {$mem['email']}</p>");
             erpJson(['success' => true, 'member' => $mem], 201);
         }
         if ($method === 'PUT') {
@@ -1836,8 +2127,20 @@ try {
                         }
                         if (isset($body['permissions'])) $m['permissions'] = $body['permissions'];
                         if (isset($body['status'])) $m['status'] = $body['status'];
+                        $newStaffPwd = (string)($body['staff_password'] ?? '');
+                        if ($newStaffPwd !== '') {
+                            if (strlen($newStaffPwd) < 6) throw new Exception('Staff password must be at least 6 characters.');
+                            $m['password_hash'] = password_hash($newStaffPwd, PASSWORD_DEFAULT);
+                            $m['needs_password_setup'] = false;
+                        } elseif (($body['action'] ?? '') === 'reset_access') {
+                            $m['access_reset_at'] = gmdate('c');
+                            $m['needs_password_setup'] = true;
+                        }
                         erpWriteJson(erpPFile('store_memberships'), $all);
-                        return $m;
+                        $out = $m;
+                        $out['hasPassword'] = !empty($out['password_hash']);
+                        unset($out['password_hash']);
+                        return $out;
                     }
                 }
                 return null;

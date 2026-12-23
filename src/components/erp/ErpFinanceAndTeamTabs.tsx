@@ -15,6 +15,7 @@ import {
   ShieldCheck,
   CheckCircle2,
   RefreshCw,
+  KeyRound,
 } from 'lucide-react';
 import {
   OfflineStore,
@@ -442,6 +443,9 @@ export const ErpTeamTab: React.FC<{
   const [email, setEmail] = useState('');
   const [mobile, setMobile] = useState('');
   const [roleKey, setRoleKey] = useState('sales_executive');
+  const [staffPassword, setStaffPassword] = useState('');
+  const [editingPwdId, setEditingPwdId] = useState<string | null>(null);
+  const [newPwdValue, setNewPwdValue] = useState('');
   const [customPerms, setCustomPerms] = useState<Partial<Record<ErpModuleKey, ErpPermissionAction[]>>>({ dashboard: ['view'] });
 
   const limitReached = (teamData?.additionalUsed || 0) >= 5;
@@ -462,30 +466,36 @@ export const ErpTeamTab: React.FC<{
         email,
         mobile,
         role_key: roleKey,
+        ...(staffPassword.trim() ? { staff_password: staffPassword.trim() } : {}),
         permissions: roleKey === 'custom' ? customPerms : undefined,
       });
-      onToast(`Team invitation sent to ${email || mobile}!`);
+      onToast(
+        staffPassword.trim()
+          ? `Staff account created for ${email || mobile}! Share Store Code ${store.store_code} + password for Staff Login.`
+          : `Team invitation sent to ${email || mobile}! Staff can set password on first login using Store Code ${store.store_code}.`
+      );
       setInviting(false);
       setFullName('');
       setEmail('');
       setMobile('');
+      setStaffPassword('');
       await onRefresh();
     } catch (err: any) { onToast(err?.message || 'Team limit / invite error.'); }
   };
 
   return (
     <div className="card" style={{ padding: '1.35rem' }}>
-      <div className="flex flex-wrap justify-between items-center gap-3" style={{ marginBottom: '1rem' }}>
+      <div className="flex flex-wrap justify-between items-center gap-3" style={{ marginBottom: '0.85rem' }}>
         <div>
           <h3 style={{ margin: 0, fontSize: '1.15rem', fontWeight: 800, display: 'flex', alignItems: 'center', gap: '0.45rem' }}>
             <Users size={18} color="#5B2C48" /> Five-User Store Team Access ({teamData?.additionalUsed || 0} / 5 Staff + 1 Owner)
           </h3>
           <p style={{ margin: '0.2rem 0 0', fontSize: '0.8rem', color: '#64748B' }}>
-            Store Owner account is excluded from the 5-member team limit. All quotas are strictly enforced on the server.
+            Dedicated Staff Login: Share Store Code <strong style={{ fontFamily: 'monospace', color: '#0B2348' }}>{store.store_code}</strong> + Staff Email/Mobile &amp; Password at <code>/offline-stores</code> → <strong>Store Staff Login</strong>.
           </p>
         </div>
         <button type="button" onClick={() => setInviting(!inviting)} disabled={limitReached && !inviting} className="btn btn-primary btn-sm">
-          <Plus size={14} /> {limitReached ? '5/5 Team Limit Reached' : 'Invite Team Member'}
+          <Plus size={14} /> {limitReached ? '5/5 Team Limit Reached' : 'Add Staff Member'}
         </button>
       </div>
 
@@ -503,6 +513,18 @@ export const ErpTeamTab: React.FC<{
                 <option value="sales_executive">Sales Executive</option>
                 <option value="custom">Custom Role (Configure Below)</option>
               </select>
+            </div>
+            <div>
+              <label className="form-label">Staff Login Password *</label>
+              <input
+                type="password"
+                className="form-input"
+                required
+                minLength={6}
+                placeholder="Min 6 chars for Staff Login"
+                value={staffPassword}
+                onChange={(e) => setStaffPassword(e.target.value)}
+              />
             </div>
           </div>
 
@@ -572,15 +594,55 @@ export const ErpTeamTab: React.FC<{
                       </button>
                       <button
                         type="button"
+                        onClick={() => {
+                          setEditingPwdId(editingPwdId === m.id ? null : m.id);
+                          setNewPwdValue('');
+                        }}
+                        className="btn btn-secondary btn-xs"
+                      >
+                        <KeyRound size={11} /> {m.hasPassword ? 'Change Password' : 'Set Password'}
+                      </button>
+                      <button
+                        type="button"
                         onClick={async () => {
                           await erpService.updateTeamMember(store.store_id, { id: m.id, action: 'reset_access' });
-                          onToast(`Access timestamp reset for ${m.full_name}.`);
+                          onToast(`Access reset for ${m.full_name}. Staff can set a new password using Store Code ${store.store_code}.`);
                           await onRefresh();
                         }}
                         className="btn btn-secondary btn-xs"
                       >
                         <RefreshCw size={11} /> Reset Access
                       </button>
+                      {editingPwdId === m.id && (
+                        <div className="flex items-center gap-1" style={{ marginTop: '0.25rem', width: '100%' }}>
+                          <input
+                            type="password"
+                            minLength={6}
+                            placeholder="New password (min 6)"
+                            value={newPwdValue}
+                            onChange={(e) => setNewPwdValue(e.target.value)}
+                            className="form-input"
+                            style={{ padding: '0.2rem 0.45rem', fontSize: '0.74rem', maxWidth: '170px' }}
+                          />
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              if (newPwdValue.trim().length < 6) {
+                                onToast('Staff password must be at least 6 characters.');
+                                return;
+                              }
+                              await erpService.updateTeamMember(store.store_id, { id: m.id, staff_password: newPwdValue.trim() });
+                              onToast(`Staff Login password updated for ${m.full_name}.`);
+                              setEditingPwdId(null);
+                              setNewPwdValue('');
+                              await onRefresh();
+                            }}
+                            className="btn btn-primary btn-xs"
+                          >
+                            Save
+                          </button>
+                        </div>
+                      )}
                     </div>
                   )}
                 </td>
