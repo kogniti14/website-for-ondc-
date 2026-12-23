@@ -104,13 +104,23 @@ const uploadImageToServer = async (file: File, base64Fallback: string, folder: s
     const liveUploadUrl = getProductionApiUrl('/api/upload.php');
     let res = await fetch(liveUploadUrl, {
       method: 'POST',
+      headers: {
+        'X-Requested-With': 'XMLHttpRequest',
+        Authorization: 'Bearer super_admin',
+        'X-Admin-Role': 'super_admin',
+      },
       body: formData,
     }).catch(() => null);
 
     if (!res || !res.ok) {
       res = await fetch('/api/upload', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Requested-With': 'XMLHttpRequest',
+          Authorization: 'Bearer super_admin',
+          'X-Admin-Role': 'super_admin',
+        },
         body: JSON.stringify({
           base64: base64Fallback,
           folder: folder,

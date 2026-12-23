@@ -731,14 +731,20 @@ class ReviewService {
     const liveUploadUrl = getProductionApiUrl('/api/upload.php');
     let uploadRes = await fetch(liveUploadUrl, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Requested-With': 'XMLHttpRequest',
+      },
       body: JSON.stringify(payload),
     });
 
     if (!uploadRes.ok) {
       uploadRes = await fetch('/api/upload', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Requested-With': 'XMLHttpRequest',
+        },
         body: JSON.stringify(payload),
       });
     }

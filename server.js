@@ -178,7 +178,8 @@ app.use('/uploads/b2b_documents', (req, res, next) => {
   next();
 });
 
-// Mount Static Upload Directories
+// Mount Static Upload Directories (plus persistent data/storage/uploads fallback)
+app.use('/uploads', express.static(path.join(__dirname, 'data', 'storage', 'uploads'), { maxAge: '1d' }));
 app.use('/uploads', express.static(path.join(__dirname, 'public', 'uploads'), { maxAge: '1d' }));
 app.use('/uploads', express.static(path.join(__dirname, 'dist', 'uploads'), { maxAge: '1d' }));
 app.use('/uploads', express.static(path.join(__dirname, 'uploads'), { maxAge: '1d' }));
@@ -217,6 +218,7 @@ const handleFileUpload = (req, res) => {
     const safeName = `${folder}_${timestamp}_${rand}.${ext}`;
 
     const targetDirs = [
+      path.join(__dirname, 'data', 'storage', 'uploads', folder),
       path.join(__dirname, 'public', 'uploads', folder),
       path.join(__dirname, 'dist', 'uploads', folder),
       path.join(__dirname, 'uploads', folder),

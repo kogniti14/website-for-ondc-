@@ -199,6 +199,7 @@ Options -Indexes -MultiViews
   RewriteCond %{DOCUMENT_ROOT}/dist/uploads/$1 -f
   RewriteRule ^uploads/(.*)$ dist/uploads/$1 [L]
   RewriteRule ^uploads/ebooks_covers/([^/]+)$ api/ebooks.php?action=cover&file=$1 [QSA,L]
+  RewriteRule ^uploads/([a-zA-Z0-9_-]+)/([^/]+)$ api/upload.php?action=file&folder=$1&file=$2 [QSA,L]
 
   # 3. Human browser navigation (GET / HEAD)
   # Internal callback routes -> Redirect to dedicated Admin SPA Workbench

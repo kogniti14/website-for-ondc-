@@ -15,6 +15,7 @@ import {
 import { CompanyCertification } from '../../types';
 import { certificationService } from '../../services/certificationService';
 import { dataSyncBus } from '../../services/dataSyncBus';
+import { toPreviewableUrl, triggerSafeMediaDownload } from '../../utils/mediaPreview';
 
 interface CertificationsPageProps {
   onOpenCertificate: (cert: CompanyCertification) => void;
@@ -345,7 +346,7 @@ export const CertificationsPage: React.FC<CertificationsPageProps> = ({
                       </div>
                     ) : (
                       <img
-                        src={cert.fileUrl}
+                        src={toPreviewableUrl(cert.fileUrl, cert.fileType)}
                         alt={cert.name}
                         style={{ width: '100%', height: '100%', objectFit: 'cover' }}
                       />
@@ -509,17 +510,15 @@ export const CertificationsPage: React.FC<CertificationsPageProps> = ({
                       </button>
 
                       {cert.allowDownload && (
-                        <a
-                          href={cert.fileUrl}
-                          download={`${cert.slug}.${isPdf ? 'pdf' : 'png'}`}
-                          target="_blank"
-                          rel="noopener noreferrer"
+                        <button
+                          type="button"
+                          onClick={() => triggerSafeMediaDownload(cert.fileUrl, `${cert.slug}.${isPdf ? 'pdf' : 'png'}`, cert.fileType)}
                           className="btn btn-secondary btn-sm"
                           style={{ padding: '0.4rem 0.65rem' }}
                           title="Download Certificate"
                         >
                           <Download size={14} />
-                        </a>
+                        </button>
                       )}
                     </div>
                   </div>

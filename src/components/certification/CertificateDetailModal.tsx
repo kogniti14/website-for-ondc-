@@ -15,6 +15,12 @@ import {
 } from 'lucide-react';
 import { CompanyCertification } from '../../types';
 import { certificationService } from '../../services/certificationService';
+import {
+  isPdfMedia,
+  toPreviewableUrl,
+  openSafeMediaPreview,
+  triggerSafeMediaDownload,
+} from '../../utils/mediaPreview';
 
 interface CertificateDetailModalProps {
   cert: CompanyCertification | null;
@@ -268,7 +274,7 @@ export const CertificateDetailModal: React.FC<CertificateDetailModalProps> = ({
               </p>
               <div style={{ width: '100%', marginBottom: '1rem' }}>
                 <iframe
-                  src={cert.fileUrl}
+                  src={toPreviewableUrl(cert.fileUrl, 'application/pdf')}
                   title={cert.name}
                   style={{
                     width: '100%',
@@ -282,18 +288,17 @@ export const CertificateDetailModal: React.FC<CertificateDetailModalProps> = ({
               </div>
               <div className="flex justify-center gap-3 flex-wrap">
                 <button
-                  onClick={() => window.open(cert.fileUrl, '_blank')}
+                  type="button"
+                  onClick={() => openSafeMediaPreview(cert.fileUrl, 'application/pdf')}
                   className="btn btn-primary btn-sm"
                   style={{ gap: '0.4rem' }}
                 >
                   <ExternalLink size={14} /> View Original Document
                 </button>
                 {cert.allowDownload && (
-                  <a
-                    href={cert.fileUrl}
-                    download={`${cert.slug}.pdf`}
-                    target="_blank"
-                    rel="noopener noreferrer"
+                  <button
+                    type="button"
+                    onClick={() => triggerSafeMediaDownload(cert.fileUrl, `${cert.slug || 'certificate'}.pdf`, 'application/pdf')}
                     className="btn btn-outline btn-sm"
                     style={{
                       borderColor: isDark ? 'rgba(255, 255, 255, 0.2)' : '#CBD5E1',
@@ -302,7 +307,7 @@ export const CertificateDetailModal: React.FC<CertificateDetailModalProps> = ({
                     }}
                   >
                     <Download size={14} /> Download PDF
-                  </a>
+                  </button>
                 )}
               </div>
             </div>
@@ -310,7 +315,7 @@ export const CertificateDetailModal: React.FC<CertificateDetailModalProps> = ({
             <div style={{ textAlign: 'center' }}>
               <img
                 key={cert.fileUrl}
-                src={cert.fileUrl}
+                src={toPreviewableUrl(cert.fileUrl, cert.fileType)}
                 alt={cert.name}
                 style={{
                   maxWidth: '100%',
@@ -322,7 +327,8 @@ export const CertificateDetailModal: React.FC<CertificateDetailModalProps> = ({
               />
               <div style={{ marginTop: '0.85rem' }}>
                 <button
-                  onClick={() => window.open(cert.fileUrl, '_blank')}
+                  type="button"
+                  onClick={() => openSafeMediaPreview(cert.fileUrl, cert.fileType)}
                   className="btn btn-outline btn-sm"
                   style={{ fontSize: '0.78rem' }}
                 >
@@ -477,16 +483,20 @@ export const CertificateDetailModal: React.FC<CertificateDetailModalProps> = ({
             )}
 
             {cert.allowDownload && (
-              <a
-                href={cert.fileUrl}
-                download={`${cert.slug}.${isPdf ? 'pdf' : 'png'}`}
-                target="_blank"
-                rel="noopener noreferrer"
+              <button
+                type="button"
+                onClick={() =>
+                  triggerSafeMediaDownload(
+                    cert.fileUrl,
+                    `${cert.slug || 'certificate'}.${isPdf || isPdfMedia(cert.fileUrl, cert.fileType) ? 'pdf' : 'png'}`,
+                    cert.fileType
+                  )
+                }
                 className="btn btn-primary btn-sm"
                 style={{ gap: '0.4rem' }}
               >
                 <Download size={14} /> Download Certificate
-              </a>
+              </button>
             )}
           </div>
         </div>

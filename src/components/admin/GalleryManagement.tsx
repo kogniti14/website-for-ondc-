@@ -33,6 +33,7 @@ import { useAuth } from '../../context/AuthContext';
 import { CategoryManager } from './CategoryManager';
 import { BulkActionBar } from './BulkActionBar';
 import { NumericInput } from '../common/NumericInput';
+import { resolveMediaUrl, openSafeMediaPreview } from '../../utils/mediaPreview';
 
 interface GalleryManagementProps {
   onPreviewStory?: (story: GalleryStory) => void;
@@ -779,13 +780,12 @@ export const GalleryManagement: React.FC<GalleryManagementProps> = ({ onPreviewS
                     <td style={{ padding: '0.85rem 1rem' }}>
                       <button
                         onClick={() => handleTogglePublish(s)}
-                        className={`badge ${
-                          s.status === 'published'
-                            ? 'badge-green'
-                            : s.status === 'draft'
+                        className={`badge ${s.status === 'published'
+                          ? 'badge-green'
+                          : s.status === 'draft'
                             ? 'badge-amber'
                             : 'badge-dark'
-                        }`}
+                          }`}
                         style={{ cursor: 'pointer', border: 'none', fontSize: '0.72rem' }}
                         title="Click to toggle status"
                       >
@@ -940,17 +940,22 @@ export const GalleryManagement: React.FC<GalleryManagementProps> = ({ onPreviewS
                         <FileText size={48} style={{ color: '#DC2626', margin: '0 auto 0.5rem' }} />
                         <div style={{ fontWeight: 800, color: '#991B1B', fontSize: '1rem' }}>PDF Document / Case Study Attached</div>
                         <div style={{ fontSize: '0.8rem', color: '#B91C1C' }}>Original PDF document preserved. Visitors can view and read this story document.</div>
-                        {formImageUrl.startsWith('http') && (
-                          <a href={formImageUrl} target="_blank" rel="noreferrer" className="btn btn-outline btn-xs" style={{ marginTop: '0.75rem', borderColor: '#DC2626', color: '#DC2626' }}>
+                        {formImageUrl && (
+                          <button
+                            type="button"
+                            onClick={() => openSafeMediaPreview(formImageUrl, 'application/pdf')}
+                            className="btn btn-outline btn-xs"
+                            style={{ marginTop: '0.75rem', borderColor: '#DC2626', color: '#DC2626' }}
+                          >
                             Preview Attached PDF ↗
-                          </a>
+                          </button>
                         )}
                       </div>
                     ) : (
                       <div style={{ maxHeight: '240px', overflow: 'hidden', position: 'relative' }}>
                         <img
                           key={formImageUrl}
-                          src={formImageUrl}
+                          src={resolveMediaUrl(formImageUrl)}
                           alt="Preview"
                           style={{ width: '100%', height: '220px', objectFit: 'cover' }}
                         />

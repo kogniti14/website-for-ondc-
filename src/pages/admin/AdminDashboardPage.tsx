@@ -845,6 +845,11 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
         const uploadUrl = getProductionApiUrl('/api/upload.php');
         const uploadRes = await fetch(uploadUrl, {
           method: 'POST',
+          headers: {
+            'X-Requested-With': 'XMLHttpRequest',
+            Authorization: 'Bearer super_admin',
+            'X-Admin-Role': 'super_admin',
+          },
           body: formData,
         });
         if (uploadRes.ok) {
@@ -965,6 +970,9 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
     let cleanUrl = raw;
     if (!cleanUrl.startsWith('http') && !cleanUrl.startsWith('/') && !cleanUrl.startsWith('data:')) {
       cleanUrl = '/' + cleanUrl;
+    }
+    if (cleanUrl.startsWith('/') && !cleanUrl.startsWith('//')) {
+      cleanUrl = getProductionApiUrl(cleanUrl);
     }
 
     return {

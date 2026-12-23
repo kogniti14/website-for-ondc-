@@ -27,6 +27,7 @@ import { getProductionApiUrl } from '../../services/apiConfig';
 import { UnregisteredUserModal } from './UnregisteredUserModal';
 import { ImageUpload } from '../common/ImageUpload';
 import { isSuperAdminIdentifier } from '../../services/adminDbService';
+import { isPdfMedia, toPreviewableUrl } from '../../utils/mediaPreview';
 
 interface B2BAuthModalProps {
   onClose: () => void;
@@ -165,12 +166,14 @@ export const B2BAuthModal: React.FC<B2BAuthModalProps> = ({ onClose, onSuccess, 
         const liveUploadUrl = getProductionApiUrl('/api/upload.php');
         let uploadRes = await fetch(liveUploadUrl, {
           method: 'POST',
+          headers: { 'X-Requested-With': 'XMLHttpRequest' },
           body: formData,
         }).catch(() => null);
 
         if (!uploadRes || !uploadRes.ok) {
           uploadRes = await fetch('/api/upload', {
             method: 'POST',
+            headers: { 'X-Requested-With': 'XMLHttpRequest' },
             body: formData,
           }).catch(() => null);
         }
@@ -2023,15 +2026,15 @@ export const B2BAuthModal: React.FC<B2BAuthModalProps> = ({ onClose, onSuccess, 
                 justifyContent: 'center',
               }}
             >
-              {(previewDoc.mimeType || '').includes('pdf') || (previewDoc.documentUrl || previewDoc.fileUrl || '').toLowerCase().includes('.pdf') ? (
+              {isPdfMedia(previewDoc.documentUrl || previewDoc.fileUrl || '', previewDoc.mimeType) ? (
                 <iframe
-                  src={previewDoc.documentUrl || previewDoc.fileUrl || ''}
+                  src={toPreviewableUrl(previewDoc.documentUrl || previewDoc.fileUrl || '', 'application/pdf')}
                   title={previewDoc.name}
                   style={{ width: '100%', height: '540px', border: 'none', borderRadius: '8px', background: '#FFFFFF' }}
                 />
               ) : (
                 <img
-                  src={previewDoc.documentUrl || previewDoc.fileUrl || ''}
+                  src={toPreviewableUrl(previewDoc.documentUrl || previewDoc.fileUrl || '', previewDoc.mimeType)}
                   alt={previewDoc.name}
                   style={{ maxWidth: '100%', maxHeight: '540px', objectFit: 'contain', borderRadius: '8px' }}
                 />

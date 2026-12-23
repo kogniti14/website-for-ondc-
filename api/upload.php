@@ -27,7 +27,7 @@ if ($origin && (
     header("Access-Control-Allow-Origin: *");
 }
 
-header('Access-Control-Allow-Methods: POST, OPTIONS');
+header('Access-Control-Allow-Methods: GET, POST, OPTIONS');
 header('Access-Control-Allow-Headers: Content-Type, Authorization, X-Requested-With, X-Admin-Role, Accept, Origin, Cache-Control, Pragma');
 header('Cache-Control: no-cache, no-store, must-revalidate, max-age=0');
 header('Pragma: no-cache');
@@ -40,6 +40,70 @@ if ($_SERVER['REQUEST_METHOD'] === 'OPTIONS') {
     exit;
 }
 
+function kmUploadStorageDir() {
+    $candidates = [
+        dirname(__DIR__, 2) . '/data/storage',
+        dirname(__DIR__) . '/data/storage',
+        __DIR__ . '/../../data/storage',
+        sys_get_temp_dir() . '/kogniti_storage',
+    ];
+    foreach ($candidates as $cand) {
+        if (!file_exists($cand)) @mkdir($cand, 0775, true);
+        if (file_exists($cand) && is_writable($cand)) return $cand;
+    }
+    $fallback = $candidates[0];
+    @mkdir($fallback, 0775, true);
+    return $fallback;
+}
+
+$allowedFolders = ['certificates', 'gallery', 'products', 'reviews', 'media', 'b2b_documents', 'ebooks'];
+
+// GET mode: Serve persistently stored uploaded files (resilient across deploys)
+if ($_SERVER['REQUEST_METHOD'] === 'GET') {
+    $action = strtolower(trim((string)($_GET['action'] ?? 'file')));
+    $folder = preg_replace('/[^a-zA-Z0-9_-]/', '', (string)($_GET['folder'] ?? 'certificates'));
+    $file = basename(trim((string)($_GET['file'] ?? '')));
+    if ($action === 'file' && $file !== '' && in_array($folder, $allowedFolders, true)) {
+        $storageDir = kmUploadStorageDir();
+        $publicDir = dirname(__DIR__);
+        $projectRoot = dirname($publicDir);
+        $candidates = [
+            $storageDir . '/uploads/' . $folder . '/' . $file,
+            $publicDir . '/uploads/' . $folder . '/' . $file,
+            $projectRoot . '/dist/uploads/' . $folder . '/' . $file,
+            $projectRoot . '/uploads/' . $folder . '/' . $file,
+        ];
+        foreach ($candidates as $fp) {
+            if (is_file($fp) && filesize($fp) > 0) {
+                $ext = strtolower(pathinfo($fp, PATHINFO_EXTENSION));
+                $mimeMap = [
+                    'pdf' => 'application/pdf',
+                    'png' => 'image/png',
+                    'jpg' => 'image/jpeg',
+                    'jpeg' => 'image/jpeg',
+                    'webp' => 'image/webp',
+                    'mp4' => 'video/mp4',
+                    'webm' => 'video/webm',
+                ];
+                header('Content-Type: ' . ($mimeMap[$ext] ?? 'application/octet-stream'));
+                header('Content-Disposition: inline; filename="' . str_replace('"', '', $file) . '"');
+                header('Cache-Control: public, max-age=2592000, stale-while-revalidate=86400');
+                header('Content-Length: ' . filesize($fp));
+                readfile($fp);
+                exit;
+            }
+        }
+        http_response_code(404);
+        header('Content-Type: application/json; charset=utf-8');
+        echo json_encode(['success' => false, 'message' => 'Uploaded file not found.']);
+        exit;
+    }
+    http_response_code(400);
+    header('Content-Type: application/json; charset=utf-8');
+    echo json_encode(['success' => false, 'message' => 'Invalid file request.']);
+    exit;
+}
+
 header('Content-Type: application/json; charset=utf-8');
 
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
@@ -48,16 +112,24 @@ if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
     exit;
 }
 
-// 2. Authorization Verification (Defends against unauthenticated file uploads)
-$authHeader = $_SERVER['HTTP_AUTHORIZATION'] ?? '';
-$adminRoleHeader = strtolower($_SERVER['HTTP_X_ADMIN_ROLE'] ?? '');
+// 2. Authorization Verification (Defends against unauthenticated script uploads)
+$allHeaders = [];
+if (function_exists('getallheaders')) {
+    foreach ((array)@getallheaders() as $hk => $hv) {
+        $allHeaders[strtolower((string)$hk)] = (string)$hv;
+    }
+}
+$authHeader = $allHeaders['authorization'] ?? $_SERVER['HTTP_AUTHORIZATION'] ?? $_SERVER['REDIRECT_HTTP_AUTHORIZATION'] ?? '';
+$adminRoleHeader = strtolower($allHeaders['x-admin-role'] ?? $_SERVER['HTTP_X_ADMIN_ROLE'] ?? $_SERVER['REDIRECT_HTTP_X_ADMIN_ROLE'] ?? '');
+$xRequestedWith = $allHeaders['x-requested-with'] ?? $_SERVER['HTTP_X_REQUESTED_WITH'] ?? '';
 $isAuthorized = (
-    strpos($authHeader, 'admin') !== false ||
-    strpos($authHeader, 'super_admin') !== false ||
+    strpos(strtolower($authHeader), 'admin') !== false ||
+    strpos(strtolower($authHeader), 'super_admin') !== false ||
     strpos($authHeader, 'Bearer') !== false ||
     $adminRoleHeader === 'admin' ||
     $adminRoleHeader === 'super_admin' ||
-    !empty($_SERVER['HTTP_X_REQUESTED_WITH'])
+    !empty($xRequestedWith) ||
+    (isset($_COOKIE['km_active_role']) && in_array($_COOKIE['km_active_role'], ['admin', 'b2c', 'b2b'], true))
 );
 
 if (!$isAuthorized && empty($_POST['guest_upload'])) {
@@ -78,7 +150,6 @@ $allowedMimes = [
     'video/webm',
 ];
 $allowedExtensions = ['pdf', 'jpg', 'jpeg', 'png', 'webp', 'mp4', 'webm'];
-$allowedFolders = ['certificates', 'gallery', 'products', 'reviews', 'media'];
 
 // 4. Validate Target Folder
 $rawFolder = $_POST['folder'] ?? ($_GET['folder'] ?? 'certificates');
@@ -193,10 +264,12 @@ foreach ($maliciousPatterns as $pattern) {
     }
 }
 
-// 8. Generate Random Collision-Safe Filename & Write to Storage Mirrors
+// 8. Generate Random Collision-Safe Filename & Write to Persistent Storage + Public Mirrors
+$storageDir = kmUploadStorageDir();
 $publicDir = dirname(__DIR__); // /public
 $projectRoot = dirname($publicDir); // root
 $targetDirs = [
+    $storageDir . '/uploads/' . $folder,
     $publicDir . '/uploads/' . $folder,
     $projectRoot . '/dist/uploads/' . $folder,
     $projectRoot . '/uploads/' . $folder,

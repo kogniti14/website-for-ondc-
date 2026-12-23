@@ -141,7 +141,11 @@ export const B2BDashboardPage: React.FC<B2BDashboardPageProps> = ({
         const fd = new FormData();
         fd.append('file', file);
         fd.append('folder', 'b2b_documents');
-        const res = await fetch(getProductionApiUrl('/api/upload.php'), { method: 'POST', body: fd });
+        const res = await fetch(getProductionApiUrl('/api/upload.php'), {
+          method: 'POST',
+          headers: { 'X-Requested-With': 'XMLHttpRequest' },
+          body: fd,
+        });
         if (res.ok) {
           const d = await res.json();
           if (d.url) fileUrl = d.url;

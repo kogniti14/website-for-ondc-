@@ -38,6 +38,13 @@ import {
 } from '../../services/certificationService';
 import { dataSyncBus } from '../../services/dataSyncBus';
 import { CategoryManager } from './CategoryManager';
+import {
+  isPdfMedia,
+  resolveMediaUrl,
+  toPreviewableUrl,
+  openSafeMediaPreview,
+  triggerSafeMediaDownload,
+} from '../../utils/mediaPreview';
 import { BulkActionBar } from './BulkActionBar';
 import { NumericInput } from '../common/NumericInput';
 
@@ -120,6 +127,33 @@ export const CertificationManagement: React.FC = () => {
     });
     setCertifications(list);
     setCategories(certificationService.getCategories());
+  };
+
+  const handleOpenDraftPreview = () => {
+    setPreviewCertTarget({
+      id: editingCert?.id || `draft_${Date.now()}`,
+      slug: editingCert?.slug || formSlug || certificationService.generateSlug(formName || 'certificate-preview'),
+      name: formName.trim() || selectedFileName || 'Uploaded Certificate Preview',
+      shortDescription: formShortDescription,
+      fullDescription: formFullDescription,
+      category: formCategory || 'Quality & Standards',
+      issuingAuthority: formIssuingAuthority || 'Issuing Authority',
+      certificateNumber: formCertificateNumber || 'Pending Verification',
+      issueDate: formIssueDate || new Date().toISOString().slice(0, 10),
+      expiryDate: formExpiryDate || '',
+      noExpiry: formNoExpiry,
+      fileUrl: formFileUrl,
+      fileType: formFileType || (isPdfMedia(formFileUrl) ? 'application/pdf' : 'image/png'),
+      visibility: formVisibility,
+      featured: formFeatured,
+      status: formStatus,
+      allowDownload: formAllowDownload,
+      verificationUrl: formVerificationUrl,
+      displayOrder: formDisplayOrder,
+      createdBy: currentAdminUser?.name || 'Admin',
+      createdAt: editingCert?.createdAt || new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    });
   };
 
   useEffect(() => {
@@ -793,202 +827,166 @@ export const CertificationManagement: React.FC = () => {
       {activeSection === 'directory' && (
         <>
           {/* Filter and Search Bar */}
-      <div
-        className="card"
-        style={{
-          background: '#ffffff',
-          borderRadius: '12px',
-          padding: '1.25rem',
-          marginBottom: '1.5rem',
-          boxShadow: 'var(--shadow-sm)',
-        }}
-      >
-        <div className="flex items-center justify-between gap-4 flex-wrap">
-          {/* Search */}
-          <div style={{ position: 'relative', flex: '1 1 260px' }}>
-            <Search
-              size={17}
-              style={{
-                position: 'absolute',
-                left: '12px',
-                top: '50%',
-                transform: 'translateY(-50%)',
-                color: 'var(--slate-400)',
-              }}
-            />
-            <input
-              type="text"
-              placeholder="Search by Certificate Name, Number, or Authority..."
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              className="form-input"
-              style={{ paddingLeft: '38px', fontSize: '0.88rem' }}
-            />
+          <div
+            className="card"
+            style={{
+              background: '#ffffff',
+              borderRadius: '12px',
+              padding: '1.25rem',
+              marginBottom: '1.5rem',
+              boxShadow: 'var(--shadow-sm)',
+            }}
+          >
+            <div className="flex items-center justify-between gap-4 flex-wrap">
+              {/* Search */}
+              <div style={{ position: 'relative', flex: '1 1 260px' }}>
+                <Search
+                  size={17}
+                  style={{
+                    position: 'absolute',
+                    left: '12px',
+                    top: '50%',
+                    transform: 'translateY(-50%)',
+                    color: 'var(--slate-400)',
+                  }}
+                />
+                <input
+                  type="text"
+                  placeholder="Search by Certificate Name, Number, or Authority..."
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  className="form-input"
+                  style={{ paddingLeft: '38px', fontSize: '0.88rem' }}
+                />
+              </div>
+
+              {/* Filters */}
+              <div className="flex items-center gap-3 flex-wrap">
+                {/* Category */}
+                <select
+                  value={selectedCategory}
+                  onChange={(e) => setSelectedCategory(e.target.value)}
+                  className="form-input"
+                  style={{ fontSize: '0.85rem', width: 'auto' }}
+                >
+                  <option value="All">All Categories</option>
+                  {categories.map((c) => (
+                    <option key={c.id} value={c.name}>
+                      {c.name}
+                    </option>
+                  ))}
+                </select>
+
+                {/* Visibility */}
+                <select
+                  value={selectedVisibility}
+                  onChange={(e) => setSelectedVisibility(e.target.value as any)}
+                  className="form-input"
+                  style={{ fontSize: '0.85rem', width: 'auto' }}
+                >
+                  <option value="all">All Visibility</option>
+                  <option value="both">B2B + B2C (Both)</option>
+                  <option value="b2b">B2B Only</option>
+                  <option value="b2c">B2C Only</option>
+                </select>
+
+                {/* Status */}
+                <select
+                  value={selectedStatus}
+                  onChange={(e) => setSelectedStatus(e.target.value as any)}
+                  className="form-input"
+                  style={{ fontSize: '0.85rem', width: 'auto' }}
+                >
+                  <option value="all">All Status</option>
+                  <option value="published">Published</option>
+                  <option value="draft">Draft</option>
+                  <option value="unpublished">Unpublished</option>
+                </select>
+
+                <button
+                  onClick={() => {
+                    setSearchQuery('');
+                    setSelectedCategory('All');
+                    setSelectedVisibility('all');
+                    setSelectedStatus('all');
+                  }}
+                  className="btn btn-outline btn-sm"
+                  title="Reset Filters"
+                >
+                  <RefreshCw size={14} /> Reset
+                </button>
+              </div>
+            </div>
           </div>
 
-          {/* Filters */}
-          <div className="flex items-center gap-3 flex-wrap">
-            {/* Category */}
-            <select
-              value={selectedCategory}
-              onChange={(e) => setSelectedCategory(e.target.value)}
-              className="form-input"
-              style={{ fontSize: '0.85rem', width: 'auto' }}
-            >
-              <option value="All">All Categories</option>
-              {categories.map((c) => (
-                <option key={c.id} value={c.name}>
-                  {c.name}
-                </option>
-              ))}
-            </select>
-
-            {/* Visibility */}
-            <select
-              value={selectedVisibility}
-              onChange={(e) => setSelectedVisibility(e.target.value as any)}
-              className="form-input"
-              style={{ fontSize: '0.85rem', width: 'auto' }}
-            >
-              <option value="all">All Visibility</option>
-              <option value="both">B2B + B2C (Both)</option>
-              <option value="b2b">B2B Only</option>
-              <option value="b2c">B2C Only</option>
-            </select>
-
-            {/* Status */}
-            <select
-              value={selectedStatus}
-              onChange={(e) => setSelectedStatus(e.target.value as any)}
-              className="form-input"
-              style={{ fontSize: '0.85rem', width: 'auto' }}
-            >
-              <option value="all">All Status</option>
-              <option value="published">Published</option>
-              <option value="draft">Draft</option>
-              <option value="unpublished">Unpublished</option>
-            </select>
-
-            <button
-              onClick={() => {
-                setSearchQuery('');
-                setSelectedCategory('All');
-                setSelectedVisibility('all');
-                setSelectedStatus('all');
-              }}
-              className="btn btn-outline btn-sm"
-              title="Reset Filters"
-            >
-              <RefreshCw size={14} /> Reset
-            </button>
-          </div>
-        </div>
-      </div>
-
-      {/* Certifications Table */}
-      <div
-        className="card"
-        style={{
-          background: '#ffffff',
-          borderRadius: '12px',
-          padding: '0',
-          overflow: 'hidden',
-          boxShadow: 'var(--shadow-sm)',
-        }}
-      >
-        <div style={{ overflowX: 'auto' }}>
-          <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '0.86rem' }}>
-            <thead>
-              <tr style={{ background: 'var(--slate-50)', borderBottom: '1px solid var(--border-color)', color: 'var(--slate-700)' }}>
-                {hasDeleteRights && (
-                  <th style={{ padding: '0.85rem 0.6rem', width: '44px', textAlign: 'center' }}>
-                    <input
-                      type="checkbox"
-                      style={{ width: '18px', height: '18px', cursor: 'pointer' }}
-                      checked={certifications.length > 0 && selectedCertIds.length === certifications.length}
-                      onChange={(e) => {
-                        if (e.target.checked) {
-                          setSelectedCertIds(certifications.map((c) => c.id));
-                        } else {
-                          setSelectedCertIds([]);
-                        }
-                      }}
-                      title="Select All Certificates"
-                    />
-                  </th>
-                )}
-                <th style={{ padding: '0.85rem 1rem', fontWeight: 700 }}>Document</th>
-                <th style={{ padding: '0.85rem 1rem', fontWeight: 700 }}>Certificate Details</th>
-                <th style={{ padding: '0.85rem 1rem', fontWeight: 700 }}>Category</th>
-                <th style={{ padding: '0.85rem 1rem', fontWeight: 700 }}>Validity Status</th>
-                <th style={{ padding: '0.85rem 1rem', fontWeight: 700 }}>Portal</th>
-                <th style={{ padding: '0.85rem 1rem', fontWeight: 700 }}>Status</th>
-                <th style={{ padding: '0.85rem 1rem', fontWeight: 700, textAlign: 'right' }}>Actions</th>
-              </tr>
-            </thead>
-            <tbody>
-              {certifications.length === 0 ? (
-                <tr>
-                  <td colSpan={hasDeleteRights ? 8 : 7} style={{ padding: '3rem 1rem', textAlign: 'center', color: 'var(--slate-500)' }}>
-                    <FileText size={36} style={{ color: 'var(--slate-300)', margin: '0 auto 0.75rem' }} />
-                    <div style={{ fontWeight: 700, fontSize: '1rem', color: 'var(--slate-700)' }}>
-                      No certificates found
-                    </div>
-                    <div style={{ fontSize: '0.82rem', marginTop: '0.2rem' }}>
-                      Try adjusting your search query or filter selections.
-                    </div>
-                  </td>
-                </tr>
-              ) : (
-                certifications.map((cert) => {
-                  const validity = certificationService.computeValidityStatus(cert);
-                  const isPdf = cert.fileType === 'application/pdf';
-
-                  return (
-                    <tr
-                      key={cert.id}
-                      style={{
-                        borderBottom: '1px solid var(--border-color)',
-                        transition: 'background 0.15s ease',
-                      }}
-                      onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = 'var(--slate-50)')}
-                      onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = 'transparent')}
-                    >
-                      {hasDeleteRights && (
-                        <td style={{ padding: '0.85rem 0.6rem', width: '44px', textAlign: 'center', verticalAlign: 'middle' }}>
-                          <input
-                            type="checkbox"
-                            style={{ width: '18px', height: '18px', cursor: 'pointer' }}
-                            checked={selectedCertIds.includes(cert.id)}
-                            onChange={(e) => {
-                              if (e.target.checked) {
-                                setSelectedCertIds((prev) => [...prev, cert.id]);
-                              } else {
-                                setSelectedCertIds((prev) => prev.filter((id) => id !== cert.id));
-                              }
-                            }}
-                          />
-                        </td>
-                      )}
-                      {/* Thumbnail / Document Preview Icon */}
-                      <td style={{ padding: '0.85rem 1rem', verticalAlign: 'middle', width: '90px' }}>
-                        <div
-                          style={{
-                            width: '58px',
-                            height: '58px',
-                            borderRadius: '8px',
-                            background: isPdf ? 'linear-gradient(135deg, #FEE2E2 0%, #FECACA 100%)' : '#F1F5F9',
-                            border: '1px solid var(--border-color)',
-                            display: 'flex',
-                            flexDirection: 'column',
-                            alignItems: 'center',
-                            justifyContent: 'center',
-                            overflow: 'hidden',
-                            position: 'relative',
-                            cursor: 'pointer',
+          {/* Certifications Table */}
+          <div
+            className="card"
+            style={{
+              background: '#ffffff',
+              borderRadius: '12px',
+              padding: '0',
+              overflow: 'hidden',
+              boxShadow: 'var(--shadow-sm)',
+            }}
+          >
+            <div style={{ overflowX: 'auto' }}>
+              <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '0.86rem' }}>
+                <thead>
+                  <tr style={{ background: 'var(--slate-50)', borderBottom: '1px solid var(--border-color)', color: 'var(--slate-700)' }}>
+                    {hasDeleteRights && (
+                      <th style={{ padding: '0.85rem 0.6rem', width: '44px', textAlign: 'center' }}>
+                        <input
+                          type="checkbox"
+                          style={{ width: '18px', height: '18px', cursor: 'pointer' }}
+                          checked={certifications.length > 0 && selectedCertIds.length === certifications.length}
+                          onChange={(e) => {
+                            if (e.target.checked) {
+                              setSelectedCertIds(certifications.map((c) => c.id));
+                            } else {
+                              setSelectedCertIds([]);
+                            }
                           }}
-                          onClick={() => setPreviewCertTarget(cert)}
-                          title="Click to preview"
+                          title="Select All Certificates"
+                        />
+                      </th>
+                    )}
+                    <th style={{ padding: '0.85rem 1rem', fontWeight: 700 }}>Document</th>
+                    <th style={{ padding: '0.85rem 1rem', fontWeight: 700 }}>Certificate Details</th>
+                    <th style={{ padding: '0.85rem 1rem', fontWeight: 700 }}>Category</th>
+                    <th style={{ padding: '0.85rem 1rem', fontWeight: 700 }}>Validity Status</th>
+                    <th style={{ padding: '0.85rem 1rem', fontWeight: 700 }}>Portal</th>
+                    <th style={{ padding: '0.85rem 1rem', fontWeight: 700 }}>Status</th>
+                    <th style={{ padding: '0.85rem 1rem', fontWeight: 700, textAlign: 'right' }}>Actions</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {certifications.length === 0 ? (
+                    <tr>
+                      <td colSpan={hasDeleteRights ? 8 : 7} style={{ padding: '3rem 1rem', textAlign: 'center', color: 'var(--slate-500)' }}>
+                        <FileText size={36} style={{ color: 'var(--slate-300)', margin: '0 auto 0.75rem' }} />
+                        <div style={{ fontWeight: 700, fontSize: '1rem', color: 'var(--slate-700)' }}>
+                          No certificates found
+                        </div>
+                        <div style={{ fontSize: '0.82rem', marginTop: '0.2rem' }}>
+                          Try adjusting your search query or filter selections.
+                        </div>
+                      </td>
+                    </tr>
+                  ) : (
+                    certifications.map((cert) => {
+                      const validity = certificationService.computeValidityStatus(cert);
+                      const isPdf = cert.fileType === 'application/pdf';
+
+                      return (
+                        <tr
+                          key={cert.id}
+                          style={{
+                            borderBottom: '1px solid var(--border-color)',
+                            transition: 'background 0.15s ease',
+                          }}
+                          onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = 'var(--slate-50)')}
+                          onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = 'transparent')}
                         >
                           {isPdf ? (
                             <>
@@ -1000,260 +998,295 @@ export const CertificationManagement: React.FC = () => {
                           ) : (
                             <img
                               key={cert.fileUrl}
-                              src={cert.fileUrl}
+                              src={resolveMediaUrl(cert.fileUrl)}
                               alt={cert.name}
                               style={{ width: '100%', height: '100%', objectFit: 'cover' }}
                             />
                           )}
-                          {cert.featured && (
+                          {/* Thumbnail / Document Preview Icon */}
+                          <td style={{ padding: '0.85rem 1rem', verticalAlign: 'middle', width: '90px' }}>
                             <div
                               style={{
-                                position: 'absolute',
-                                top: '2px',
-                                right: '2px',
-                                width: '12px',
-                                height: '12px',
-                                borderRadius: '50%',
-                                background: '#3B82F6',
-                                border: '1.5px solid #ffffff',
+                                width: '58px',
+                                height: '58px',
+                                borderRadius: '8px',
+                                background: isPdf ? 'linear-gradient(135deg, #FEE2E2 0%, #FECACA 100%)' : '#F1F5F9',
+                                border: '1px solid var(--border-color)',
+                                display: 'flex',
+                                flexDirection: 'column',
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                                overflow: 'hidden',
+                                position: 'relative',
+                                cursor: 'pointer',
                               }}
-                              title="Featured Certificate"
-                            />
-                          )}
-                        </div>
-                      </td>
-
-                      {/* Name & Authority */}
-                      <td style={{ padding: '0.85rem 1rem', verticalAlign: 'middle' }}>
-                        <div className="flex items-center gap-2">
-                          <span style={{ fontWeight: 800, color: 'var(--slate-900)', fontSize: '0.92rem' }}>
-                            {cert.name}
-                          </span>
-                          {cert.featured && (
-                            <span
-                              style={{
-                                backgroundColor: '#EFF6FF',
-                                color: '#1D4ED8',
-                                fontSize: '0.65rem',
-                                fontWeight: 800,
-                                padding: '0.1rem 0.4rem',
-                                borderRadius: '4px',
-                              }}
+                              onClick={() => setPreviewCertTarget(cert)}
+                              title="Click to preview"
                             >
-                              ★ FEATURED
-                            </span>
-                          )}
-                        </div>
+                              {isPdf ? (
+                                <>
+                                  <FileText size={22} style={{ color: '#DC2626' }} />
+                                  <span style={{ fontSize: '0.58rem', fontWeight: 800, color: '#B91C1C', marginTop: '2px' }}>
+                                    PDF
+                                  </span>
+                                </>
+                              ) : (
+                                <img
+                                  key={cert.fileUrl}
+                                  src={cert.fileUrl}
+                                  alt={cert.name}
+                                  style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+                                />
+                              )}
+                              {cert.featured && (
+                                <div
+                                  style={{
+                                    position: 'absolute',
+                                    top: '2px',
+                                    right: '2px',
+                                    width: '12px',
+                                    height: '12px',
+                                    borderRadius: '50%',
+                                    background: '#3B82F6',
+                                    border: '1.5px solid #ffffff',
+                                  }}
+                                  title="Featured Certificate"
+                                />
+                              )}
+                            </div>
+                          </td>
 
-                        <div style={{ fontSize: '0.78rem', color: 'var(--slate-600)', marginTop: '0.2rem' }}>
-                          <span style={{ fontWeight: 600 }}>By:</span> {cert.issuingAuthority}
-                        </div>
+                          {/* Name & Authority */}
+                          <td style={{ padding: '0.85rem 1rem', verticalAlign: 'middle' }}>
+                            <div className="flex items-center gap-2">
+                              <span style={{ fontWeight: 800, color: 'var(--slate-900)', fontSize: '0.92rem' }}>
+                                {cert.name}
+                              </span>
+                              {cert.featured && (
+                                <span
+                                  style={{
+                                    backgroundColor: '#EFF6FF',
+                                    color: '#1D4ED8',
+                                    fontSize: '0.65rem',
+                                    fontWeight: 800,
+                                    padding: '0.1rem 0.4rem',
+                                    borderRadius: '4px',
+                                  }}
+                                >
+                                  ★ FEATURED
+                                </span>
+                              )}
+                            </div>
 
-                        {cert.certificateNumber && (
-                          <div style={{ fontSize: '0.75rem', color: 'var(--slate-500)', marginTop: '0.15rem' }}>
-                            <span style={{ fontFamily: 'monospace', fontWeight: 700 }}>#{cert.certificateNumber}</span>
-                          </div>
-                        )}
-                      </td>
+                            <div style={{ fontSize: '0.78rem', color: 'var(--slate-600)', marginTop: '0.2rem' }}>
+                              <span style={{ fontWeight: 600 }}>By:</span> {cert.issuingAuthority}
+                            </div>
 
-                      {/* Category */}
-                      <td style={{ padding: '0.85rem 1rem', verticalAlign: 'middle' }}>
-                        <span
-                          style={{
-                            backgroundColor: '#F1F5F9',
-                            color: 'var(--slate-700)',
-                            padding: '0.2rem 0.55rem',
-                            borderRadius: '6px',
-                            fontSize: '0.76rem',
-                            fontWeight: 600,
-                          }}
-                        >
-                          {cert.category}
-                        </span>
-                      </td>
+                            {cert.certificateNumber && (
+                              <div style={{ fontSize: '0.75rem', color: 'var(--slate-500)', marginTop: '0.15rem' }}>
+                                <span style={{ fontFamily: 'monospace', fontWeight: 700 }}>#{cert.certificateNumber}</span>
+                              </div>
+                            )}
+                          </td>
 
-                      {/* Validity Status */}
-                      <td style={{ padding: '0.85rem 1rem', verticalAlign: 'middle' }}>
-                        {cert.noExpiry ? (
-                          <span
-                            style={{
-                              backgroundColor: '#EFF6FF',
-                              color: '#1E40AF',
-                              padding: '0.2rem 0.55rem',
-                              borderRadius: '6px',
-                              fontSize: '0.74rem',
-                              fontWeight: 700,
-                              display: 'inline-flex',
-                              alignItems: 'center',
-                              gap: '0.25rem',
-                            }}
-                          >
-                            <ShieldCheck size={12} /> Lifetime / No Expiry
-                          </span>
-                        ) : validity === 'expired' ? (
-                          <span
-                            style={{
-                              backgroundColor: '#FEE2E2',
-                              color: '#991B1B',
-                              padding: '0.2rem 0.55rem',
-                              borderRadius: '6px',
-                              fontSize: '0.74rem',
-                              fontWeight: 700,
-                            }}
-                          >
-                            Expired ({cert.expiryDate})
-                          </span>
-                        ) : (
-                          <div>
+                          {/* Category */}
+                          <td style={{ padding: '0.85rem 1rem', verticalAlign: 'middle' }}>
                             <span
                               style={{
-                                backgroundColor: '#ECFDF5',
-                                color: '#065F46',
+                                backgroundColor: '#F1F5F9',
+                                color: 'var(--slate-700)',
                                 padding: '0.2rem 0.55rem',
                                 borderRadius: '6px',
-                                fontSize: '0.74rem',
-                                fontWeight: 700,
+                                fontSize: '0.76rem',
+                                fontWeight: 600,
                               }}
                             >
-                              Active
+                              {cert.category}
                             </span>
-                            <div style={{ fontSize: '0.72rem', color: 'var(--slate-500)', marginTop: '0.2rem' }}>
-                              Exp: {cert.expiryDate}
-                            </div>
-                          </div>
-                        )}
-                      </td>
+                          </td>
 
-                      {/* Visibility */}
-                      <td style={{ padding: '0.85rem 1rem', verticalAlign: 'middle' }}>
-                        {cert.visibility === 'both' && (
-                          <span
-                            style={{
-                              backgroundColor: '#F3E8FF',
-                              color: '#6B21A8',
-                              padding: '0.2rem 0.55rem',
-                              borderRadius: '6px',
-                              fontSize: '0.74rem',
-                              fontWeight: 700,
-                            }}
-                          >
-                            B2B + B2C
-                          </span>
-                        )}
-                        {cert.visibility === 'b2b' && (
-                          <span
-                            style={{
-                              backgroundColor: '#DBEAFE',
-                              color: '#1E40AF',
-                              padding: '0.2rem 0.55rem',
-                              borderRadius: '6px',
-                              fontSize: '0.74rem',
-                              fontWeight: 700,
-                            }}
-                          >
-                            B2B Only
-                          </span>
-                        )}
-                        {cert.visibility === 'b2c' && (
-                          <span
-                            style={{
-                              backgroundColor: '#D1FAE5',
-                              color: '#065F46',
-                              padding: '0.2rem 0.55rem',
-                              borderRadius: '6px',
-                              fontSize: '0.74rem',
-                              fontWeight: 700,
-                            }}
-                          >
-                            B2C Only
-                          </span>
-                        )}
-                      </td>
+                          {/* Validity Status */}
+                          <td style={{ padding: '0.85rem 1rem', verticalAlign: 'middle' }}>
+                            {cert.noExpiry ? (
+                              <span
+                                style={{
+                                  backgroundColor: '#EFF6FF',
+                                  color: '#1E40AF',
+                                  padding: '0.2rem 0.55rem',
+                                  borderRadius: '6px',
+                                  fontSize: '0.74rem',
+                                  fontWeight: 700,
+                                  display: 'inline-flex',
+                                  alignItems: 'center',
+                                  gap: '0.25rem',
+                                }}
+                              >
+                                <ShieldCheck size={12} /> Lifetime / No Expiry
+                              </span>
+                            ) : validity === 'expired' ? (
+                              <span
+                                style={{
+                                  backgroundColor: '#FEE2E2',
+                                  color: '#991B1B',
+                                  padding: '0.2rem 0.55rem',
+                                  borderRadius: '6px',
+                                  fontSize: '0.74rem',
+                                  fontWeight: 700,
+                                }}
+                              >
+                                Expired ({cert.expiryDate})
+                              </span>
+                            ) : (
+                              <div>
+                                <span
+                                  style={{
+                                    backgroundColor: '#ECFDF5',
+                                    color: '#065F46',
+                                    padding: '0.2rem 0.55rem',
+                                    borderRadius: '6px',
+                                    fontSize: '0.74rem',
+                                    fontWeight: 700,
+                                  }}
+                                >
+                                  Active
+                                </span>
+                                <div style={{ fontSize: '0.72rem', color: 'var(--slate-500)', marginTop: '0.2rem' }}>
+                                  Exp: {cert.expiryDate}
+                                </div>
+                              </div>
+                            )}
+                          </td>
 
-                      {/* Status */}
-                      <td style={{ padding: '0.85rem 1rem', verticalAlign: 'middle' }}>
-                        <button
-                          onClick={() => handleTogglePublish(cert)}
-                          disabled={!hasEditRights}
-                          style={{
-                            backgroundColor: cert.status === 'published' ? '#DEF7EC' : '#F3F4F6',
-                            color: cert.status === 'published' ? '#03543F' : '#4B5563',
-                            border: '1px solid',
-                            borderColor: cert.status === 'published' ? '#BCF0DA' : '#E5E7EB',
-                            borderRadius: '20px',
-                            padding: '0.25rem 0.65rem',
-                            fontSize: '0.75rem',
-                            fontWeight: 700,
-                            cursor: hasEditRights ? 'pointer' : 'default',
-                          }}
-                          title={hasEditRights ? 'Click to toggle status' : 'Read-only'}
-                        >
-                          {cert.status === 'published' ? '● Published' : '○ ' + cert.status.toUpperCase()}
-                        </button>
-                      </td>
+                          {/* Visibility */}
+                          <td style={{ padding: '0.85rem 1rem', verticalAlign: 'middle' }}>
+                            {cert.visibility === 'both' && (
+                              <span
+                                style={{
+                                  backgroundColor: '#F3E8FF',
+                                  color: '#6B21A8',
+                                  padding: '0.2rem 0.55rem',
+                                  borderRadius: '6px',
+                                  fontSize: '0.74rem',
+                                  fontWeight: 700,
+                                }}
+                              >
+                                B2B + B2C
+                              </span>
+                            )}
+                            {cert.visibility === 'b2b' && (
+                              <span
+                                style={{
+                                  backgroundColor: '#DBEAFE',
+                                  color: '#1E40AF',
+                                  padding: '0.2rem 0.55rem',
+                                  borderRadius: '6px',
+                                  fontSize: '0.74rem',
+                                  fontWeight: 700,
+                                }}
+                              >
+                                B2B Only
+                              </span>
+                            )}
+                            {cert.visibility === 'b2c' && (
+                              <span
+                                style={{
+                                  backgroundColor: '#D1FAE5',
+                                  color: '#065F46',
+                                  padding: '0.2rem 0.55rem',
+                                  borderRadius: '6px',
+                                  fontSize: '0.74rem',
+                                  fontWeight: 700,
+                                }}
+                              >
+                                B2C Only
+                              </span>
+                            )}
+                          </td>
 
-                      {/* Actions */}
-                      <td style={{ padding: '0.85rem 1rem', verticalAlign: 'middle', textAlign: 'right' }}>
-                        <div className="flex items-center justify-end gap-2">
-                          <button
-                            onClick={() => setPreviewCertTarget(cert)}
-                            className="btn btn-outline btn-sm"
-                            style={{ padding: '0.35rem 0.55rem' }}
-                            title="Preview Certificate"
-                          >
-                            <Eye size={14} />
-                          </button>
-
-                          {hasEditRights && (
+                          {/* Status */}
+                          <td style={{ padding: '0.85rem 1rem', verticalAlign: 'middle' }}>
                             <button
-                              onClick={() => handleOpenEditModal(cert)}
-                              className="btn btn-outline btn-sm"
-                              style={{ padding: '0.35rem 0.55rem' }}
-                              title="Edit Certificate"
-                            >
-                              <Edit2 size={14} />
-                            </button>
-                          )}
-
-                          {hasDeleteRights && (
-                            <button
-                              onClick={() => setDeleteCertTarget(cert)}
-                              className="btn btn-sm"
+                              onClick={() => handleTogglePublish(cert)}
+                              disabled={!hasEditRights}
                               style={{
-                                padding: '0.35rem 0.55rem',
-                                color: '#DC2626',
-                                backgroundColor: '#FEE2E2',
-                                border: 'none',
+                                backgroundColor: cert.status === 'published' ? '#DEF7EC' : '#F3F4F6',
+                                color: cert.status === 'published' ? '#03543F' : '#4B5563',
+                                border: '1px solid',
+                                borderColor: cert.status === 'published' ? '#BCF0DA' : '#E5E7EB',
+                                borderRadius: '20px',
+                                padding: '0.25rem 0.65rem',
+                                fontSize: '0.75rem',
+                                fontWeight: 700,
+                                cursor: hasEditRights ? 'pointer' : 'default',
                               }}
-                              title="Delete Certificate"
+                              title={hasEditRights ? 'Click to toggle status' : 'Read-only'}
                             >
-                              <Trash2 size={14} />
+                              {cert.status === 'published' ? '● Published' : '○ ' + cert.status.toUpperCase()}
                             </button>
-                          )}
-                        </div>
-                      </td>
-                    </tr>
-                  );
-                })
-              )}
-            </tbody>
-          </table>
-        </div>
-      </div>
+                          </td>
 
-      {hasDeleteRights && (
-        <BulkActionBar
-          selectedCount={selectedCertIds.length}
-          totalCount={certifications.length}
-          onSelectAll={() => setSelectedCertIds(certifications.map((c) => c.id))}
-          onDeselectAll={() => setSelectedCertIds([])}
-          onBulkDelete={handleBulkDeleteCertificates}
-          isProcessing={isBulkDeleting}
-          label="certificates"
-        />
+                          {/* Actions */}
+                          <td style={{ padding: '0.85rem 1rem', verticalAlign: 'middle', textAlign: 'right' }}>
+                            <div className="flex items-center justify-end gap-2">
+                              <button
+                                onClick={() => setPreviewCertTarget(cert)}
+                                className="btn btn-outline btn-sm"
+                                style={{ padding: '0.35rem 0.55rem' }}
+                                title="Preview Certificate"
+                              >
+                                <Eye size={14} />
+                              </button>
+
+                              {hasEditRights && (
+                                <button
+                                  onClick={() => handleOpenEditModal(cert)}
+                                  className="btn btn-outline btn-sm"
+                                  style={{ padding: '0.35rem 0.55rem' }}
+                                  title="Edit Certificate"
+                                >
+                                  <Edit2 size={14} />
+                                </button>
+                              )}
+
+                              {hasDeleteRights && (
+                                <button
+                                  onClick={() => setDeleteCertTarget(cert)}
+                                  className="btn btn-sm"
+                                  style={{
+                                    padding: '0.35rem 0.55rem',
+                                    color: '#DC2626',
+                                    backgroundColor: '#FEE2E2',
+                                    border: 'none',
+                                  }}
+                                  title="Delete Certificate"
+                                >
+                                  <Trash2 size={14} />
+                                </button>
+                              )}
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          {hasDeleteRights && (
+            <BulkActionBar
+              selectedCount={selectedCertIds.length}
+              totalCount={certifications.length}
+              onSelectAll={() => setSelectedCertIds(certifications.map((c) => c.id))}
+              onDeselectAll={() => setSelectedCertIds([])}
+              onBulkDelete={handleBulkDeleteCertificates}
+              isProcessing={isBulkDeleting}
+              label="certificates"
+            />
+          )}
+        </>
       )}
-    </>
-  )}
 
       {/* ========================================================================= */}
       {/* SECTION 2: DEDICATED UPLOAD CERTIFICATE WORKSPACE (PDF & IMAGE)          */}
@@ -1351,7 +1384,7 @@ export const CertificationManagement: React.FC = () => {
                       <div className="flex items-center gap-2">
                         <button
                           type="button"
-                          onClick={() => window.open(formFileUrl, '_blank')}
+                          onClick={handleOpenDraftPreview}
                           className="btn btn-outline btn-sm"
                           style={{ fontSize: '0.8rem' }}
                         >
@@ -2097,11 +2130,11 @@ export const CertificationManagement: React.FC = () => {
                     <div className="flex items-center gap-2">
                       <button
                         type="button"
-                        onClick={() => window.open(formFileUrl, '_blank')}
+                        onClick={handleOpenDraftPreview}
                         className="btn btn-outline btn-sm"
                         style={{ fontSize: '0.78rem' }}
                       >
-                        <ExternalLink size={13} /> View
+                        <Eye size={13} /> Preview
                       </button>
                       <button
                         type="button"
@@ -2448,7 +2481,7 @@ export const CertificationManagement: React.FC = () => {
 
       {/* --- PREVIEW MODAL --- */}
       {previewCertTarget && (
-        <div className="modal-overlay" onClick={() => setPreviewCertTarget(null)}>
+        <div className="modal-overlay" style={{ zIndex: 10060 }} onClick={() => setPreviewCertTarget(null)}>
           <div
             className="modal-content"
             style={{
@@ -2501,7 +2534,7 @@ export const CertificationManagement: React.FC = () => {
                 position: 'relative',
               }}
             >
-              {previewCertTarget.fileType === 'application/pdf' || previewCertTarget.fileUrl.includes('.pdf') ? (
+              {isPdfMedia(previewCertTarget.fileUrl, previewCertTarget.fileType) ? (
                 <div style={{ width: '100%' }}>
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.75rem', padding: '0 0.25rem' }}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', color: '#F8FAFC', fontSize: '0.85rem', fontWeight: 700 }}>
@@ -2510,7 +2543,7 @@ export const CertificationManagement: React.FC = () => {
                     </div>
                     <button
                       type="button"
-                      onClick={() => window.open(previewCertTarget.fileUrl, '_blank')}
+                      onClick={() => openSafeMediaPreview(previewCertTarget.fileUrl, 'application/pdf')}
                       className="btn btn-primary btn-sm"
                       style={{ fontSize: '0.75rem', padding: '0.3rem 0.65rem', display: 'inline-flex', alignItems: 'center', gap: '0.3rem' }}
                     >
@@ -2518,7 +2551,7 @@ export const CertificationManagement: React.FC = () => {
                     </button>
                   </div>
                   <iframe
-                    src={previewCertTarget.fileUrl}
+                    src={toPreviewableUrl(previewCertTarget.fileUrl, 'application/pdf')}
                     title={previewCertTarget.name}
                     style={{
                       width: '100%',
@@ -2533,7 +2566,7 @@ export const CertificationManagement: React.FC = () => {
               ) : (
                 <img
                   key={previewCertTarget.fileUrl}
-                  src={previewCertTarget.fileUrl}
+                  src={toPreviewableUrl(previewCertTarget.fileUrl, previewCertTarget.fileType)}
                   alt={previewCertTarget.name}
                   style={{ maxWidth: '100%', maxHeight: '420px', objectFit: 'contain', borderRadius: '8px' }}
                 />
@@ -2594,15 +2627,19 @@ export const CertificationManagement: React.FC = () => {
                 </a>
               )}
               {previewCertTarget.allowDownload && (
-                <a
-                  href={previewCertTarget.fileUrl}
-                  download={`${previewCertTarget.slug}.${previewCertTarget.fileType === 'application/pdf' ? 'pdf' : 'png'}`}
-                  target="_blank"
-                  rel="noopener noreferrer"
+                <button
+                  type="button"
+                  onClick={() =>
+                    triggerSafeMediaDownload(
+                      previewCertTarget.fileUrl,
+                      `${previewCertTarget.slug || 'certificate'}.${isPdfMedia(previewCertTarget.fileUrl, previewCertTarget.fileType) ? 'pdf' : 'png'}`,
+                      previewCertTarget.fileType
+                    )
+                  }
                   className="btn btn-primary btn-sm"
                 >
                   <Download size={14} /> Download Certificate
-                </a>
+                </button>
               )}
             </div>
           </div>
