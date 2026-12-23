@@ -116,7 +116,7 @@ class ErpService {
     return res;
   }
 
-  async staffLogin(payload: { store_code?: string; identifier: string; password: string }) {
+  async staffLogin(payload: { store_code: string; identifier: string; password: string }) {
     const res = await this.requestJson<{ success: boolean; erpSession: ErpAuthSession }>('auth/staff-login', {
       method: 'POST',
       body: payload,

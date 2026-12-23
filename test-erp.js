@@ -418,6 +418,12 @@ async function runSuite() {
     });
     assert(setStaffPwd.status === 200 && setStaffPwd.json?.member?.hasPassword === true, 'Store Owner assigned dedicated Staff Login password');
 
+    const missingStoreCode = await reqJson(baseUrl, '/auth/staff-login', {
+      method: 'POST',
+      body: { identifier: firstSalesEmail, password: 'StaffLogin@99' },
+    });
+    assert(missingStoreCode.status === 400, 'Staff Login without compulsory Store Code rejected (HTTP 400)');
+
     const badStaffLogin = await reqJson(baseUrl, '/auth/staff-login', {
       method: 'POST',
       body: { store_code: storeA.store_code, identifier: firstSalesEmail, password: 'WrongStaffPassword' },

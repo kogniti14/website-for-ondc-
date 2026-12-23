@@ -221,6 +221,45 @@ const sendErpEmail = async ({ to, subject, html }) => {
   }
 };
 
+const escHtml = (v) =>
+  String(v ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+
+const buildStoreDetailsEmailHtml = (store, badgeText, introHtml, adminNote = '') => {
+  const addr = [store.address, store.city, store.district, `${store.state || ''} (${store.state_code || ''}) - ${store.pincode || ''}`]
+    .filter(Boolean)
+    .join(', ');
+  const noteBlock = adminNote
+    ? `<div style="margin:14px 0;padding:10px 12px;background:#FFFBEB;border:1px solid #FDE68A;border-radius:8px;color:#92400E;"><strong>Admin Note:</strong> ${escHtml(adminNote)}</div>`
+    : '';
+  return `<div style="font-family:Arial,sans-serif;max-width:640px;margin:0 auto;border:1px solid #E2E8F0;border-radius:12px;overflow:hidden;color:#0F172A;">
+    <div style="background:linear-gradient(135deg,#0B2348 0%,#5B2C48 100%);color:#FFFFFF;padding:18px 22px;">
+      <div style="font-size:11px;font-weight:700;letter-spacing:0.06em;opacity:0.9;">KOGNITI MINDS • OFFLINE STORE ERP</div>
+      <h2 style="margin:6px 0 0;font-size:19px;">${escHtml(store.business_name || 'Offline Store')}</h2>
+      <div style="display:inline-block;margin-top:8px;padding:3px 10px;border-radius:999px;background:rgba(255,255,255,0.18);font-size:11px;font-weight:700;">${escHtml(badgeText)}</div>
+    </div>
+    <div style="padding:20px 22px;font-size:14px;line-height:1.55;">
+      ${introHtml}
+      ${noteBlock}
+      <table style="width:100%;border-collapse:collapse;margin:14px 0;font-size:13px;border:1px solid #E2E8F0;">
+        <tr style="background:#F8FAFC;"><td style="padding:8px 10px;border:1px solid #E2E8F0;font-weight:700;width:38%;">Store Code (Compulsory for Staff Login)</td><td style="padding:8px 10px;border:1px solid #E2E8F0;font-family:monospace;font-weight:800;color:#5B2C48;">${escHtml(store.store_code)}</td></tr>
+        <tr><td style="padding:8px 10px;border:1px solid #E2E8F0;font-weight:700;">Store / Business Name</td><td style="padding:8px 10px;border:1px solid #E2E8F0;">${escHtml(store.business_name)}</td></tr>
+        <tr style="background:#F8FAFC;"><td style="padding:8px 10px;border:1px solid #E2E8F0;font-weight:700;">Owner Name</td><td style="padding:8px 10px;border:1px solid #E2E8F0;">${escHtml(store.owner_name)}</td></tr>
+        <tr><td style="padding:8px 10px;border:1px solid #E2E8F0;font-weight:700;">Business Email</td><td style="padding:8px 10px;border:1px solid #E2E8F0;">${escHtml(store.owner_email)}</td></tr>
+        <tr style="background:#F8FAFC;"><td style="padding:8px 10px;border:1px solid #E2E8F0;font-weight:700;">Mobile Number</td><td style="padding:8px 10px;border:1px solid #E2E8F0;">${escHtml(store.mobile)}</td></tr>
+        <tr><td style="padding:8px 10px;border:1px solid #E2E8F0;font-weight:700;">Category &amp; Type</td><td style="padding:8px 10px;border:1px solid #E2E8F0;">${escHtml(`${store.business_type || ''} • ${store.business_category || ''}`)}</td></tr>
+        <tr style="background:#F8FAFC;"><td style="padding:8px 10px;border:1px solid #E2E8F0;font-weight:700;">Address</td><td style="padding:8px 10px;border:1px solid #E2E8F0;">${escHtml(addr)}</td></tr>
+        <tr><td style="padding:8px 10px;border:1px solid #E2E8F0;font-weight:700;">GSTIN / PAN</td><td style="padding:8px 10px;border:1px solid #E2E8F0;">${escHtml(`${store.gstin || 'Unregistered'} / ${store.pan || 'N/A'}`)}</td></tr>
+        <tr style="background:#F8FAFC;"><td style="padding:8px 10px;border:1px solid #E2E8F0;font-weight:700;">Subscription Plan</td><td style="padding:8px 10px;border:1px solid #E2E8F0;">${escHtml(String(store.subscription_plan_id || 'free').toUpperCase())} (1 Owner + Up to 5 Staff)</td></tr>
+      </table>
+      <p style="margin:14px 0 6px;"><strong>Store Admin &amp; Staff Login Portal:</strong> <a href="https://www.kognitiminds.com/offline-stores">https://www.kognitiminds.com/offline-stores</a><br/><strong>Store ERP Dashboard:</strong> <a href="https://www.kognitiminds.com/store-dashboard">https://www.kognitiminds.com/store-dashboard</a></p>
+      <p style="font-size:12px;color:#64748B;margin:14px 0 0;">This is an automated confirmation from Kogniti Minds Private Limited. Support: support@kognitiminds.com</p>
+    </div></div>`;
+};
+
 // Pure zero-dependency PDF 1.4 Generator for ERP Documents (Invoices, Quotes, Challans, Credit Notes, Receipts, Reports)
 const escapePdfText = (s) =>
   String(s || '')
@@ -356,8 +395,14 @@ erpRouter.post('/auth/owner-register', async (req, res) => {
       entity_type: 'erp_user',
       summary: `Store Owner ERP account registered (${email})`,
     });
+    const emailSent = await sendErpEmail({
+      to: email,
+      subject: 'Welcome to Kogniti Minds Offline Store ERP — Store Owner Account Created',
+      html: `<p>Dear <strong>${escHtml(fullName)}</strong>,</p><p>Your dedicated Offline Store ERP Owner Account (<strong>${escHtml(email)}</strong>) is ready. Complete your Store KYC at <a href="https://www.kognitiminds.com/offline-stores">https://www.kognitiminds.com/offline-stores</a>.</p>`,
+    });
     return res.status(201).json({
       success: true,
+      emailSent,
       erpSession: {
         userId: userRec.id,
         email: userRec.email,
@@ -456,8 +501,11 @@ erpRouter.post('/auth/staff-login', async (req, res) => {
   const identifier = String(b.identifier || b.email || '').trim();
   const password = String(b.password || '');
   const storeCode = String(b.store_code || '').trim().toUpperCase();
+  if (!storeCode) {
+    return res.status(400).json({ success: false, error: 'Store Code is compulsory for Staff Login.' });
+  }
   if (!identifier || !password) {
-    return res.status(400).json({ success: false, error: 'Staff Email/Mobile and Password are required.' });
+    return res.status(400).json({ success: false, error: 'Store Code, Staff Email/Mobile, and Password are required.' });
   }
   const idLower = identifier.toLowerCase();
   const idDigits = identifier.replace(/\D/g, '');
@@ -828,13 +876,30 @@ erpRouter.post('/stores/apply', async (req, res) => {
       return { store: newStore, application: newApp };
     });
 
+    const applyHtml = buildStoreDetailsEmailHtml(
+      result.store,
+      'REGISTRATION SUBMITTED — PENDING ADMIN APPROVAL',
+      `<p>Dear <strong>${escHtml(result.store.owner_name)}</strong>,</p><p>Thank you for registering your Offline Store on <strong>Kogniti Minds</strong>. Your application is currently <strong>Pending Admin Approval</strong>. Keep your compulsory <strong>Store Code</strong> safe for Staff Login.</p>`
+    );
+    const emailSent = await sendErpEmail({
+      to: result.store.owner_email,
+      subject: `Store Registration Received (${result.store.store_code}) — ${result.store.business_name}`,
+      html: applyHtml,
+    });
+    if (actor.email.toLowerCase() !== String(result.store.owner_email || '').toLowerCase()) {
+      sendErpEmail({
+        to: actor.email,
+        subject: `Store Registration Received (${result.store.store_code}) — ${result.store.business_name}`,
+        html: applyHtml,
+      });
+    }
     sendErpEmail({
-      to: actor.email,
-      subject: `Kogniti Minds Offline Store Application Received — ${result.store.business_name}`,
-      html: `<p>Dear ${result.store.owner_name},</p><p>We have received your application for <strong>${result.store.business_name}</strong> (Ref: ${result.store.store_code}). Current Status: <strong>Pending Admin Approval</strong>.</p><p>Once approved by our Compliance Desk, your multi-tenant Business ERP Dashboard will unlock automatically.</p>`,
+      to: 'support@kognitiminds.com',
+      subject: `New Offline Store Registration Pending Approval: ${result.store.business_name} (${result.store.store_code})`,
+      html: applyHtml,
     });
 
-    res.status(201).json({ success: true, ...result });
+    res.status(201).json({ success: true, emailSent, ...result });
   } catch (err) {
     res.status(400).json({ success: false, error: err.message });
   }
@@ -932,7 +997,18 @@ erpRouter.post('/stores/resubmit', async (req, res) => {
       return { store, application: app };
     });
 
-    res.json({ success: true, ...out });
+    const resubHtml = buildStoreDetailsEmailHtml(
+      out.store,
+      'APPLICATION RESUBMITTED — UNDER REVIEW',
+      `<p>Dear <strong>${escHtml(out.store.owner_name)}</strong>,</p><p>Your updated Offline Store details &amp; KYC documents have been resubmitted and are now <strong>Pending Admin Approval</strong>.</p>`
+    );
+    const emailSent = await sendErpEmail({
+      to: out.store.owner_email,
+      subject: `Store Application Resubmitted (${out.store.store_code}) — ${out.store.business_name}`,
+      html: resubHtml,
+    });
+
+    res.json({ success: true, emailSent, ...out });
   } catch (err) {
     res.status(400).json({ success: false, error: err.message });
   }
@@ -2670,13 +2746,22 @@ erpRouter.post('/admin/applications/decision', async (req, res) => {
       return store;
     });
 
-    sendErpEmail({
+    const statusUpper = decision.replace(/_/g, ' ').toUpperCase();
+    const intro =
+      decision === 'approved'
+        ? `<p>Dear <strong>${escHtml(updatedStore.owner_name)}</strong>,</p><p>Congratulations! Your Offline Store ERP registration has been <strong>APPROVED</strong> by Kogniti Minds Admin. Your Business ERP Dashboard is now unlocked.</p><p>Share your compulsory <strong>Store Code (${escHtml(updatedStore.store_code)})</strong> with your staff members for <strong>Store Staff Login</strong>.</p>`
+        : `<p>Dear <strong>${escHtml(updatedStore.owner_name)}</strong>,</p><p>Your Offline Store registration status has been updated to: <strong>${escHtml(statusUpper)}</strong>.</p>`;
+    const decHtml = buildStoreDetailsEmailHtml(updatedStore, `STORE STATUS: ${statusUpper}`, intro, b.reason || '');
+    const emailSent = await sendErpEmail({
       to: updatedStore.owner_email,
-      subject: `Kogniti Minds Offline Store Update: ${updatedStore.business_name} is now ${decision.replace(/_/g, ' ').toUpperCase()}`,
-      html: `<p>Dear ${updatedStore.owner_name},</p><p>Your store <strong>${updatedStore.business_name}</strong> (${updatedStore.store_code}) status is now: <strong>${decision.replace(/_/g, ' ').toUpperCase()}</strong>.</p>${b.reason ? `<p><strong>Admin Note:</strong> ${b.reason}</p>` : ''}<p>Visit https://www.kognitiminds.com/offline-stores to access your Store Dashboard or update documents.</p>`,
+      subject:
+        decision === 'approved'
+          ? `Approved! Offline Store ERP Active (${updatedStore.store_code}) — ${updatedStore.business_name}`
+          : `Offline Store Status Update (${statusUpper}) — ${updatedStore.business_name}`,
+      html: decHtml,
     });
 
-    res.json({ success: true, store: updatedStore });
+    res.json({ success: true, emailSent, store: updatedStore });
   } catch (err) {
     res.status(400).json({ success: false, error: err.message });
   }

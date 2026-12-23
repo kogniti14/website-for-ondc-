@@ -70,20 +70,52 @@ if (!file_exists($erpHt)) @file_put_contents($erpHt, "Order Allow,Deny\nDeny fro
 
 function erpResolveEnv($key) {
     global $STORAGE_DIR;
-    foreach ([$key, 'REDIRECT_' . $key, 'VITE_' . $key] as $k) {
+    $keysToCheck = [$key, 'REDIRECT_' . $key, 'VITE_' . $key];
+    foreach ($keysToCheck as $k) {
         $v = getenv($k);
         if ($v !== false && trim($v) !== '') return trim($v);
         if (isset($_ENV[$k]) && trim((string)$_ENV[$k]) !== '') return trim((string)$_ENV[$k]);
         if (isset($_SERVER[$k]) && trim((string)$_SERVER[$k]) !== '') return trim((string)$_SERVER[$k]);
     }
-    $envPaths = [dirname($STORAGE_DIR, 2) . '/.env', dirname(__DIR__) . '/.env', __DIR__ . '/../../.env'];
-    foreach ($envPaths as $ep) {
-        if (!file_exists($ep) || !is_readable($ep)) continue;
-        foreach (@file($ep, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES) as $line) {
-            $t = trim($line);
-            if (!$t || $t[0] === '#' || strpos($t, '=') === false) continue;
-            [$ek, $ev] = explode('=', $t, 2);
-            if (trim($ek) === $key) return trim($ev, " \t\n\r\0\x0B\"'");
+    if (function_exists('apache_getenv')) {
+        foreach ($keysToCheck as $k) {
+            $val = @apache_getenv($k);
+            if ($val !== false && trim((string)$val) !== '') return trim((string)$val);
+        }
+    }
+    $docRoot = isset($_SERVER['DOCUMENT_ROOT']) ? rtrim((string)$_SERVER['DOCUMENT_ROOT'], '/') : '';
+    $userHome = !empty($_SERVER['HOME']) ? rtrim((string)$_SERVER['HOME'], '/') : (function_exists('get_current_user') && get_current_user() ? '/home/' . get_current_user() : '');
+    $baseDirs = array_unique(array_filter([
+        $docRoot,
+        $docRoot ? dirname($docRoot) : null,
+        $docRoot ? dirname(dirname($docRoot)) : null,
+        __DIR__,
+        dirname(__DIR__),
+        dirname(__DIR__, 2),
+        dirname($STORAGE_DIR, 2),
+        $userHome,
+        $userHome ? $userHome . '/public_html' : null,
+        $userHome ? $userHome . '/domains/kognitiminds.com' : null,
+        $userHome ? $userHome . '/domains/kognitiminds.com/public_html' : null,
+    ]));
+    $fileNames = ['.env', '.env.production', '.env.local', 'data/.env', 'data/storage/.env', 'public/.env'];
+    foreach ($baseDirs as $dir) {
+        if (!is_dir($dir)) continue;
+        foreach ($fileNames as $fn) {
+            $ep = $dir . '/' . $fn;
+            if (!file_exists($ep) || !is_readable($ep)) continue;
+            $lines = @file($ep, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES);
+            if ($lines === false) continue;
+            foreach ($lines as $line) {
+                $t = preg_replace('/^\xEF\xBB\xBF/', '', trim($line));
+                if (!$t || $t[0] === '#' || strpos($t, '=') === false) continue;
+                [$ek, $ev] = explode('=', $t, 2);
+                $ek = trim($ek);
+                if (in_array($ek, $keysToCheck, true)) {
+                    $clean = trim($ev, " \t\n\r\0\x0B\"'");
+                    if ($clean !== '') return $clean;
+                }
+            }
         }
     }
     return '';
@@ -357,6 +389,35 @@ function erpSendEmail($to, $subject, $html) {
     $code = curl_getinfo($ch, CURLINFO_HTTP_CODE);
     curl_close($ch);
     return $res !== false && $code >= 200 && $code < 300;
+}
+
+function erpBuildStoreDetailsHtml($store, $badgeText, $introHtml, $adminNote = '') {
+    $esc = fn($v) => htmlspecialchars((string)($v ?? ''), ENT_QUOTES, 'UTF-8');
+    $addr = trim(($store['address'] ?? '') . ', ' . ($store['city'] ?? '') . ', ' . ($store['district'] ?? '') . ', ' . ($store['state'] ?? '') . ' (' . ($store['state_code'] ?? '') . ') - ' . ($store['pincode'] ?? ''), ', -');
+    $noteBlock = $adminNote !== '' ? '<div style="margin:14px 0;padding:10px 12px;background:#FFFBEB;border:1px solid #FDE68A;border-radius:8px;color:#92400E;"><strong>Admin Note:</strong> ' . $esc($adminNote) . '</div>' : '';
+    return '<div style="font-family:Arial,sans-serif;max-width:640px;margin:0 auto;border:1px solid #E2E8F0;border-radius:12px;overflow:hidden;color:#0F172A;">'
+        . '<div style="background:linear-gradient(135deg,#0B2348 0%,#5B2C48 100%);color:#FFFFFF;padding:18px 22px;">'
+        . '<div style="font-size:11px;font-weight:700;letter-spacing:0.06em;opacity:0.9;">KOGNITI MINDS • OFFLINE STORE ERP</div>'
+        . '<h2 style="margin:6px 0 0;font-size:19px;">' . $esc($store['business_name'] ?? 'Offline Store') . '</h2>'
+        . '<div style="display:inline-block;margin-top:8px;padding:3px 10px;border-radius:999px;background:rgba(255,255,255,0.18);font-size:11px;font-weight:700;">' . $esc($badgeText) . '</div>'
+        . '</div>'
+        . '<div style="padding:20px 22px;font-size:14px;line-height:1.55;">'
+        . $introHtml
+        . $noteBlock
+        . '<table style="width:100%;border-collapse:collapse;margin:14px 0;font-size:13px;border:1px solid #E2E8F0;">'
+        . '<tr style="background:#F8FAFC;"><td style="padding:8px 10px;border:1px solid #E2E8F0;font-weight:700;width:38%;">Store Code (Compulsory for Staff Login)</td><td style="padding:8px 10px;border:1px solid #E2E8F0;font-family:monospace;font-weight:800;color:#5B2C48;">' . $esc($store['store_code'] ?? '') . '</td></tr>'
+        . '<tr><td style="padding:8px 10px;border:1px solid #E2E8F0;font-weight:700;">Store / Business Name</td><td style="padding:8px 10px;border:1px solid #E2E8F0;">' . $esc($store['business_name'] ?? '') . '</td></tr>'
+        . '<tr style="background:#F8FAFC;"><td style="padding:8px 10px;border:1px solid #E2E8F0;font-weight:700;">Owner Name</td><td style="padding:8px 10px;border:1px solid #E2E8F0;">' . $esc($store['owner_name'] ?? '') . '</td></tr>'
+        . '<tr><td style="padding:8px 10px;border:1px solid #E2E8F0;font-weight:700;">Business Email</td><td style="padding:8px 10px;border:1px solid #E2E8F0;">' . $esc($store['owner_email'] ?? '') . '</td></tr>'
+        . '<tr style="background:#F8FAFC;"><td style="padding:8px 10px;border:1px solid #E2E8F0;font-weight:700;">Mobile Number</td><td style="padding:8px 10px;border:1px solid #E2E8F0;">' . $esc($store['mobile'] ?? '') . '</td></tr>'
+        . '<tr><td style="padding:8px 10px;border:1px solid #E2E8F0;font-weight:700;">Category &amp; Type</td><td style="padding:8px 10px;border:1px solid #E2E8F0;">' . $esc(($store['business_type'] ?? '') . ' • ' . ($store['business_category'] ?? '')) . '</td></tr>'
+        . '<tr style="background:#F8FAFC;"><td style="padding:8px 10px;border:1px solid #E2E8F0;font-weight:700;">Address</td><td style="padding:8px 10px;border:1px solid #E2E8F0;">' . $esc($addr) . '</td></tr>'
+        . '<tr><td style="padding:8px 10px;border:1px solid #E2E8F0;font-weight:700;">GSTIN / PAN</td><td style="padding:8px 10px;border:1px solid #E2E8F0;">' . $esc(($store['gstin'] ?: 'Unregistered') . ' / ' . ($store['pan'] ?: 'N/A')) . '</td></tr>'
+        . '<tr style="background:#F8FAFC;"><td style="padding:8px 10px;border:1px solid #E2E8F0;font-weight:700;">Subscription Plan</td><td style="padding:8px 10px;border:1px solid #E2E8F0;">' . $esc(strtoupper((string)($store['subscription_plan_id'] ?? 'free'))) . ' (1 Owner + Up to 5 Staff)</td></tr>'
+        . '</table>'
+        . '<p style="margin:14px 0 6px;"><strong>Store Admin &amp; Staff Login Portal:</strong> <a href="https://www.kognitiminds.com/offline-stores">https://www.kognitiminds.com/offline-stores</a><br/><strong>Store ERP Dashboard:</strong> <a href="https://www.kognitiminds.com/store-dashboard">https://www.kognitiminds.com/store-dashboard</a></p>'
+        . '<p style="font-size:12px;color:#64748B;margin:14px 0 0;">This is an automated confirmation from Kogniti Minds Private Limited. Support: support@kognitiminds.com</p>'
+        . '</div></div>';
 }
 
 // ---------------------------------------------------------------------------
@@ -786,8 +847,18 @@ try {
         });
         $token = 'erp_tok_' . bin2hex(random_bytes(16));
         erpAudit(['store_id' => 'platform', 'actor_id' => $userRec['id'], 'actor_email' => $email, 'actor_role' => 'store_owner', 'action' => 'erp_auth.owner_register', 'entity_type' => 'erp_user', 'summary' => "Store Owner ERP account registered ($email)"]);
+        $regEmailHtml = '<div style="font-family:Arial,sans-serif;max-width:600px;margin:0 auto;border:1px solid #E2E8F0;border-radius:12px;overflow:hidden;">'
+            . '<div style="background:linear-gradient(135deg,#0B2348 0%,#5B2C48 100%);color:#fff;padding:18px 22px;"><h2 style="margin:0;font-size:18px;">Offline Store Owner Account Registered</h2></div>'
+            . '<div style="padding:18px 22px;font-size:14px;line-height:1.55;color:#0F172A;">'
+            . '<p>Dear <strong>' . htmlspecialchars($fullName, ENT_QUOTES, 'UTF-8') . '</strong>,</p>'
+            . '<p>Your dedicated <strong>Kogniti Minds Offline Store ERP Owner Account</strong> has been created.</p>'
+            . '<p><strong>Registered Email:</strong> ' . htmlspecialchars($email, ENT_QUOTES, 'UTF-8') . ($mobile ? '<br/><strong>Mobile:</strong> ' . htmlspecialchars($mobile, ENT_QUOTES, 'UTF-8') : '') . '</p>'
+            . '<p><strong>Next Step:</strong> Complete &amp; submit your Offline Store KYC profile at <a href="https://www.kognitiminds.com/offline-stores">https://www.kognitiminds.com/offline-stores</a> to receive your unique Store Code and unlock ERP access.</p>'
+            . '</div></div>';
+        $emailSent = erpSendEmail($email, 'Welcome to Kogniti Minds Offline Store ERP — Store Owner Account Created', $regEmailHtml);
         erpJson([
             'success' => true,
+            'emailSent' => $emailSent,
             'erpSession' => [
                 'userId' => $userRec['id'],
                 'email' => $userRec['email'],
@@ -884,7 +955,8 @@ try {
         $identifier = trim((string)($body['identifier'] ?? $body['email'] ?? ''));
         $password = (string)($body['password'] ?? '');
         $storeCode = strtoupper(trim((string)($body['store_code'] ?? '')));
-        if (!$identifier || !$password) erpJson(['success' => false, 'error' => 'Staff Email/Mobile and Password are required.'], 400);
+        if (!$storeCode) erpJson(['success' => false, 'error' => 'Store Code is compulsory for Staff Login.'], 400);
+        if (!$identifier || !$password) erpJson(['success' => false, 'error' => 'Store Code, Staff Email/Mobile, and Password are required.'], 400);
 
         $idLower = strtolower($identifier);
         $idDigits = preg_replace('/\D/', '', $identifier);
@@ -1179,8 +1251,17 @@ try {
             erpAudit(['store_id' => $storeId, 'actor_id' => $actor['userId'], 'actor_email' => $actor['email'], 'actor_role' => 'applicant', 'action' => 'store.apply', 'entity_type' => 'store_application', 'entity_id' => $appId, 'summary' => "Submitted Offline Store {$newStore['business_name']} ($storeCode)"]);
             return ['store' => $newStore, 'application' => $newApp];
         });
-        erpSendEmail($actor['email'], "Kogniti Minds Offline Store Application Received — {$res['store']['business_name']}", "<p>Dear {$res['store']['owner_name']},</p><p>Your store application for <strong>{$res['store']['business_name']}</strong> (Ref: {$res['store']['store_code']}) is now <strong>Pending Admin Approval</strong>.</p>");
-        erpJson(array_merge(['success' => true], $res), 201);
+        $applyHtml = erpBuildStoreDetailsHtml(
+            $res['store'],
+            'REGISTRATION SUBMITTED — PENDING ADMIN APPROVAL',
+            '<p>Dear <strong>' . htmlspecialchars($res['store']['owner_name'], ENT_QUOTES, 'UTF-8') . '</strong>,</p><p>Thank you for registering your Offline Store on <strong>Kogniti Minds</strong>. Your application &amp; KYC details have been received and are currently <strong>Pending Admin Approval</strong>. Keep your <strong>Store Code</strong> safe — it is required for Staff Login once approved.</p>'
+        );
+        $sentOwner = erpSendEmail($res['store']['owner_email'], "Store Registration Received ({$res['store']['store_code']}) — {$res['store']['business_name']}", $applyHtml);
+        if (strtolower($actor['email']) !== strtolower($res['store']['owner_email'])) {
+            erpSendEmail($actor['email'], "Store Registration Received ({$res['store']['store_code']}) — {$res['store']['business_name']}", $applyHtml);
+        }
+        erpSendEmail('support@kognitiminds.com', "New Offline Store Registration Pending Approval: {$res['store']['business_name']} ({$res['store']['store_code']})", $applyHtml);
+        erpJson(array_merge(['success' => true, 'emailSent' => $sentOwner], $res), 201);
     }
 
     // Store Resubmission
@@ -1243,7 +1324,13 @@ try {
             erpWriteJson(erpPFile('store_documents'), $docs);
             return ['store' => $stores[$sIdx]];
         });
-        erpJson(array_merge(['success' => true], $res));
+        $resubHtml = erpBuildStoreDetailsHtml(
+            $res['store'],
+            'APPLICATION RESUBMITTED — UNDER REVIEW',
+            '<p>Dear <strong>' . htmlspecialchars($res['store']['owner_name'], ENT_QUOTES, 'UTF-8') . '</strong>,</p><p>Your updated Offline Store details &amp; KYC documents have been resubmitted and are now <strong>Pending Admin Approval</strong>.</p>'
+        );
+        $sentResub = erpSendEmail($res['store']['owner_email'], "Store Application Resubmitted ({$res['store']['store_code']}) — {$res['store']['business_name']}", $resubHtml);
+        erpJson(array_merge(['success' => true, 'emailSent' => $sentResub], $res));
     }
 
     // Protected Private Document Viewer
@@ -2262,8 +2349,16 @@ try {
                 }
                 throw new Exception('Store not found.');
             });
-            erpSendEmail($upd['owner_email'], "Kogniti Minds Offline Store Update: {$upd['business_name']}", "<p>Your store <strong>{$upd['business_name']}</strong> is now <strong>" . strtoupper(str_replace('_', ' ', $dec)) . "</strong>.</p>");
-            erpJson(['success' => true, 'store' => $upd]);
+            $statusUpper = strtoupper(str_replace('_', ' ', $dec));
+            $intro = $dec === 'approved'
+                ? '<p>Dear <strong>' . htmlspecialchars($upd['owner_name'] ?? '', ENT_QUOTES, 'UTF-8') . '</strong>,</p><p>Congratulations! Your Offline Store ERP registration has been <strong>APPROVED</strong> by Kogniti Minds Admin. Your complete multi-tenant Business ERP Dashboard (GST Billing, Inventory, Quotations, Challans, Expenses, GSTR Reports &amp; 5-User Team Access) is now unlocked.</p><p>Share your compulsory <strong>Store Code (' . htmlspecialchars($upd['store_code'] ?? '', ENT_QUOTES, 'UTF-8') . ')</strong> with your team members when they sign in via <strong>Store Staff Login</strong>.</p>'
+                : '<p>Dear <strong>' . htmlspecialchars($upd['owner_name'] ?? '', ENT_QUOTES, 'UTF-8') . '</strong>,</p><p>Your Offline Store registration status has been updated to: <strong>' . htmlspecialchars($statusUpper, ENT_QUOTES, 'UTF-8') . '</strong>.</p>';
+            $decHtml = erpBuildStoreDetailsHtml($upd, "STORE STATUS: {$statusUpper}", $intro, (string)($body['reason'] ?? ''));
+            $decSubject = $dec === 'approved'
+                ? "Approved! Offline Store ERP Active ({$upd['store_code']}) — {$upd['business_name']}"
+                : "Offline Store Status Update ({$statusUpper}) — {$upd['business_name']}";
+            $sentDec = erpSendEmail($upd['owner_email'], $decSubject, $decHtml);
+            erpJson(['success' => true, 'emailSent' => $sentDec, 'store' => $upd]);
         }
         if ($rawAction === 'admin/stores/configure' && $method === 'POST') {
             $sid = erpSanitizeId($body['store_id'] ?? '');

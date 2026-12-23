@@ -240,6 +240,10 @@ export const OfflineStorePortalPage: React.FC<OfflineStorePortalPageProps> = ({
 
   const handleStaffAuthSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!staffForm.store_code.trim()) {
+      setErrorMsg('Store Code is compulsory for Staff Login.');
+      return;
+    }
     setErrorMsg(null);
     setSuccessMsg(null);
     setAuthSubmitting(true);
@@ -829,14 +833,14 @@ export const OfflineStorePortalPage: React.FC<OfflineStorePortalPageProps> = ({
                   </div>
                   <div className="grid" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '0.8rem' }}>
                     <div>
-                      <label className="form-label">Store Code {staffActivateMode ? '*' : '(Optional)'}</label>
+                      <label className="form-label">Store Code *</label>
                       <input
                         className="form-input"
-                        required={staffActivateMode}
+                        required
                         style={{ textTransform: 'uppercase', fontFamily: 'monospace' }}
                         value={staffForm.store_code}
                         onChange={(e) => setStaffForm({ ...staffForm, store_code: e.target.value.toUpperCase() })}
-                        placeholder="e.g. KM-STR-1001"
+                        placeholder="e.g. KM-STR-1001 (Compulsory)"
                       />
                     </div>
                     <div>
