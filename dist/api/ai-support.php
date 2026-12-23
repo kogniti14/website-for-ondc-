@@ -189,19 +189,21 @@ if ($method === 'GET') {
         $admins = aiReadCollection('admin_users', []);
         $execs = [];
         foreach ($admins as $a) {
-            if (($a['status'] ?? 'approved') === 'approved') {
-                $execs[] = [
-                    'id' => $a['id'] ?? '',
-                    'name' => $a['name'] ?? ($a['userId'] ?? 'Admin'),
-                    'email' => $a['email'] ?? 'support@kognitiminds.com',
-                    'role' => $a['role'] ?? 'admin',
-                    'department' => $a['department'] ?? 'Customer Support',
-                ];
-            }
+            if (($a['status'] ?? 'approved') !== 'approved') continue;
+            $r = strtolower((string)($a['role'] ?? ''));
+            $d = strtolower((string)($a['department'] ?? ''));
+            $n = (string)($a['name'] ?? '');
+            if ($r === 'super_admin' || stripos($d, 'founder') !== false || stripos($n, 'shaurya') !== false) continue;
+            $execs[] = [
+                'id' => $a['id'] ?? '',
+                'name' => $n !== '' ? $n : ($a['userId'] ?? 'Support Executive'),
+                'email' => $a['email'] ?? 'support@kognitiminds.com',
+                'role' => $a['role'] ?? 'support_executive',
+                'department' => $a['department'] ?? 'Customer Support',
+            ];
         }
-        if (count($execs) === 0) {
-            $execs[] = ['id' => 'adm_super_01', 'name' => 'Shaurya Kashyap', 'email' => 'support@kognitiminds.com', 'role' => 'super_admin', 'department' => 'Support & Operations'];
-        }
+        $execs[] = ['id' => 'exec_support_01', 'name' => 'Aarav Sharma', 'email' => 'support@kognitiminds.com', 'role' => 'support_executive', 'department' => 'General Customer Support'];
+        $execs[] = ['id' => 'exec_support_02', 'name' => 'Priya Verma', 'email' => 'support@kognitiminds.com', 'role' => 'senior_support', 'department' => 'Payment & Finance Support'];
         aiJsonOut(['success' => true, 'executives' => $execs]);
     }
 
@@ -618,7 +620,7 @@ if ($postAction === 'submit_feedback') {
                         $t['priority'] = 'urgent';
                         $t['resolvedAt'] = '';
                         $t['reopenedCount'] = (int)($t['reopenedCount'] ?? 0) + 1;
-                        $t['assignedExecutiveName'] = 'Shaurya Kashyap (Senior Support Escalation)';
+                        $t['assignedExecutiveName'] = 'Priya Verma (Senior Support Escalation)';
                         $t['history'][] = [
                             'timestamp' => $now,
                             'status' => 'escalated',

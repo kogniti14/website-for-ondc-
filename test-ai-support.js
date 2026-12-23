@@ -206,12 +206,12 @@ async function run() {
         ticketNumber: escalatedTicketNum,
         status: 'assigned',
         department: 'B2B Customer Support',
-        assignedExecutiveName: 'Shaurya Kashyap',
+        assignedExecutiveName: 'Aarav Sharma',
         assignedExecutiveEmail: 'support@kognitiminds.com',
         resolutionNote: 'Reviewing your pallet tender quote request.',
       }),
     });
-    assert(assignRes.status === 200 && assignRes.body.ticket.assignedExecutiveName === 'Shaurya Kashyap', 'Ticket assigned to administrator');
+    assert(assignRes.status === 200 && assignRes.body.ticket.assignedExecutiveName === 'Aarav Sharma', 'Ticket assigned to support executive');
 
     const replyRes = await reqJson('/api/support-tickets.php?action=reply&admin_role=super_admin', {
       method: 'POST',
@@ -220,7 +220,7 @@ async function run() {
         action: 'reply',
         ticketNumber: escalatedTicketNum,
         message: 'We have prepared your custom 200-ton quote schedule.',
-        senderName: 'Shaurya Kashyap',
+        senderName: 'Aarav Sharma',
       }),
     });
     assert(replyRes.status === 200 && replyRes.body.ticket.replies.length === 1, 'Admin reply saved on ticket');
@@ -279,7 +279,7 @@ async function run() {
           decision: 'approve',
           title: '200-Ton Tender Delivery Timetable',
           content: 'Institutional 200-ton pallet orders ship in staggered weekly rakes.',
-          reviewedBy: 'Shaurya Kashyap',
+          reviewedBy: 'Aarav Sharma',
         }),
       });
       assert(appSug.status === 200 && appSug.body.document?.sourceType === 'learned_solution', 'Admin approval promoted Self-Learning suggestion to Knowledge Base');

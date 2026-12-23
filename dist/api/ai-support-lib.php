@@ -651,24 +651,29 @@ function aiPickExecutiveForDepartment($department) {
         if (($adm['status'] ?? 'approved') !== 'approved') continue;
         $dept = strtolower((string)($adm['department'] ?? ''));
         $role = strtolower((string)($adm['role'] ?? ''));
+        $name = (string)($adm['name'] ?? '');
+        if ($role === 'super_admin' || stripos($dept, 'founder') !== false || stripos($name, 'shaurya') !== false) continue;
         if ($dept !== '' && stripos($dept, explode(' ', $department)[0]) !== false) {
             return [
                 'id' => (string)($adm['id'] ?? ''),
-                'name' => (string)($adm['name'] ?? 'Support Executive'),
+                'name' => $name !== '' ? $name : 'Aarav Sharma',
                 'email' => (string)($adm['email'] ?? 'support@kognitiminds.com'),
             ];
         }
     }
     foreach ($admins as $adm) {
-        if (($adm['status'] ?? 'approved') === 'approved') {
-            return [
-                'id' => (string)($adm['id'] ?? 'adm_super_01'),
-                'name' => (string)($adm['name'] ?? 'Shaurya Kashyap'),
-                'email' => (string)($adm['email'] ?? 'support@kognitiminds.com'),
-            ];
-        }
+        if (($adm['status'] ?? 'approved') !== 'approved') continue;
+        $dept = strtolower((string)($adm['department'] ?? ''));
+        $role = strtolower((string)($adm['role'] ?? ''));
+        $name = (string)($adm['name'] ?? '');
+        if ($role === 'super_admin' || stripos($dept, 'founder') !== false || stripos($name, 'shaurya') !== false) continue;
+        return [
+            'id' => (string)($adm['id'] ?? 'exec_support_01'),
+            'name' => $name !== '' ? $name : 'Aarav Sharma',
+            'email' => (string)($adm['email'] ?? 'support@kognitiminds.com'),
+        ];
     }
-    return ['id' => 'adm_super_01', 'name' => 'Kogniti Support Desk', 'email' => 'support@kognitiminds.com'];
+    return ['id' => 'exec_support_01', 'name' => 'Aarav Sharma', 'email' => 'support@kognitiminds.com'];
 }
 
 function aiCreateOrUpdateTicketFromConversation(&$conv, $reason, $forceEscalated = false) {

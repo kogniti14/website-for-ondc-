@@ -412,18 +412,24 @@ const detectCritical = (text, email, settings) => {
 const pickExec = (dept) => {
   const admins = readJson('admin_users', []);
   const firstWord = String(dept || '').split(' ')[0].toLowerCase();
+  const isFounder = (a) => {
+    const r = String(a.role || '').toLowerCase();
+    const d = String(a.department || '').toLowerCase();
+    const n = String(a.name || '').toLowerCase();
+    return r === 'super_admin' || d.includes('founder') || n.includes('shaurya');
+  };
   for (const a of admins) {
-    if ((a.status || 'approved') !== 'approved') continue;
+    if ((a.status || 'approved') !== 'approved' || isFounder(a)) continue;
     if (String(a.department || '').toLowerCase().includes(firstWord)) {
-      return { id: a.id || '', name: a.name || 'Support Executive', email: a.email || 'support@kognitiminds.com' };
+      return { id: a.id || '', name: a.name || 'Aarav Sharma', email: a.email || 'support@kognitiminds.com' };
     }
   }
   for (const a of admins) {
-    if ((a.status || 'approved') === 'approved') {
-      return { id: a.id || 'adm_super_01', name: a.name || 'Shaurya Kashyap', email: a.email || 'support@kognitiminds.com' };
+    if ((a.status || 'approved') === 'approved' && !isFounder(a)) {
+      return { id: a.id || 'exec_support_01', name: a.name || 'Aarav Sharma', email: a.email || 'support@kognitiminds.com' };
     }
   }
-  return { id: 'adm_super_01', name: 'Kogniti Support Desk', email: 'support@kognitiminds.com' };
+  return { id: 'exec_support_01', name: 'Aarav Sharma', email: 'support@kognitiminds.com' };
 };
 
 const recordSuggestion = async (conv, ticket) => {
@@ -1219,9 +1225,15 @@ aiSupportRouter.get('/', async (req, res) => {
   }
   if (action === 'executives') {
     if (!isAdminReq(req)) return res.status(401).json({ success: false, error: 'Unauthorized' });
-    const execs = readJson('admin_users', []).filter((a) => (a.status || 'approved') === 'approved').map((a) => ({
-      id: a.id || '', name: a.name || a.userId, email: a.email || 'support@kognitiminds.com', role: a.role || 'admin', department: a.department || 'Support',
-    }));
+    const execs = readJson('admin_users', [])
+      .filter((a) => (a.status || 'approved') === 'approved' && String(a.role || '').toLowerCase() !== 'super_admin' && !String(a.department || '').toLowerCase().includes('founder') && !String(a.name || '').toLowerCase().includes('shaurya'))
+      .map((a) => ({
+        id: a.id || '', name: a.name || a.userId, email: a.email || 'support@kognitiminds.com', role: a.role || 'support_executive', department: a.department || 'Customer Support',
+      }));
+    execs.push(
+      { id: 'exec_support_01', name: 'Aarav Sharma', email: 'support@kognitiminds.com', role: 'support_executive', department: 'General Customer Support' },
+      { id: 'exec_support_02', name: 'Priya Verma', email: 'support@kognitiminds.com', role: 'senior_support', department: 'Payment & Finance Support' }
+    );
     return res.json({ success: true, executives: execs });
   }
 
@@ -1456,7 +1468,7 @@ aiSupportRouter.post('/', async (req, res) => {
             t.priority = 'urgent';
             t.resolvedAt = '';
             t.reopenedCount = (t.reopenedCount || 0) + 1;
-            t.assignedExecutiveName = 'Shaurya Kashyap (Senior Support Escalation)';
+            t.assignedExecutiveName = 'Priya Verma (Senior Support Escalation)';
             t.history = t.history || [];
             t.history.push({ timestamp: now, status: 'escalated', note: `Auto-reopened due to customer dissatisfaction (CSAT ${rating}/5)`, updatedBy: 'Customer Satisfaction Monitor' });
           }
